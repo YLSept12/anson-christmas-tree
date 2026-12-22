@@ -130,40 +130,27 @@ node --check server.js                              # 单文件语法检查
 
 </details>
 
-<details>
-<summary>项目结构（点击展开）</summary>
+## 项目结构
 
 ```text
-server.js                 零依赖后端（静态服务 + API + 限流 + 相片校验 + 安全头）
-config/                   quiz.json / cabin.json（真实配置不入库，仅提交 *.example.json）
-data/                     ornaments.json / letters.json / photos/（运行时数据，不入库）
-docs/screenshot.png       README 主场景预览图
-tools/
-  blender/                资产即代码：无头 Blender 5.2 Python 生成/优化脚本
-    build_t7_assets.py    树顶星与木屋起伏粉雪/透明冰棱合包
-    build_t8_sleigh.py    3D 圣诞老人雪橇与奔腾驯鹿编队导出
-    build_t9_props.py     木屋建筑细节、树下道具与右侧空地合包
-  models/cc0/SOURCES.md   CC0 1.0 源模型来源、许可证与重建命令清单（高模不入库）
-test/
-  test.js                 后端集成测试（安全/隐私/限流/相片/在线配置/持久化）
-  e2e/                    零依赖 Chrome CDP 浏览器 E2E（12 套）
-    run.js                入口与套件调度（--only <suite>）
-    extra.js              flow / eggs / theme / clean / export / viewports / quality
-    regress.js            布局、单键盘密码、相框上传、微交互与降级回归
-    lib/                  CDP 客户端与测试基座
-public/
-  index.html              主页面（内联 SVG sprite、入口页、面板、照片保存浮层）
-  admin.html              管理页（装饰 / 信件 / 设置）
-  css/                    style.css / admin.css / fonts.css
-  assets/                 紧凑本地 3D 资产（t7-meshes.json / sleigh.glb / clearing-props.glb）
-  js/                     app.js / themes.js / entry.js / icons.js / ornaments.js / music.js / admin.js
-  js/scene/*.js           3D 场景各子模块（树体、天空、雪地、木屋、空地、雪橇、特效、光照与材质）
-  vendor/                 Three.js v0.170.0 + BufferGeometryUtils + GLTFLoader 及许可证
-  fonts/                  Noto Serif SC / Great Vibes / Cormorant Garamond + OFL
-THIRD_PARTY_NOTICES.md    第三方开源库、字体与 CC0 1.0 资产声明
+anson-christmas-tree/
+├── server.js              # 零依赖后端（静态服务 + API + 限流 + 安全头）
+├── public/                # 前端
+│   ├── index.html         # 主页面
+│   ├── admin.html         # 管理页
+│   ├── css/               # 样式
+│   ├── js/
+│   │   ├── app.js         # 主逻辑
+│   │   └── scene/         # Three.js 3D 场景模块
+│   ├── assets/            # 本地 3D 资产
+│   ├── vendor/            # Three.js 及许可证
+│   └── fonts/             # 自托管字体
+├── config/                # 题目与小屋密码（真实配置不入库）
+├── data/                  # 运行时数据：装饰、信件、相片（不入库）
+├── tools/                 # Blender 资产脚本与 CC0 模型来源
+├── test/                  # 后端集成测试 + 浏览器 E2E
+└── docs/                  # README 截图
 ```
-
-</details>
 
 ## 授权与致谢
 
