@@ -1,0 +1,13 @@
+{
+  "name": "christmas-tree",
+  "version": "2.0.0",
+  "description": "一起装饰这棵圣诞树 — shared 3D Christmas tree with quiz gate and mailbox letters",
+  "private": true,
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/test.js",
+    "test:e2e": "node test/e2e/run.js"
+  },
+  "engines": { "node": ">=20" }
+}

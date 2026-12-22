@@ -1,0 +1,235 @@
+{
+  "passScore": 5,
+  "questions": [
+    {
+      "answer": "summer",
+      "id": "q1",
+      "options": [
+        {
+          "id": "summer",
+          "text": "选项1"
+        },
+        {
+          "id": "spring",
+          "text": "选项2"
+        },
+        {
+          "id": "autumn",
+          "text": "选项3"
+        },
+        {
+          "id": "winter",
+          "text": "选项4"
+        }
+      ],
+      "text": "示例问题1（改成你自己的）"
+    },
+    {
+      "answer": "outgoing",
+      "id": "q2",
+      "options": [
+        {
+          "id": "outgoing",
+          "text": "选项1"
+        },
+        {
+          "id": "reserved",
+          "text": "选项2"
+        },
+        {
+          "id": "slow-warm",
+          "text": "选项3"
+        },
+        {
+          "id": "shy",
+          "text": "选项4"
+        }
+      ],
+      "text": "示例问题2（改成你自己的）"
+    },
+    {
+      "answer": "wings",
+      "id": "q3",
+      "options": [
+        {
+          "id": "wings",
+          "text": "选项1"
+        },
+        {
+          "id": "eggplant",
+          "text": "选项2"
+        },
+        {
+          "id": "oyster",
+          "text": "选项3"
+        },
+        {
+          "id": "lamb",
+          "text": "选项4"
+        }
+      ],
+      "text": "示例问题3（改成你自己的）"
+    },
+    {
+      "answer": "full",
+      "id": "q4",
+      "options": [
+        {
+          "id": "full",
+          "text": "选项1"
+        },
+        {
+          "id": "thirty",
+          "text": "选项2"
+        },
+        {
+          "id": "seventy",
+          "text": "选项3"
+        },
+        {
+          "id": "none",
+          "text": "选项4"
+        }
+      ],
+      "text": "示例问题4（改成你自己的）"
+    },
+    {
+      "answer": "tea",
+      "id": "q5",
+      "options": [
+        {
+          "id": "tea",
+          "text": "选项1"
+        },
+        {
+          "id": "water",
+          "text": "选项2"
+        },
+        {
+          "id": "either",
+          "text": "选项3"
+        },
+        {
+          "id": "coffee",
+          "text": "选项4"
+        }
+      ],
+      "text": "示例问题5（改成你自己的）"
+    },
+    {
+      "answer": "adele",
+      "id": "q6",
+      "options": [
+        {
+          "id": "adele",
+          "text": "选项1"
+        },
+        {
+          "id": "beyonce",
+          "text": "选项2"
+        },
+        {
+          "id": "taylor",
+          "text": "选项3"
+        },
+        {
+          "id": "gaga",
+          "text": "选项4"
+        }
+      ],
+      "text": "示例问题6（改成你自己的）"
+    },
+    {
+      "answer": "plan",
+      "id": "q7",
+      "options": [
+        {
+          "id": "plan",
+          "text": "选项1"
+        },
+        {
+          "id": "improvise",
+          "text": "选项2"
+        },
+        {
+          "id": "deadline",
+          "text": "选项3"
+        },
+        {
+          "id": "mood",
+          "text": "选项4"
+        }
+      ],
+      "text": "示例问题7（改成你自己的）"
+    },
+    {
+      "answer": "no",
+      "id": "q8",
+      "options": [
+        {
+          "id": "no",
+          "text": "选项1"
+        },
+        {
+          "id": "fate",
+          "text": "选项2"
+        },
+        {
+          "id": "yes",
+          "text": "选项3"
+        },
+        {
+          "id": "never",
+          "text": "选项4"
+        }
+      ],
+      "text": "示例问题8（改成你自己的）"
+    },
+    {
+      "answer": "executor",
+      "id": "q9",
+      "options": [
+        {
+          "id": "executor",
+          "text": "选项1"
+        },
+        {
+          "id": "coordinator",
+          "text": "选项2"
+        },
+        {
+          "id": "leader",
+          "text": "选项3"
+        },
+        {
+          "id": "observer",
+          "text": "选项4"
+        }
+      ],
+      "text": "示例问题9（改成你自己的）"
+    },
+    {
+      "answer": "football",
+      "id": "q10",
+      "options": [
+        {
+          "id": "football",
+          "text": "选项1"
+        },
+        {
+          "id": "gym",
+          "text": "选项2"
+        },
+        {
+          "id": "running",
+          "text": "选项3"
+        },
+        {
+          "id": "basketball",
+          "text": "选项4"
+        }
+      ],
+      "text": "示例问题10（改成你自己的）"
+    }
+  ]
+}

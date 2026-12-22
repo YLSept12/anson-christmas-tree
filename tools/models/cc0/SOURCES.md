@@ -1,0 +1,19 @@
+# CC0 1.0 Source Models (`tools/models/cc0/`)
+
+All raw high-poly binaries in this directory are ignored by `.gitignore` and are NOT shipped to the browser. Only the decimated, texture-compressed, assembled runtime assets (`public/assets/sleigh.glb`, `public/assets/clearing-props.glb`) are hosted locally (zero external runtime requests).
+
+| Local Filename (gitignored) | Model Name | Source URL | License | Original Format & Tris | Usage |
+|---|---|---|---|---|---|
+| `realistic-santa-sleigh-light.glb` | Realistic Santa Sleigh | https://grab3d.com/models/vehicles/realistic-santa-sleigh/ (direct: `https://grab3d.com/dl/realistic-santa-sleigh/realistic-santa-sleigh-light.glb`) | **CC0 1.0 Universal (Public Domain)** | GLB, 400,000 tris, 2× 1024×1024 JPEG | Decimated to ~3,800 tris, textures scaled to 448×448 JPEG, assembled as `SleighRoot` (`sleigh.glb`) |
+| `santa-claus-light.glb` | Santa Claus | https://grab3d.com/models/characters/santa-claus/ (direct: `https://grab3d.com/dl/santa-claus/santa-claus-light.glb`) | **CC0 1.0 Universal (Public Domain)** | GLB, 396,055 tris, 2× 1024×1024 JPEG | Decimated to ~2,000 tris, textures scaled to 320×320 JPEG, posed seated inside sleigh (`sleigh.glb`) |
+| `reindeer-light.glb` | Reindeer | https://grab3d.com/models/animals/reindeer/ (direct: `https://grab3d.com/dl/reindeer/reindeer-light.glb`) | **CC0 1.0 Universal (Public Domain)** | GLB, 399,999 tris, 2× 1024×1024 JPEG | Decimated to ~2,350 tris, textures scaled to 320×320 JPEG, posed in soaring mid-air leap as `ReindeerMaster` (`sleigh.glb`) |
+| `realistic-snowman-light.glb` | Realistic Snowman | https://grab3d.com/models/props/realistic-snowman/ (direct: `https://grab3d.com/dl/realistic-snowman/realistic-snowman-light.glb`) | **CC0 1.0 Universal (Public Domain)** | GLB, 393,583 tris, 2× 1024×1024 JPEG | UV-welded & decimated to ~2,350 tris, albedo scaled to 448×448 JPEG (ORM dropped for matte snow), assembled as `SnowmanBody` (`clearing-props.glb`) |
+
+Note: `realistic-christmas-wreath-light.glb` and `realistic-christmas-presents-light.glb` were evaluated offline during T9 prototyping and excluded from `clearing-props.glb` due to excessive non-manifold topology blocking clean mobile decimation; the wreath and three gift boxes are sculpted procedurally in `tools/blender/build_t9_props.py`.
+
+Rebuild optimized runtime bundles:
+
+```bash
+"C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b --python-exit-code 1 --python tools/blender/build_t8_sleigh.py
+"C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b --python-exit-code 1 --python tools/blender/build_t9_props.py
+```

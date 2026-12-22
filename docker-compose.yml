@@ -1,0 +1,19 @@
+services:
+  christmas-tree:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: "3000"
+      DATA_DIR: /app/data
+      ADMIN_TOKEN: "${ADMIN_TOKEN:-}"
+    volumes:
+      - data:/app/data
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+volumes:
+  data:

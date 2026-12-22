@@ -1,0 +1,15 @@
+data/
+.admin-token
+logs/
+test-shots/
+*.zip
+config/quiz.json
+config/cabin.json
+# Raw CC0 high-poly source binaries (keep SOURCES.md tracked)
+tools/models/cc0/*.glb
+tools/models/cc0/*.gltf
+tools/models/cc0/*.blend
+tools/models/cc0/*.fbx
+tools/models/cc0/*.obj
+tools/models/cc0/*.zip
+tools/models/cc0/*.bin
