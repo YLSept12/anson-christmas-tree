@@ -11,21 +11,22 @@ const CHROME_CANDIDATES = [
   '/usr/bin/chromium-browser',
 ].filter((candidate): candidate is string => Boolean(candidate));
 
-const hasLocalChrome = CHROME_CANDIDATES.some((candidate) => fs.existsSync(candidate));
+const useLocalChrome =
+  !process.env.CI && CHROME_CANDIDATES.some((candidate) => fs.existsSync(candidate));
 
 export default defineConfig({
   testDir: './tests',
   testMatch: /.*\.spec\.ts/,
-  timeout: 60_000,
+  timeout: process.env.CI ? 180_000 : 90_000,
   expect: {
-    timeout: 15_000,
+    timeout: process.env.CI ? 25_000 : 15_000,
   },
   fullyParallel: false,
   workers: 1,
   retries: 0,
   reporter: [['list']],
   use: {
-    ...(hasLocalChrome ? { channel: 'chrome' } : {}),
+    ...(useLocalChrome ? { channel: 'chrome' } : {}),
     headless: true,
     launchOptions: {
       args: [

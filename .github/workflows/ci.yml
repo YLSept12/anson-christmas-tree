@@ -40,11 +40,11 @@ jobs:
       - name: Build workspaces
         run: npm run build
 
-      # Phase 3: Playwright multi-viewport visual & interaction suite
-      # - name: Install Playwright Chromium
-      #   run: npx playwright install --with-deps chromium
-      # - name: Run Playwright E2E
-      #   run: npm run test:e2e
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright E2E
+        run: npm run test:e2e:v2
 
       # Phase 4: Build and publish Docker image to GHCR
       # - name: Build and push container image

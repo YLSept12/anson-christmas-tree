@@ -422,6 +422,10 @@ test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo-
     // 5. Decorate drawer: dual-mode equal height + single-screen fit + >=44px chips
     await page.locator('#quizGoBtn').click();
     await expect(page.locator('#decoratePanel')).toBeVisible();
+    await page.waitForFunction(() => {
+      const el = document.getElementById('decoratePanel');
+      return el !== null && Number.parseFloat(getComputedStyle(el).opacity) >= 0.99;
+    });
 
     const ornamentBox = await page.locator('#decoratePanel').boundingBox();
     expect(ornamentBox).not.toBeNull();
