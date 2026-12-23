@@ -1,0 +1,661 @@
+import {
+  type CabinLetter,
+  EGG_TOTAL,
+  type OrnamentColor,
+  type PublicOrnament,
+  type StandardOrnamentType,
+  type VisitorMeResponse,
+} from '@anson-tree/shared';
+import { signal } from '@preact/signals';
+import type { MusicEngine, TrackId } from '../audio/music.js';
+import type {
+  QualityTier,
+  SceneFacade,
+  SnowLevel,
+  ThemeId,
+  TreeLightMode,
+} from '../scene/types.js';
+import { applyThemeCss, themeById } from '../theme/themes.js';
+import { fetchMe, fetchOrnaments } from './api.js';
+import { EGG_KEYS, HINT_BROWSE, MASCOT_LINES, PHOTO_URL_RE, XMAS_TIMESTAMP } from './constants.js';
+import {
+  loadBoxUnlocked,
+  loadFoundEggs,
+  loadMilestoneCelebrated,
+  loadSnowLevel,
+  loadThemeId,
+  saveBoxUnlocked,
+  saveFoundEggs,
+  saveMilestoneCelebrated,
+  saveQualityPref,
+  saveSnowLevel,
+  saveThemeId,
+  setAutoEnterFlag,
+} from './storage.js';
+
+export type SheetName =
+  | 'arrange'
+  | 'quiz'
+  | 'decorate'
+  | 'sign'
+  | 'letter'
+  | 'cabin'
+  | 'cabinInside'
+  | 'eggs'
+  | 'card'
+  | 'photoSave';
+
+export type DecorateMode = 'ornament' | 'photo';
+
+export interface OrnamentPlacement {
+  readonly theta: number;
+  readonly height: number;
+  readonly radius: number;
+}
+
+export interface CardData {
+  readonly icon: string;
+  readonly text: string;
+  readonly author: string;
+  readonly badge?: string | undefined;
+  readonly meta?: string | undefined;
+  readonly photoUrl?: string | undefined;
+}
+
+export interface ToastData {
+  readonly id: number;
+  readonly text: string;
+  readonly ms: number;
+  readonly leadIcon: string;
+}
+
+// ---------- runtime handles (set once by main.tsx outside Preact) ----------
+let activeScene: SceneFacade | null = null;
+let activeMusic: MusicEngine | null = null;
+let ornamentsEtag: string | null = null;
+let lastKnownCount = 0;
+let milestoneSeen = false;
+let toastSeq = 0;
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+let hintTimer: ReturnType<typeof setTimeout> | null = null;
+let hintSeq = 0;
+let bubbleTimer: ReturnType<typeof setTimeout> | null = null;
+let hopTimer: ReturnType<typeof setTimeout> | null = null;
+let mascotIdx = 0;
+let cabinOpenTimer: ReturnType<typeof setTimeout> | null = null;
+let autoResumeTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function bindRuntime(scene: SceneFacade | null, music: MusicEngine): void {
+  activeScene = scene;
+  activeMusic = music;
+  if (scene) {
+    quality.value = scene.quality;
+    treeLightMode.value = scene.treeLightMode;
+  }
+}
+
+export function getScene(): SceneFacade | null {
+  return activeScene;
+}
+
+export function getMusic(): MusicEngine | null {
+  return activeMusic;
+}
+
+// ---------- signals ----------
+export const entered = signal<boolean>(false);
+export const sceneReady = signal<boolean>(false);
+export const webglFailed = signal<boolean>(false);
+
+export const ornamentsMap = signal<Map<string, PublicOrnament>>(new Map());
+export const ornamentCount = signal<number>(0);
+export const letterCount = signal<number>(0);
+export const visitorMe = signal<VisitorMeResponse | null>(null);
+
+export const themeId = signal<ThemeId>(loadThemeId());
+export const snowLevel = signal<SnowLevel>(loadSnowLevel());
+export const quality = signal<QualityTier>('balanced');
+export const treeLightMode = signal<TreeLightMode>(0);
+
+export const activeSheet = signal<SheetName | null>(null);
+export const cleanMode = signal<boolean>(false);
+export const foundEggs = signal<Set<string>>(loadFoundEggs());
+export const eggPillPop = signal<number>(0);
+export const boxUnlocked = signal<boolean>(loadBoxUnlocked());
+export const milestoneCelebrated = signal<boolean>(loadMilestoneCelebrated());
+
+export const toastState = signal<ToastData | null>(null);
+export const cardData = signal<CardData | null>(null);
+export const photoSaveUrl = signal<string | null>(null);
+
+export const musicMuted = signal<boolean>(false);
+export const musicPlaying = signal<boolean>(false);
+export const musicAudible = signal<boolean>(false);
+export const musicTrack = signal<TrackId>('snow');
+
+export const hintText = signal<string>(HINT_BROWSE);
+export const hintFaded = signal<boolean>(false);
+
+export const decorateMode = signal<DecorateMode>('ornament');
+export const selType = signal<StandardOrnamentType>('ball');
+export const selColor = signal<OrnamentColor>('red');
+export const selPhotoPreviewUrl = signal<string | null>(null);
+export const selPhotoBlob = signal<Blob | null>(null);
+export const selPhotoBytes = signal<number>(0);
+export const placement = signal<OrnamentPlacement | null>(null);
+
+export const mascotBubble = signal<string | null>(null);
+export const mascotHopping = signal<boolean>(false);
+
+export const cabinLetters = signal<readonly CabinLetter[]>([]);
+export const cabinError = signal<string | null>(null);
+export const cabinLoading = signal<boolean>(false);
+
+// ---------- DOM / UX helpers ----------
+export function blurTyping(): void {
+  const active = document.activeElement;
+  if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+    active.blur();
+  }
+}
+
+export function uiTick(midi = 81, vel = 0.1): void {
+  const music = activeMusic;
+  if (music?.ctx && !music.muted) {
+    music.bell(midi, music.ctx.currentTime, vel, 0.55);
+  }
+}
+
+export function playHangSound(): void {
+  const music = activeMusic;
+  if (music?.ctx && !music.muted) {
+    const t = music.ctx.currentTime;
+    [84, 88, 91].forEach((n, i) => music.bell(n, t + i * 0.07, 0.14, 1.1));
+  }
+}
+
+export function syncMusicState(): void {
+  const music = activeMusic;
+  if (!music) return;
+  musicMuted.value = music.muted;
+  musicPlaying.value = music.playing;
+  musicAudible.value = music.isAudible();
+  musicTrack.value = music.current;
+}
+
+function pickToastLeadIcon(text: string): string {
+  if (/信箱|信/.test(text)) return 'mail';
+  if (/小屋|回家/.test(text)) return 'home';
+  if (/装饰|挂|相框/.test(text)) return 'tree';
+  if (/照片/.test(text)) return 'camera';
+  if (/BGM|八音盒|音乐/.test(text)) return 'music';
+  if (/烛光/.test(text)) return 'candle';
+  if (/雪崩|雪/.test(text)) return 'snowflake';
+  if (/流星|月亮/.test(text)) return 'moon';
+  if (/星星|树顶/.test(text)) return 'star';
+  return 'sparkle';
+}
+
+export function showToast(text: string, ms = 2600): void {
+  toastSeq += 1;
+  toastState.value = {
+    id: toastSeq,
+    text,
+    ms,
+    leadIcon: pickToastLeadIcon(text),
+  };
+  document.body.classList.add('toasting');
+  if (toastTimer !== null) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toastState.value = null;
+    document.body.classList.remove('toasting');
+  }, ms);
+}
+
+export function showHint(text: string, ms = 12000): void {
+  hintText.value = text;
+  hintFaded.value = false;
+  if (hintTimer !== null) clearTimeout(hintTimer);
+  const seq = ++hintSeq;
+  if (ms > 0) {
+    requestAnimationFrame(() => {
+      if (seq !== hintSeq) return;
+      hintTimer = setTimeout(() => {
+        if (seq === hintSeq) hintFaded.value = true;
+      }, ms);
+    });
+  }
+}
+
+export function scheduleAutoRotateResume(): void {
+  if (autoResumeTimer !== null) clearTimeout(autoResumeTimer);
+  autoResumeTimer = setTimeout(() => {
+    if (activeScene && activeSheet.value === null) {
+      activeScene.setAutoRotate(true);
+    }
+  }, 6000);
+}
+
+export function clearAutoRotateTimer(): void {
+  if (autoResumeTimer !== null) {
+    clearTimeout(autoResumeTimer);
+    autoResumeTimer = null;
+  }
+}
+
+// ---------- easter eggs ----------
+export function findEgg(key: string, toastText?: string): void {
+  if (!EGG_KEYS.has(key)) return;
+  const current = foundEggs.value;
+  if (!current.has(key)) {
+    const next = new Set(current);
+    next.add(key);
+    foundEggs.value = next;
+    saveFoundEggs(next);
+    eggPillPop.value += 1;
+    activeMusic?.playEggChime(true);
+    if (navigator.vibrate) navigator.vibrate([18, 40, 18]);
+    const tail = `新彩蛋 ${next.size}/${EGG_TOTAL}`;
+    showToast(toastText ? `${toastText}（${tail}）` : tail, 3200);
+    if (next.size === EGG_TOTAL) {
+      setTimeout(() => {
+        showToast('彩蛋全收集！圣诞老人说你今年很乖', 4200);
+        if (activeScene) {
+          activeScene.fireworks();
+          activeScene.rainbowWave();
+        }
+        activeMusic?.playEggChime(true);
+      }, 2400);
+    }
+  } else if (toastText) {
+    showToast(toastText);
+    activeMusic?.playEggChime(false);
+  }
+}
+
+export function unlockMusicBox(): void {
+  if (!boxUnlocked.value) {
+    boxUnlocked.value = true;
+    saveBoxUnlocked();
+    findEgg('musicbox', '解锁隐藏BGM「八音盒」');
+  } else {
+    showToast('八音盒为你而响');
+  }
+}
+
+function checkMilestone(count: number, initial: boolean): void {
+  if (
+    count >= 25 &&
+    !milestoneCelebrated.value &&
+    entered.value &&
+    (lastKnownCount < 25 || initial || !milestoneSeen)
+  ) {
+    milestoneSeen = true;
+    milestoneCelebrated.value = true;
+    saveMilestoneCelebrated();
+    if (activeScene) {
+      activeScene.fireworks();
+      activeScene.rainbowWave();
+    }
+    findEgg('milestone25', '第25个装饰达成！整棵树为你们庆祝');
+  }
+}
+
+// ---------- theme / snow / quality / clean ----------
+export function applyTheme(
+  id: ThemeId,
+  options: { instant?: boolean; silent?: boolean } = {},
+): ThemeId {
+  const theme = themeById(id);
+  themeId.value = theme.id;
+  saveThemeId(theme.id);
+  applyThemeCss(theme);
+  activeScene?.setTheme(theme.id, options.instant ? { instant: true } : undefined);
+  if (!options.silent) uiTick(83, 0.12);
+  return theme.id;
+}
+
+export function setSnowLevel(level: SnowLevel): SnowLevel {
+  snowLevel.value = level;
+  saveSnowLevel(level);
+  activeScene?.setSnowLevel(level);
+  return level;
+}
+
+export function switchQuality(next: QualityTier, options: { force?: boolean } = {}): void {
+  if (!options.force && quality.value === next) return;
+  saveQualityPref(next);
+  setAutoEnterFlag();
+  uiTick(79, 0.12);
+  const url = new URL(location.href);
+  url.searchParams.delete('quality');
+  setTimeout(() => {
+    location.href = url.toString();
+  }, 180);
+}
+
+export function setCleanMode(on: boolean): void {
+  if (on) {
+    if (!entered.value) return;
+    if (activeSheet.value !== null) closeSheet();
+    cleanMode.value = true;
+    document.body.classList.add('clean');
+    uiTick(84, 0.08);
+  } else {
+    if (!cleanMode.value) return;
+    cleanMode.value = false;
+    document.body.classList.remove('clean');
+    uiTick(76, 0.08);
+  }
+}
+
+// ---------- sheet lifecycle (single active sheet) ----------
+export function openSheet(name: SheetName): void {
+  blurTyping();
+  if (cabinOpenTimer !== null) {
+    clearTimeout(cabinOpenTimer);
+    cabinOpenTimer = null;
+  }
+
+  const prev = activeSheet.value;
+  if (prev === 'decorate' && name !== 'decorate' && name !== 'sign') {
+    activeScene?.clearPreview();
+    activeScene?.restoreDecorate();
+    document.body.classList.remove('decorating');
+  }
+  if ((prev === 'cabin' || prev === 'cabinInside') && name !== 'cabin' && name !== 'cabinInside') {
+    activeScene?.restoreOrbit();
+  }
+
+  if (name === 'decorate') {
+    document.body.classList.add('decorating');
+    activeScene?.setAutoRotate(false);
+    activeScene?.frameDecorate();
+    activeMusic?.setDucked(false);
+    if (!placement.value) {
+      placement.value = preselectSpot();
+    }
+    refreshScenePreview();
+  } else if (name === 'sign' || name === 'quiz' || name === 'letter') {
+    activeMusic?.setDucked(true);
+  } else if (name === 'cabin') {
+    cabinError.value = null;
+    activeMusic?.setDucked(true);
+    activeScene?.focusCabin();
+    activeSheet.value = null;
+    cabinOpenTimer = setTimeout(() => {
+      cabinOpenTimer = null;
+      activeSheet.value = 'cabin';
+    }, 360);
+    return;
+  } else if (name === 'cabinInside') {
+    activeMusic?.setDucked(true);
+  } else if (name === 'eggs') {
+    uiTick(79, 0.1);
+  } else if (name === 'arrange') {
+    syncMusicState();
+    uiTick(81, 0.1);
+  }
+
+  activeSheet.value = name;
+}
+
+export function closeSheet(): void {
+  blurTyping();
+  if (cabinOpenTimer !== null) {
+    clearTimeout(cabinOpenTimer);
+    cabinOpenTimer = null;
+  }
+  const prev = activeSheet.value;
+  if (prev === null) {
+    activeScene?.restoreOrbit();
+    return;
+  }
+
+  if (prev === 'decorate' || prev === 'sign') {
+    document.body.classList.remove('decorating');
+    placement.value = null;
+    activeScene?.clearPreview();
+    activeScene?.restoreDecorate();
+  }
+  if (prev === 'cabin' || prev === 'cabinInside') {
+    activeScene?.restoreOrbit();
+    cabinError.value = null;
+  }
+  if (prev === 'card') {
+    cardData.value = null;
+  }
+  if (prev === 'photoSave') {
+    photoSaveUrl.value = null;
+  }
+
+  activeSheet.value = null;
+  activeMusic?.setDucked(false);
+  showHint(HINT_BROWSE);
+  scheduleAutoRotateResume();
+  uiTick(76, 0.08);
+}
+
+// ---------- decorate helpers ----------
+export function refreshScenePreview(): void {
+  const scene = activeScene;
+  const spot = placement.value;
+  if (!scene || !spot) return;
+  if (decorateMode.value === 'photo') {
+    const preview = selPhotoPreviewUrl.value;
+    scene.setPreview('photo', selColor.value, spot.theta, spot.height, spot.radius, {
+      ...(preview ? { photoUrl: preview } : {}),
+    });
+  } else {
+    scene.setPreview(selType.value, selColor.value, spot.theta, spot.height, spot.radius);
+  }
+}
+
+export function preselectSpot(): OrnamentPlacement {
+  const tierMax = visitorMe.value?.maxTier?.maxHeight ?? 0.3;
+  const maxH = Math.min(0.95, tierMax);
+  const az = activeScene?.orbitAzimuth ?? 0.5;
+  const facing = (((Math.PI / 2 - az) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+  const taken = [...ornamentsMap.value.values()];
+  const portrait = window.innerWidth < 760 && window.innerHeight > window.innerWidth;
+  const lo = portrait ? Math.min(0.3, Math.max(0.14, maxH - 0.01)) : 0.14;
+
+  let fallback: OrnamentPlacement = { theta: facing, height: Math.min(maxH, lo), radius: 1.06 };
+  for (let i = 0; i < 16; i++) {
+    const theta = (facing + (Math.random() - 0.5) * 1.5 + Math.PI * 2) % (Math.PI * 2);
+    const height = Math.max(lo, Math.min(maxH, lo + Math.random() * Math.max(0.01, maxH - lo)));
+    const spot: OrnamentPlacement = { theta, height, radius: 1.06 };
+    if (i === 0) fallback = spot;
+    const crowded = taken.some((o) => {
+      const dTheta = Math.abs(((o.theta - theta + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+      return dTheta * 1.1 + Math.abs(o.height - height) * 3.2 < 0.3;
+    });
+    if (!crowded) return spot;
+  }
+  return fallback;
+}
+
+export function resetPhotoSelection(): void {
+  selPhotoPreviewUrl.value = null;
+  selPhotoBlob.value = null;
+  selPhotoBytes.value = 0;
+}
+
+// ---------- ornaments & visitor state ----------
+export function applyOrnamentsSnapshot(
+  list: readonly PublicOrnament[],
+  count: number,
+  letters: number,
+  initial: boolean,
+): void {
+  const next = new Map<string, PublicOrnament>();
+  const scene = activeScene;
+  const prevMap = ornamentsMap.value;
+  for (const item of list) {
+    next.set(item.id, item);
+    if (scene && !prevMap.has(item.id)) {
+      scene.addOrnament(item, { animate: !initial });
+    }
+  }
+  if (scene) {
+    for (const oldId of prevMap.keys()) {
+      if (!next.has(oldId)) {
+        scene.removeOrnament(oldId);
+      }
+    }
+  }
+  ornamentsMap.value = next;
+  ornamentCount.value = count;
+  letterCount.value = letters;
+  checkMilestone(count, initial);
+  lastKnownCount = count;
+}
+
+export function handleSseOrnamentCreated(ornament: PublicOrnament, count: number): void {
+  const next = new Map(ornamentsMap.value);
+  const isNew = !next.has(ornament.id);
+  next.set(ornament.id, ornament);
+  ornamentsMap.value = next;
+  ornamentCount.value = count;
+  if (isNew && activeScene) {
+    activeScene.addOrnament(ornament, { animate: true });
+  }
+  checkMilestone(count, false);
+  lastKnownCount = count;
+}
+
+export function handleSseOrnamentDeleted(id: string, count: number): void {
+  const next = new Map(ornamentsMap.value);
+  next.delete(id);
+  ornamentsMap.value = next;
+  ornamentCount.value = count;
+  activeScene?.removeOrnament(id);
+  lastKnownCount = count;
+}
+
+export async function refreshOrnaments(initial = false, signal?: AbortSignal): Promise<void> {
+  try {
+    const result = await fetchOrnaments(initial ? null : ornamentsEtag, signal);
+    ornamentsEtag = result.etag;
+    if (result.notModified) return;
+    applyOrnamentsSnapshot(
+      result.data.ornaments,
+      result.data.count,
+      result.data.letterCount,
+      initial,
+    );
+  } catch {
+    // Keep last known snapshot when offline or aborted
+  }
+}
+
+export async function refreshVisitorMe(signal?: AbortSignal): Promise<VisitorMeResponse | null> {
+  try {
+    const me = await fetchMe(signal);
+    visitorMe.value = me;
+    return me;
+  } catch {
+    return null;
+  }
+}
+
+export function openDecorateOrQuiz(): void {
+  uiTick(84, 0.1);
+  const me = visitorMe.value;
+  if (!me?.canDecorate) {
+    openSheet('quiz');
+    void refreshVisitorMe().then((fresh) => {
+      if (fresh?.canDecorate && activeSheet.value === 'quiz') {
+        // Keep quiz open if user just clicked to retry; only auto-gate on initial click
+      }
+    });
+    return;
+  }
+  openSheet('decorate');
+}
+
+// ---------- card & mascot ----------
+export function showCard(data: CardData): void {
+  const safePhoto = data.photoUrl && PHOTO_URL_RE.test(data.photoUrl) ? data.photoUrl : undefined;
+  cardData.value = {
+    ...data,
+    ...(safePhoto ? { photoUrl: safePhoto } : {}),
+  };
+  openSheet('card');
+}
+
+export function triggerMascot(): void {
+  mascotHopping.value = false;
+  requestAnimationFrame(() => {
+    mascotHopping.value = true;
+  });
+  if (hopTimer !== null) clearTimeout(hopTimer);
+  hopTimer = setTimeout(() => {
+    mascotHopping.value = false;
+  }, 560);
+
+  const line = MASCOT_LINES[mascotIdx % MASCOT_LINES.length] ?? MASCOT_LINES[0] ?? '';
+  mascotIdx += 1;
+  mascotBubble.value = line;
+  if (bubbleTimer !== null) clearTimeout(bubbleTimer);
+  bubbleTimer = setTimeout(() => {
+    mascotBubble.value = null;
+  }, 3200);
+  uiTick(88, 0.16);
+}
+
+// ---------- photo export ----------
+export function photoSubtitle(): string {
+  const diff = XMAS_TIMESTAMP - Date.now();
+  const days = Math.max(0, Math.floor(diff / 86400000));
+  const bits: string[] = [];
+  if (diff > 0) bits.push(`距圣诞还有 ${days} 天`);
+  bits.push(`${ornamentCount.value} 个装饰`);
+  return bits.join(' · ');
+}
+
+export function needsPhotoSavePopup(): boolean {
+  const ua = navigator.userAgent || '';
+  const isWeChat = /MicroMessenger/i.test(ua);
+  const isIOS =
+    /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+  return isWeChat || isIOS;
+}
+
+export function savePhoto(): string | null {
+  const scene = activeScene;
+  if (!scene) return null;
+  const theme = themeById(themeId.value);
+  const url = scene.capturePhoto({ title: 'Anson的圣诞树', subtitle: photoSubtitle() });
+  if (!url) return null;
+
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `Anson的圣诞树-${theme.name}.png`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+
+  if (needsPhotoSavePopup()) {
+    photoSaveUrl.value = url;
+    openSheet('photoSave');
+  }
+  showToast('照片已保存', 2400);
+  uiTick(88, 0.14);
+  return url;
+}
+
+export function resetAllTimers(): void {
+  if (toastTimer !== null) clearTimeout(toastTimer);
+  if (hintTimer !== null) clearTimeout(hintTimer);
+  if (bubbleTimer !== null) clearTimeout(bubbleTimer);
+  if (hopTimer !== null) clearTimeout(hopTimer);
+  if (cabinOpenTimer !== null) clearTimeout(cabinOpenTimer);
+  if (autoResumeTimer !== null) clearTimeout(autoResumeTimer);
+  toastTimer = null;
+  hintTimer = null;
+  bubbleTimer = null;
+  hopTimer = null;
+  cabinOpenTimer = null;
+  autoResumeTimer = null;
+}

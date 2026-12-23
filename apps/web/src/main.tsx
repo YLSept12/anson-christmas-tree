@@ -1,9 +1,36 @@
-import { publicOrnamentsResponseSchema } from '@anson-tree/shared';
 import { render } from 'preact';
 import { MusicEngine } from './audio/music.js';
+import { HINT_BROWSE } from './core/constants.js';
+import { attachSceneInteractions } from './core/interactions.js';
+import { startRealtimeSync } from './core/sse.js';
+import { consumeAutoEnterFlag, loadSnowLevel, loadThemeId } from './core/storage.js';
+import {
+  activeSheet,
+  applyTheme,
+  bindRuntime,
+  cleanMode,
+  entered,
+  findEgg,
+  handleSseOrnamentCreated,
+  handleSseOrnamentDeleted,
+  letterCount,
+  openSheet,
+  refreshOrnaments,
+  refreshVisitorMe,
+  resetAllTimers,
+  savePhoto,
+  sceneReady,
+  setSnowLevel,
+  showHint,
+  switchQuality,
+  syncMusicState,
+  themeId,
+  webglFailed,
+} from './core/store.js';
+import { App } from './features/App.js';
 import { mountScene } from './scene/facade.js';
-import type { SceneFacade, SnowLevel, ThemeId } from './scene/types.js';
-import { DEFAULT_THEME, THEME_IDS, applyThemeCss, themeById } from './theme/themes.js';
+import type { QualityTier, SceneFacade, SnowLevel, ThemeId } from './scene/types.js';
+import { THEME_IDS, applyThemeCss, themeById } from './theme/themes.js';
 import './styles/app.css';
 
 declare global {
@@ -11,53 +38,117 @@ declare global {
     __xtree?: {
       readonly scene: SceneFacade | null;
       readonly music: MusicEngine;
+      readonly THEMES: readonly ThemeId[];
+      readonly applyTheme: (id: ThemeId, opts?: { instant?: boolean; silent?: boolean }) => ThemeId;
+      readonly setSnowLevel: (level: SnowLevel) => SnowLevel;
+      readonly capturePhoto: () => string | null;
+      readonly openSheet: typeof openSheet;
+      readonly findEgg: typeof findEgg;
       readonly theme: ThemeId;
     };
   }
 }
 
-function loadSavedTheme(): ThemeId {
-  try {
-    const raw = localStorage.getItem('xtree-theme');
-    if (raw && THEME_IDS.includes(raw as ThemeId)) {
-      return raw as ThemeId;
-    }
-  } catch {
-    // Ignore storage access errors
-  }
-  return DEFAULT_THEME.id;
-}
-
-function loadSavedSnowLevel(): SnowLevel {
-  try {
-    const raw = Number.parseInt(localStorage.getItem('xtree-snow') ?? '', 10);
-    if (raw === 0 || raw === 1 || raw === 2) {
-      return raw;
-    }
-  } catch {
-    // Ignore storage access errors
-  }
-  return 2;
-}
-
 const lifecycleAbort = new AbortController();
-const initialTheme = loadSavedTheme();
-const initialSnow = loadSavedSnowLevel();
+const initialTheme = loadThemeId();
+const initialSnow = loadSnowLevel();
 applyThemeCss(themeById(initialTheme));
 
 const music = new MusicEngine();
 const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement | null;
 let scene: SceneFacade | null = null;
 
+// Deferred quality step-down: never reload mid-interaction while panels/clean view are open.
+const handleLowFps = (cur: QualityTier): void => {
+  const order: readonly QualityTier[] = ['high', 'balanced', 'saver'];
+  const i = order.indexOf(cur);
+  if (i < 0 || i >= order.length - 1) return;
+  const next = order[i + 1];
+  if (!next) return;
+  const attempt = (): void => {
+    if (lifecycleAbort.signal.aborted) return;
+    if (activeSheet.value !== null || cleanMode.value) {
+      setTimeout(attempt, 1500);
+      return;
+    }
+    switchQuality(next, { force: true });
+  };
+  attempt();
+};
+
 if (canvas) {
   try {
     scene = mountScene(canvas, {
       theme: initialTheme,
       snowLevel: initialSnow,
+      startEntryMode: true,
+      onLowFps: handleLowFps,
     });
   } catch (err) {
     console.error('WebGL init failed', err);
+    webglFailed.value = true;
   }
+}
+
+bindRuntime(scene, music);
+
+let triggerShakeEgg: (msg: string) => void = () => {};
+let scheduleSanta: (delayMs: number) => void = () => {};
+
+if (canvas && scene) {
+  const hooks = attachSceneInteractions(canvas, scene, music, lifecycleAbort.signal);
+  triggerShakeEgg = hooks.triggerShakeEgg;
+  scheduleSanta = hooks.scheduleSanta;
+}
+
+// Poll scene.ready once shaders compile & first frame paints
+if (scene) {
+  const activeScene = scene;
+  const waitReady = (): void => {
+    if (lifecycleAbort.signal.aborted || activeScene.disposed) return;
+    if (activeScene.ready) {
+      sceneReady.value = true;
+      return;
+    }
+    requestAnimationFrame(waitReady);
+  };
+  requestAnimationFrame(waitReady);
+}
+
+const doEnter = (): void => {
+  if (entered.value) return;
+  entered.value = true;
+
+  // Request iOS DeviceMotion permission synchronously inside tap gesture
+  const dm = DeviceMotionEvent as unknown as {
+    requestPermission?: () => Promise<PermissionState>;
+  };
+  if (typeof dm?.requestPermission === 'function') {
+    void dm.requestPermission().catch(() => {});
+  }
+
+  scene?.endEntryMode();
+  showHint(HINT_BROWSE);
+  void music.start('snow').then(syncMusicState);
+  syncMusicState();
+  scheduleSanta(2500);
+};
+
+// Skip entry screen after a quality-tier reload
+if (consumeAutoEnterFlag()) {
+  doEnter();
+}
+
+// Resume audio on subsequent user touches if iOS/WeChat suspended AudioContext
+for (const evt of ['pointerdown', 'touchend'] as const) {
+  window.addEventListener(
+    evt,
+    () => {
+      if (!entered.value || music.muted || music.isAudible()) return;
+      void music.ensurePlaying().then(syncMusicState);
+    },
+    { passive: true, signal: lifecycleAbort.signal },
+  );
 }
 
 window.__xtree = {
@@ -65,57 +156,49 @@ window.__xtree = {
     return scene;
   },
   music,
+  THEMES: THEME_IDS,
+  applyTheme,
+  setSnowLevel,
+  capturePhoto: savePhoto,
+  openSheet,
+  findEgg,
   get theme() {
-    return scene?.themeId ?? initialTheme;
+    return themeId.value;
   },
 };
 
-if (scene) {
-  const activeScene = scene;
-  void fetch('/api/ornaments', {
-    credentials: 'same-origin',
-    signal: lifecycleAbort.signal,
-  })
-    .then(async (res) => {
-      if (!res.ok) return;
-      const json: unknown = await res.json();
-      const parsed = publicOrnamentsResponseSchema.safeParse(json);
-      if (parsed.success && !activeScene.disposed) {
-        activeScene.setOrnaments(
-          parsed.data.ornaments.map((item) => ({
-            id: item.id,
-            type: item.type,
-            color: item.color,
-            theta: item.theta,
-            height: item.height,
-            radius: item.radius,
-            anonymous: item.anonymous,
-            name: item.name,
-            score: item.score,
-            system: item.system,
-            createdAt: item.createdAt,
-            ...(item.blessing !== undefined ? { blessing: item.blessing } : {}),
-            ...(item.photoUrl !== undefined ? { photoUrl: item.photoUrl } : {}),
-          })),
-        );
-      }
-    })
-    .catch(() => {
-      // Ignore abort / transient offline fetch on initial boot
-    });
-}
+// Initial snapshot + visitor capability flags (cookie-backed)
+void refreshOrnaments(true, lifecycleAbort.signal);
+void refreshVisitorMe(lifecycleAbort.signal);
 
-function cleanup(): void {
+// SSE real-time incremental sync with visibilitychange ETag refresh & 15s polling fallback
+startRealtimeSync(
+  {
+    onSnapshot: () => refreshOrnaments(false, lifecycleAbort.signal),
+    onEvent: (payload) => {
+      if (payload.type === 'ornament:created') {
+        handleSseOrnamentCreated(payload.ornament, payload.count);
+      } else if (payload.type === 'ornament:deleted') {
+        handleSseOrnamentDeleted(payload.id, payload.count);
+      } else if (payload.type === 'letter:created' || payload.type === 'letter:deleted') {
+        letterCount.value = payload.count;
+      }
+    },
+  },
+  lifecycleAbort.signal,
+);
+
+const cleanup = (): void => {
   lifecycleAbort.abort();
+  resetAllTimers();
   scene?.dispose();
   music.dispose();
-}
+};
 
 window.addEventListener('pagehide', cleanup, { once: true, signal: lifecycleAbort.signal });
 window.addEventListener('beforeunload', cleanup, { once: true, signal: lifecycleAbort.signal });
 
-// Minimal Preact shell kept strictly outside #scene-host (full UI arrives in V2-P3b).
 const appRoot = document.getElementById('app');
 if (appRoot) {
-  render(null, appRoot);
+  render(<App onEnter={doEnter} onShakeEgg={(msg) => triggerShakeEgg(msg)} />, appRoot);
 }

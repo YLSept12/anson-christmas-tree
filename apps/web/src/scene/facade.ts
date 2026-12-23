@@ -27,6 +27,12 @@ function toLegacyOrnament(ornament: PublicOrnament) {
   };
 }
 
+interface LegacySceneExtras {
+  candleMode?: boolean;
+  shooting?: unknown;
+  treeLightMode?: TreeLightMode;
+}
+
 class ChristmasSceneFacade implements SceneFacade {
   private readonly inner: ChristmasScene;
   private currentOrnamentIds = new Set<string>();
@@ -69,6 +75,29 @@ class ChristmasSceneFacade implements SceneFacade {
 
   get snowLevel(): SnowLevel {
     return this.inner.snowLevel;
+  }
+
+  get treeLightMode(): TreeLightMode {
+    const extras = this.inner as unknown as LegacySceneExtras;
+    return extras.treeLightMode ?? 0;
+  }
+
+  get candleMode(): boolean {
+    const extras = this.inner as unknown as LegacySceneExtras;
+    return Boolean(extras.candleMode);
+  }
+
+  get isShooting(): boolean {
+    const extras = this.inner as unknown as LegacySceneExtras;
+    return Boolean(extras.shooting);
+  }
+
+  get orbitAzimuth(): number {
+    return this.inner.orbit.azimuth;
+  }
+
+  get orbitDist(): number {
+    return this.inner.orbit.tDist;
   }
 
   get ornamentCount(): number {
