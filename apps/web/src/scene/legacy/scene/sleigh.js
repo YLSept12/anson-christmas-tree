@@ -550,8 +550,13 @@ export function createSantaRig(ctx) {
   rig.loading = true;
   (async () => {
     try {
-      const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+      const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
+        import('three/addons/loaders/GLTFLoader.js'),
+        import('three/addons/libs/meshopt_decoder.module.js'),
+      ]);
+      await MeshoptDecoder.ready;
       const loader = new GLTFLoader();
+      loader.setMeshoptDecoder(MeshoptDecoder);
       const gltf = await loader.loadAsync(ASSET_URLS.sleigh);
       if (ctx.disposed || !gltf || !gltf.scene) return;
       const loadedRig = buildLoadedRig(ctx, gltf);

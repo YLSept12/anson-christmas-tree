@@ -6,127 +6,150 @@
 
 ## 玩法与特性
 
-- **答题门槛与高度分档**：点击「挂装饰」先完成 10 道关于树主人的问答（题目存于服务器端，选项顺序每次随机）。
+- **答题门槛与高度分档**：点击「挂装饰」先完成关于树主人的问答（题库仅存于服务器端，选项顺序每次随机打乱）。
   - 答对 **5 题** → 下层（高度 ≤30%）
   - 答对 **6 题** → 中下层（≤42%）
   - 答对 **7 题** → 中层（≤55%）
   - 答对 **8 题** → 中上层（≤70%）
   - 答对 **9 题** → 上层（≤85%）
   - 答对 **10 题** → 树顶附近（≤100%）
-  - 高度分档在服务器端强制校验，可反复重答冲高分，通过令牌 30 分钟有效。进入装饰面板会自动预选朝向镜头且空闲的位置，点树可微调位置，拖动可旋转至树背面。
+  - 高度分档在服务端强制校验，通过令牌绑定 `HttpOnly` 访客设备 Cookie 且 30 分钟有效。进入装饰面板会自动预选朝向镜头且空闲的位置，点树可微调位置，拖动可旋转至树背面。
 - **挂饰署名与树上挂相片**：挂装饰面板支持「挂饰 | 相框」切换。
   - 普通挂饰提供 6 种造型 × 8 种配色；
-  - 相框模式支持手机相册选图，前端 Canvas 自动居中 1:1 裁切压缩并预览，复用 8 色复古边框，服务端校验 JPEG/PNG/WebP 二进制魔数并原子落盘至 `data/photos/`；点击树上任意 3D 相框可弹出高清复古相片卡。
+  - 相框模式支持手机相册选图，前端 Canvas 自动居中 1:1 裁切压缩并预览，复用 8 色复古边框；相片通过 `multipart/form-data` 上传，服务端校验 JPEG/PNG/WebP 二进制魔数并原子落盘至 `DATA_DIR/photos/`；点击树上任意 3D 相框可弹出高清复古相片卡。
   - 每台设备最多挂 3 个，可匿名（「一位神秘朋友」）或实名署名。
-- **私人信箱与暖窗小屋**：点击树旁红色信箱（或「写信」按钮）可寄出最多 500 字的匿名/实名信件。在信里写下特定关键词还会触发对应的小动画（仅在作者本人设备本地检测，不影响信件隐私）。信件正文与署名仅树主人凭小屋 6 位密码或管理口令可见，公开页面只展示信件总数。
+- **私人信箱与暖窗小屋**：点击树旁红色信箱（或「写信」按钮）可寄出最多 500 字的匿名/实名信件。信件正文与署名仅树主人凭小屋 6 位密码或管理台登录可见，公开页面只展示信件总数。
 - **安静冬夜 3D 场景（Three.js / WebGL，离线零外链）**：
   - 360° 暖金灯光冷杉与立体精雕树顶星；
-  - 真实天文月相冷月高悬于固定天穹，搭配极光幕布、高空流星与空中奔腾的 3D 圣诞老人雪橇和驯鹿编队；
+  - 真实天文月相冷月高悬于固定天穹，搭配极光幕布、高空流星与按需懒加载的 3D 圣诞老人雪橇和驯鹿编队；
   - 起伏粉雪屋顶与透明冰棱的小木屋、远景雪夜村落，以及树下礼盒、毛绒小熊、雪人、复古信箱、雕花木牌、暖木长椅、复古街灯、热可可、停驻知更鸟与琉璃冰池。
-- **雪地微交互**：点击复古街灯可循环切换主树三档灯效（暖金星芒 / 金色流光 / 复古彩灯），点击热可可、知更鸟与木屋烟囱也会触发对应声光与粒子微动画。
+- **雪地微交互**：点击复古街灯可循环切换主树三档灯效，点击热可可、知更鸟与木屋烟囱也会触发对应声光与粒子微动画。
 - **隐藏彩蛋**：场景里藏了 **13 个彩蛋**，底部计数按钮可打开「彩蛋图鉴」查看进度与线索，留给大家自己探索（进度保存在浏览器 `localStorage` 的 `xtree-eggs`）。
-- **共享同步、原创 BGM 与留念导出**：每 15 秒自动同步全树新挂饰与信件计数；内置 WebAudio 原创纯音乐（支持切换与静音）；右上角「布置」提供 4 套主题（雪夜翡翠 / 极光冰蓝 / 香槟鎏金 / 玫瑰星河）、三档画质（流畅 / 均衡 / 高清，亦支持 `?quality=high|balanced|saver` 及低帧率自适应降级）、雪量开关、净屏（快捷键 `H`）与「保存照片」（桌面/Android 直接下载，微信内置浏览器与 iOS 自动弹出长按保存浮层）。
-- **零外部依赖与自托管**：无构建步骤、零 npm 运行时依赖，所有脚本、字体与 3D 资产全部本地托管，运行时不请求任何外部域名，微信内置浏览器直接可用。
+- **实时同步、原创 BGM 与留念导出**：通过 SSE（`/api/events`，带 25s 心跳、`ETag` 与断线自动降级 15s 轮询）实时同步新挂饰与信件计数；内置 WebAudio 原创纯音乐；右上角「布置」提供 4 套主题（雪夜翡翠 / 极光冰蓝 / 香槟鎏金 / 玫瑰星河）、三档画质（流畅 / 均衡 / 高清，亦支持 `?quality=high|balanced|saver` 及低帧率自适应降级）、雪量开关、净屏（快捷键 `H`）与「保存照片」（桌面/Android 直接下载，微信内置浏览器与 iOS 自动弹出长按保存浮层）。
+- **运行时零外链与自托管**：所有脚本、Three.js、Meshopt WASM 解码器、中英文字体分片与 3D 模型全部随产物本地托管，运行时不请求任何外部域名，微信内置浏览器直接可用。
 
-## 换题目与改密码
+## 架构概览（v2）
 
-题目与答案仅保存在服务器端的 `config/quiz.json`（不在 `public/` 下，答案永远不会下发至访客浏览器），小屋 6 位密码仅保存 SHA-256 哈希于 `config/cabin.json`。
+- **单仓 npm workspaces**：`packages/shared`（Zod schema、挂饰枚举、高度分档唯一契约）+ `apps/server`（Node 24 + Hono + SQLite WAL / `better-sqlite3` + Drizzle）+ `apps/web`（Vite + Preact + Signals + Tailwind CSS v4 + 原生 Three.js）。
+- **严格边界**：后端 `routes → domain → infra` 单向依赖；前端不引用服务端源码；Preact 仅管理 DOM 面板与管理台，WebGL `<canvas>` 与渲染循环位于 Preact 之外，通过窄 Facade 通信。
+- **详细规范**：见 [docs/ARCHITECTURE-v2.md](docs/ARCHITECTURE-v2.md)。
 
-你可以直接在手机/电脑打开 `/admin` 进入「设置」页签可视化编辑题目、粘贴 JSON 批量导入或设置小屋 6 位密码（免重启即时生效），也可以直接编辑服务器上的 `config/quiz.json` 后重启服务。题库 JSON 格式示例：
+## 管理员认证与题库配置
 
-```json
-{
-  "passScore": 5,
-  "questions": [
-    {
-      "id": "q1",
-      "text": "题目文字？",
-      "options": [
-        { "id": "a", "text": "选项一" },
-        { "id": "b", "text": "选项二" },
-        { "id": "c", "text": "选项三" },
-        { "id": "d", "text": "选项四" }
-      ],
-      "answer": "a"
-    }
-  ]
-}
-```
+首次启动后访问 `/admin` 会进入**初始化向导**，设置强密码（≥10 位）并绑定 TOTP 验证器，系统会生成 **8 个一次性恢复码**；登录后可绑定手机与电脑多把 **Passkey**。微信内置浏览器等不支持 WebAuthn 的环境会自动折叠 Passkey，直出密码 + TOTP 兜底表单。
 
-- 每题 `id` 需唯一，`answer` 填写正确选项的 `id`；
-- 选项顺序每次请求随机打乱；
-- `passScore` 为及格题数（建议保持 5），六档高度默认按 10 题设计（其他题量亦会自动按比例映射）。
+题目与答案仅保存在服务器端的 SQLite `settings` 表（首次启动可从 `config/quiz.json` 或 `config/quiz.example.json` 播种，答案永远不会下发至访客浏览器）；小屋 6 位密码仅保存 SHA-256 哈希。登录 `/admin` 后可在「设置」页签可视化编辑题目、JSON 批量导入或修改小屋密码，即时生效无需重启。
 
-## 本地运行与测试
-
-环境要求：**Node.js ≥ 20**（无需 `npm install`）。
+若遗失全部登录方式，可通过 SSH 执行终极重置命令（保留全部业务数据，仅清空管理员凭据/Passkey/恢复码/会话，重置后重开 `/admin` 重新初始化）：
 
 ```bash
-node server.js                                      # 默认 http://localhost:3000
-PORT=8080 ADMIN_TOKEN=你的口令 node server.js        # 自定义端口并启用管理后台
+# 本地 / 源码环境
+npm run admin:reset
+
+# Docker Compose 生产环境
+docker compose -f docker/compose.yml exec app node apps/server/dist/cli/admin-reset.js
 ```
+
+## 本地开发与测试
+
+环境要求：**Node.js ≥ 24**。
 
 ```bash
-npm test                                            # 后端集成测试（缺 quiz.json 时自动回退 quiz.example.json）
-npm run test:e2e                                    # 全量 12 套浏览器 E2E（需本机 Chrome）
-node test/e2e/run.js --only layout,touch,viewports  # 定向运行指定套件
-node --check server.js                              # 单文件语法检查
+npm ci                               # 安装依赖（workspaces）
+npm run dev:server                   # 启动后端开发服务（http://localhost:3000）
+npm run dev:web                      # 启动 Vite 前端开发服务（http://localhost:5173，代理 /api）
 ```
 
-- 测试统一使用隔离临时目录，不触碰真实数据与配置；正式部署请在服务器导入真实 `config/quiz.json` 与 `config/cabin.json`（已被 `.gitignore` 忽略）。
-- 12 套 E2E 套件：`endpoints`、`fonts`、`layout`、`touch`、`flow`、`eggs`、`theme`、`clean`、`export`、`viewports`、`quality`、`regress`。无头 Chrome + SwiftShader 仅用于验证行为、布局与构图，真机性能请以手机真实浏览器实测为准。
+常用验证与构建命令：
+
+```bash
+npm run typecheck                    # 全仓库 TypeScript strict 类型检查
+npm run lint                         # Biome 代码规范与格式检查
+npm test                             # Vitest 领域单测 + Hono 路由集成测试
+npm run build                        # 构建 shared / server / web 三个 workspace
+npm run test:e2e:v2                  # Playwright 端到端与多视口视觉基线测试
+npm run assets:optimize              # 使用 Meshopt 压缩 runtime GLB 资产（幂等）
+```
+
+- 测试统一使用隔离临时目录与内存/临时 SQLite，不触碰真实数据与配置。
+- `config/` 下仅保留示例文件 `*.example.json`，真实配置与 `data/` 已被 `.gitignore` 忽略。
 
 ### 环境变量
 
 | 变量 | 说明 | 默认 |
 |---|---|---|
 | `PORT` | 监听端口 | `3000` |
-| `DATA_DIR` | 运行时数据目录（`ornaments.json` / `letters.json` / `photos/`） | `./data` |
-| `ADMIN_TOKEN` | 管理后台口令（不设则管理接口禁用） | 无 |
-| `QUIZ_SECRET` | 答题令牌签名密钥（不设则自动生成并存至 `DATA_DIR/.quiz-secret`） | 自动生成 |
-| `QUIZ_FILE` | 题库配置文件路径 | `./config/quiz.json` |
-| `CABIN_FILE` | 小屋密码哈希配置文件路径 | `./config/cabin.json` |
-| `CABIN_PASSWORD_HASH` | 小屋 6 位密码 SHA-256 哈希（若存在 `CABIN_FILE` 则优先文件） | 无 |
+| `HOST` | 监听地址 | `0.0.0.0` |
+| `NODE_ENV` | 运行模式（`development` / `production` / `test`） | `development` |
+| `DATA_DIR` | 运行时数据目录（`xtree.db` 与 `photos/`） | `./data` |
+| `WEB_DIST_DIR` | 前端构建产物目录 | `apps/web/dist` |
+| `TRUST_PROXY` | 反向代理后设为 `1`，信任代理清洗后的 `X-Forwarded-For` | `0` |
+| `RP_ID` | WebAuthn Passkey 依赖方域名（不含协议与端口） | `localhost` |
+| `RP_ORIGIN` | WebAuthn 允许的来源列表（逗号分隔完整 origin） | `http://localhost:5173,http://localhost:3000` |
+| `RP_NAME` | WebAuthn 展示名称 | `Anson's Christmas Tree` |
+| `QUIZ_SECRET` | 答题令牌 HMAC 签名密钥（不设则自动生成并存至 SQLite `settings`） | 自动生成 |
+| `DEVICE_SECRET` | 访客设备 Cookie 与哈希密钥（不设则自动生成并存至 SQLite `settings`） | 自动生成 |
+| `QUIZ_FILE` | 首次启动播种题库 JSON 路径 | `./config/quiz.json` |
+| `CABIN_FILE` | 首次启动播种小屋密码哈希 JSON 路径 | `./config/cabin.json` |
+| `CABIN_PASSWORD_HASH` | 小屋 6 位密码 SHA-256 哈希（若 `settings` 或文件已配置则优先） | 无 |
 
-## 管理与安全
+## 生产部署（Docker Compose + Caddy HTTPS）
 
-访问 `/admin` 并输入 `ADMIN_TOKEN` 后支持三个标签页（移动端自适应）：
+生产编排位于 `docker/` 目录，使用 `caddy`（自动 HTTPS、非 SSE 路由 `zstd/gzip` 压缩、清洗伪造 `X-Forwarded-For`、`/api/events` 独立 `flush_interval -1` 无缓冲反代）+ `app`（基于 `node:24-slim` 多阶段构建，非 root 运行，内置 healthcheck、日志轮转与 CPU/内存上限）。
 
-- **装饰**：查看全部挂饰与相片挂饰缩略图、署名、得分与高度，删除相框时同步清理磁盘相片文件。
-- **信件**：阅读信箱全部私密信件与署名，支持单条删除。
-- **设置**：在线设置/修改小屋 6 位密码（后端仅存 SHA-256 哈希，不存明文），可视化增删改题目或通过 JSON 批量导入，保存即刻生效。
+1. **准备配置**：复制 [docker/.env.example](docker/.env.example) 为 `docker/.env`，填入真实 `SITE_DOMAIN`、`RP_ID`、`RP_ORIGIN` 与可选密钥（保持 `TRUST_PROXY=1`），严禁将 `.env` 提交到 git。
+2. **启动服务**：
+   ```bash
+   docker compose -f docker/compose.yml pull
+   docker compose -f docker/compose.yml up -d
+   ```
+   如需本地构建而非拉取 GHCR 镜像，可将 `docker/compose.yml` 中 `app.image` 替换为 `build: { context: .., dockerfile: docker/Dockerfile }` 后执行 `up -d --build`。
+3. **验证健康与首次初始化**：
+   ```bash
+   curl -fsS https://你的域名/api/health
+   ```
+   打开 `https://你的域名/admin` 完成首次向导并妥善保存 8 个恢复码。
+4. **从 v1 JSON 数据无损迁移（可选，幂等可重跑）**：
+   ```bash
+   # 本地 / 源码环境
+   npm run migrate:v1 -- --from-data /path/to/v1/data --from-config /path/to/v1/config --to-data /path/to/v2/data
 
-工具栏支持一键导出 JSON / CSV（同时覆盖装饰与信件）。管理口令仅存放于浏览器 `sessionStorage`，服务端以常量时间比较校验。
-
-安全与防刷机制：答题令牌 HMAC 签名并绑定设备与 30 分钟过期、答题提交限流（每 IP+设备每小时 10 次）、小屋密码尝试限流、每设备最多 3 个装饰 / 10 封信、IP 限流、信件 500 字上限与敏感词过滤、相片二进制魔数校验与文件名白名单读取、请求体大小上限、严格 CSP（无 `unsafe-inline`/`unsafe-eval`）、所有用户文本均经 `textContent` 渲染防 XSS。
-
-## 部署与备份提醒
-
-仓库内置 `Dockerfile` 与 `docker-compose.yml`（单服务、3000 端口、`data` 卷持久化、默认资源上限 0.5 CPU / 512 MB）。正式配置（`config/quiz.json`、`config/cabin.json`）与 `ADMIN_TOKEN` 请仅在部署端注入，严禁提交进代码库。
-
-备份或升级时请务必完整保留 `DATA_DIR`（默认 `./data/`）下的全部内容：`ornaments.json`、`letters.json`、`.quiz-secret` 以及运行时上传的相片目录 **`data/photos/`**，避免丢失访客挂上的树上相片。
+   # Docker 容器内执行
+   docker compose -f docker/compose.yml exec app \
+     node apps/server/dist/cli/migrate-from-v1.js \
+     --from-data /v1-data --from-config /v1-config --to-data /data
+   ```
+   脚本在单个 SQLite 事务内导入 `ornaments.json`、`letters.json`、`.quiz-secret`、`quiz.json` 与 `cabin.json`（仅接受 64 位 SHA-256 哈希），对旧 `deviceId` 单向 HMAC 哈希落库，并按文件名白名单原子复制 `photos/`。
+5. **每晚热备份与恢复演练**：
+   [docker/backup.sh](docker/backup.sh) 通过 `sqlite3 .backup` 生成 SQLite WAL 一致性快照并打包 `/data/photos/`，默认保留 14 天，可选通过 `RCLONE_REMOTE` 同步至对象存储。脚本顶部附完整的 crontab 示例与恢复演练步骤。
 
 ## 更多参考
 
 <details>
 <summary>API 一览（点击展开）</summary>
 
-| 接口 | 说明 |
-|---|---|
-| `GET /api/health` | 健康检查 |
-| `GET /api/quiz` | 获取题目与随机打乱的选项（不含答案） |
-| `POST /api/quiz/submit` | 提交答案，通过后签发绑定设备的高度令牌 |
-| `GET /api/ornaments` | 全部装饰（含相框 `photoUrl`、署名与得分）与信件总数 |
-| `POST /api/ornaments` | 挂装饰或上传相片相框（需有效令牌，按档校验高度） |
-| `GET / HEAD /api/photos/:file` | 白名单读取已上传的挂饰相片 |
-| `GET /api/letters` | 仅返回信件总数 |
-| `POST /api/letters` | 寄信（正文与署名仅管理员及小屋密码可见） |
-| `POST /api/cabin/letters` | 校验小屋 6 位密码并读取信件 |
-| `GET /api/admin/ornaments` / `letters` | 管理查看装饰与信件（需 `ADMIN_TOKEN`） |
-| `DELETE /api/admin/ornaments/:id` / `letters/:id` | 管理删除（删除相框联动清理磁盘相片） |
-| `GET / PUT /api/admin/quiz` | 管理查看与在线更新题库（原子落盘、免重启生效） |
-| `GET / PUT /api/admin/cabin` | 查询小屋密码状态与在线设置 6 位密码（仅存 SHA-256 哈希） |
-| `GET /api/admin/export?format=json\|csv` | 导出全部装饰与信件 |
+| 分类 | 接口 | 说明 |
+|---|---|---|
+| 健康与状态 | `GET /api/health` | 健康检查与 DB 状态 |
+| 健康与状态 | `GET /api/me` | 当前访客能力位与剩余配额（不暴露原始 `deviceId`） |
+| 健康与状态 | `GET /api/events` | SSE 实时增量事件流（25s 心跳） |
+| 题库门槛 | `GET /api/quiz` | 获取题目与随机打乱的选项（不含答案） |
+| 题库门槛 | `POST /api/quiz/submit` | 提交答案，通过后写入绑定设备 Cookie 的高度令牌 |
+| 装饰与相片 | `GET /api/ornaments` | 公开装饰列表（支持 `ETag`）与信件总数 |
+| 装饰与相片 | `POST /api/ornaments` | 挂装饰或 `multipart/form-data` 上传相片相框 |
+| 装饰与相片 | `GET / HEAD /api/photos/:file` | 白名单读取已上传的挂饰相片 |
+| 信箱与小屋 | `GET /api/letters` | 仅返回信件总数 |
+| 信箱与小屋 | `POST /api/letters` | 寄信（正文与署名仅管理员及小屋密码可见） |
+| 信箱与小屋 | `POST /api/cabin/letters` | 校验小屋 6 位密码并读取信件 |
+| 管理员认证 | `GET /api/auth/status` | 查询初始化与登录状态 |
+| 管理员认证 | `POST /api/auth/setup/*` | 首次初始化向导（密码 + TOTP + 恢复码） |
+| 管理员认证 | `POST /api/auth/passkey/*` | Passkey 注册与登录 |
+| 管理员认证 | `POST /api/auth/login` / `logout` | 密码 + TOTP / 恢复码兜底登录与退出 |
+| 管理数据 | `GET / DELETE /api/admin/ornaments(/:id)` | 管理查看/删除装饰（删除相框联动清理磁盘相片） |
+| 管理数据 | `GET / DELETE /api/admin/letters(/:id)` | 管理查看/删除信件 |
+| 管理数据 | `GET / PUT /api/admin/quiz` | 管理查看与在线更新题库（免重启生效） |
+| 管理数据 | `GET / PUT /api/admin/cabin` | 查询小屋密码状态与在线更新 6 位密码 |
+| 管理数据 | `GET /api/admin/export?format=json\|csv` | 导出全部装饰与信件 |
 
 </details>
 
@@ -134,29 +157,38 @@ node --check server.js                              # 单文件语法检查
 
 ```text
 anson-christmas-tree/
-├── server.js              # 零依赖后端（静态服务 + API + 限流 + 安全头）
-├── public/                # 前端
-│   ├── index.html         # 主页面
-│   ├── admin.html         # 管理页
-│   ├── css/               # 样式
-│   ├── js/
-│   │   ├── app.js         # 主逻辑
-│   │   └── scene/         # Three.js 3D 场景模块
-│   ├── assets/            # 本地 3D 资产
-│   ├── vendor/            # Three.js 及许可证
-│   └── fonts/             # 自托管字体
-├── config/                # 题目与小屋密码（真实配置不入库）
-├── data/                  # 运行时数据：装饰、信件、相片（不入库）
-├── tools/                 # Blender 资产脚本与 CC0 模型来源
-├── test/                  # 后端集成测试 + 浏览器 E2E
-└── docs/                  # README 截图
+├── package.json              # npm workspaces 根配置与统一脚本
+├── tsconfig.base.json        # TypeScript strict 公共基线
+├── biome.json                # 代码格式化与 Lint 规则
+├── packages/
+│   └── shared/               # 前后端唯一契约（常量 / Zod schema / 分档算法）
+├── apps/
+│   ├── server/               # Node 24 + Hono + SQLite WAL 后端与运维 CLI
+│   │   ├── src/
+│   │   │   ├── routes/       # HTTP / SSE 路由层
+│   │   │   ├── domain/       # 纯业务与安全校验函数
+│   │   │   ├── infra/        # SQLite/Drizzle、SSE hub、限流、相片存储
+│   │   │   ├── http/         # 安全头/CSP、CSRF、Cookie、错误处理中间件
+│   │   │   ├── cli/          # admin-reset 与 migrate-from-v1 命令行工具
+│   │   │   └── migrations/   # Drizzle 编号 SQL 迁移文件
+│   │   └── tests/            # Vitest 领域单测与路由集成测试
+│   └── web/                  # Vite + Preact + Signals + Three.js 前端
+│       ├── index.html        # 主场景入口
+│       ├── admin.html        # 管理台入口
+│       ├── public/           # 自托管 GLB 资产与字体分片
+│       └── src/              # UI 组件、业务特性、样式与 3D 场景模块
+├── tools/
+│   ├── optimize-glb.mjs      # Meshopt GLB 压缩与属性完整性校验脚本
+│   ├── blender/              # Blender 5.2 无头资产生成脚本
+│   └── models/cc0/SOURCES.md # CC0 1.0 源模型清单与重建命令
+├── docker/                   # Dockerfile / compose.yml / Caddyfile / backup.sh
+├── config/                   # 示例配置 *.example.json（真实配置不入库）
+├── tests/                    # Playwright 端到端测试与 v1 视觉基线图
+└── docs/                     # 架构规范与 README 封面图
 ```
 
 ## 授权与致谢
 
 - 本项目源自朋友 zY 的「zY的圣诞树」（[`graff40tty/zY-christmas-tree`](https://github.com/graff40tty/zY-christmas-tree)，MIT License），在此基础上重做扩展。
 - 本项目整体采用 **MIT License**，详见 [LICENSE](LICENSE)。
-- 随仓库分发的第三方开源组件、字体与公有领域模型管线声明详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [tools/models/cc0/SOURCES.md](tools/models/cc0/SOURCES.md)：
-  - **Three.js** v0.170.0 及官方 examples（`BufferGeometryUtils.js`、`GLTFLoader.js`），MIT License；
-  - **Noto Serif SC**、**Great Vibes**、**Cormorant Garamond** 自托管字体，SIL Open Font License 1.1；
-  - 部分有机 3D 角色与道具源自经核验的 **CC0 1.0 Universal（公有领域）** 模型，经离线减面与贴图压缩后本地托管。
+- 随仓库分发的第三方开源组件、字体与公有领域模型管线声明详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [tools/models/cc0/SOURCES.md](tools/models/cc0/SOURCES.md)。
