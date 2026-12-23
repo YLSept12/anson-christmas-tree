@@ -44,6 +44,7 @@ export const adminCredentials = sqliteTable('admin_credentials', {
   id: integer('id').primaryKey(),
   passwordHash: text('password_hash'),
   totpSecret: text('totp_secret'),
+  totpLastStep: integer('totp_last_step'),
   initialized: integer('initialized', { mode: 'boolean' }).notNull().default(false),
   updatedAt: text('updated_at').notNull(),
 });

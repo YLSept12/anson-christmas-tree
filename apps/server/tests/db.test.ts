@@ -53,6 +53,18 @@ describe('SQLite + Drizzle database handle', () => {
       expect(ornCols).toEqual(expect.arrayContaining(EXPECTED_ORNAMENT_COLUMNS));
       expect(ornCols).toHaveLength(EXPECTED_ORNAMENT_COLUMNS.length);
 
+      const adminCredCols = handle.listColumns('admin_credentials');
+      expect(adminCredCols).toEqual(
+        expect.arrayContaining([
+          'id',
+          'password_hash',
+          'totp_secret',
+          'totp_last_step',
+          'initialized',
+          'updated_at',
+        ]),
+      );
+
       handle.db
         .insert(ornaments)
         .values({

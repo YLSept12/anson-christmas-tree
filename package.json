@@ -17,7 +17,8 @@
     "test": "vitest run",
     "build": "npm run build -w @anson-tree/shared && npm run build -w @anson-tree/server && npm run build -w @anson-tree/web",
     "dev:server": "npm run dev -w @anson-tree/server",
-    "dev:web": "npm run dev -w @anson-tree/web"
+    "dev:web": "npm run dev -w @anson-tree/web",
+    "admin:reset": "npm run admin:reset -w @anson-tree/server"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",
