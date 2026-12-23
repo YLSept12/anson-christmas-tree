@@ -1,13 +1,33 @@
 {
-  "name": "christmas-tree",
-  "version": "2.0.0",
+  "name": "anson-christmas-tree",
+  "version": "2.0.0-alpha",
   "description": "一起装饰这棵圣诞树 — shared 3D Christmas tree with quiz gate and mailbox letters",
   "private": true,
-  "main": "server.js",
-  "scripts": {
-    "start": "node server.js",
-    "test": "node test/test.js",
-    "test:e2e": "node test/e2e/run.js"
+  "workspaces": ["packages/*", "apps/*"],
+  "engines": {
+    "node": ">=24"
   },
-  "engines": { "node": ">=20" }
+  "scripts": {
+    "test:e2e:v2": "playwright test",
+    "typecheck": "tsc -p packages/shared/tsconfig.json --noEmit && tsc -p apps/server/tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json --noEmit",
+    "lint": "biome check .",
+    "format:check": "biome format .",
+    "test": "vitest run packages apps",
+    "build": "npm run build -w @anson-tree/shared && npm run build -w @anson-tree/server && npm run build -w @anson-tree/web",
+    "dev:server": "npm run dev -w @anson-tree/server",
+    "dev:web": "npm run dev -w @anson-tree/web",
+    "admin:reset": "npm run admin:reset -w @anson-tree/server",
+    "assets:optimize": "node tools/optimize-glb.mjs",
+    "migrate:v1": "npm run migrate:v1 -w @anson-tree/server"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^1.9.4",
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "@playwright/test": "^1.66.1",
+    "meshoptimizer": "^1.3.0",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.9"
+  }
 }

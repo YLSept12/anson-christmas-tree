@@ -1,0 +1,70 @@
+services:
+  app:
+    # Default pulls prebuilt image from GHCR.
+    # For local builds, replace `image:` with:
+    #   build:
+    #     context: ..
+    #     dockerfile: docker/Dockerfile
+    image: ${APP_IMAGE:-ghcr.io/ylsept12/anson-christmas-tree:latest}
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 15s
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOST: "0.0.0.0"
+      DATA_DIR: /data
+      WEB_DIST_DIR: /app/apps/web/dist
+      TRUST_PROXY: "1"
+    volumes:
+      - xtree_data:/data
+      # Optional read-only mount if you provide initial quiz/cabin seed files:
+      # - ../config:/app/config:ro
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    mem_limit: 512m
+    cpus: 1.0
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    env_file:
+      - .env
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  xtree_data:
+  caddy_data:
+  caddy_config:

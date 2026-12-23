@@ -1,0 +1,27 @@
+{
+  "name": "@anson-tree/server",
+  "version": "2.0.0-alpha",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node --input-type=module -e \"import fs from 'node:fs'; fs.cpSync('src/migrations','dist/migrations',{recursive:true});\"",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "node --watch --conditions=development --experimental-strip-types src/index.ts",
+    "start": "node dist/index.js",
+    "admin:reset": "node dist/cli/admin-reset.js",
+    "migrate:v1": "node dist/cli/migrate-from-v1.js"
+  },
+  "dependencies": {
+    "@anson-tree/shared": "*",
+    "@hono/node-server": "^1.13.8",
+    "@simplewebauthn/server": "^14.2.1",
+    "better-sqlite3": "^13.2.0",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.7.2",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^24.19.0"
+  }
+}

@@ -1,0 +1,11 @@
+/**
+ * Single source of truth for local 3D asset URLs served from /assets/.
+ * All assets are self-hosted (zero external network requests).
+ */
+export const ASSET_URLS = {
+  t7Meshes: '/assets/t7-meshes.json',
+  clearingProps: '/assets/clearing-props.glb',
+  sleigh: '/assets/sleigh.glb',
+} as const;
+
+export type AssetKey = keyof typeof ASSET_URLS;

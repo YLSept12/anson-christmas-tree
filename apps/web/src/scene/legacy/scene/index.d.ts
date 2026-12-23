@@ -1,0 +1,135 @@
+import type { OrnamentColor, OrnamentType } from '@anson-tree/shared';
+import type {
+  InternalPickKind,
+  QualityTier,
+  SceneCaptureOptions,
+  SnowLevel,
+  ThemeId,
+  TreeLightMode,
+} from '../../types.js';
+
+export interface LegacyOrnamentData {
+  id: string;
+  type: OrnamentType;
+  color: OrnamentColor;
+  theta: number;
+  height: number;
+  radius: number;
+  photoUrl?: string | undefined;
+}
+
+export interface LegacyPickResult {
+  kind: InternalPickKind;
+  id?: string | undefined;
+  index?: number | undefined;
+  theta?: number | undefined;
+  height?: number | undefined;
+  radius?: number | undefined;
+}
+
+export interface LegacyOrbit {
+  azimuth: number;
+  polar: number;
+  dist: number;
+  tAz: number;
+  tPol: number;
+  tDist: number;
+}
+
+export interface LegacyQualityConfig {
+  name: QualityTier;
+  label: string;
+  dpr: number;
+  shadows: boolean;
+  bloom: boolean;
+  snowNear: number;
+  snowMid: number;
+  snowFar: number;
+  stars: number;
+  aurora: boolean;
+  auroraLayers: number;
+}
+
+export const TREE: { baseY: number; topY: number; baseR: number };
+
+export class ChristmasScene {
+  constructor(canvas: HTMLCanvasElement);
+  canvas: HTMLCanvasElement;
+  ready: boolean;
+  disposed: boolean;
+  assetsReady: boolean;
+  starReady: boolean;
+  entryMode: boolean;
+  entryProgress: number;
+  entryStar: number;
+  themeId: ThemeId;
+  quality: QualityTier;
+  q: LegacyQualityConfig;
+  snowLevel: SnowLevel;
+  treeLightMode: TreeLightMode;
+  autoRotate: boolean;
+  spinVel: number;
+  polVel: number;
+  orbit: LegacyOrbit;
+  viewTargetY: number;
+  tViewTargetY: number;
+  ornaments: Map<string, unknown>;
+  renderer: {
+    setPixelRatio(value: number): void;
+    getPixelRatio(): number;
+    dispose(): void;
+  };
+  post: { enabled: boolean; strength: number; setSize(w: number, h: number): void } | null;
+  isMobile: boolean;
+  treeLightUniforms?: { uIgnite: { value: number } };
+  onLowFps?: (currentQuality: QualityTier) => void;
+
+  animate(): void;
+  resize(): void;
+  addOrnament(data: LegacyOrnamentData, options?: { animate?: boolean }): unknown;
+  removeOrnament(id: string): void;
+  setPreview(
+    type: OrnamentType,
+    color: OrnamentColor,
+    theta: number,
+    height: number,
+    radius: number,
+    opts?: { photoUrl?: string | undefined },
+  ): void;
+  movePreview(theta: number, height: number, radius: number): void;
+  clearPreview(): void;
+  pick(ndcX: number, ndcY: number): LegacyPickResult;
+  pulseLights(): void;
+  setTreeLightMode(mode: number): number;
+  spinSnowman(): boolean;
+  hopGift(index: number): boolean;
+  triggerStreetlampPulse(): boolean;
+  triggerCocoaSteam(): boolean;
+  triggerRobinHop(): boolean;
+  triggerChimneyEmbers(): boolean;
+  nudgeSign(): void;
+  flareSky(): void;
+  fireworks(): void;
+  goldenRain(): void;
+  snowAvalanche(): void;
+  rainbowWave(): void;
+  sparkleAt(theta: number, height: number, radius: number): void;
+  shootingStar(opts?: Record<string, unknown>): void;
+  launchSanta(): void;
+  characterWave(): void;
+  mailboxCelebrate(): void;
+  setCandleMode(on: boolean): void;
+  rotateBy(dAz: number, dPol: number): void;
+  zoomBy(factor: number): void;
+  frameDecorate(): void;
+  restoreDecorate(): void;
+  focusCabin(): void;
+  restoreOrbit(): void;
+  setTheme(id: ThemeId, opts?: { instant?: boolean }): ThemeId;
+  setSnowLevel(level: number): number;
+  setMoonDate(dateInput?: Date | number | string): unknown;
+  startEntryMode(): void;
+  endEntryMode(): void;
+  capturePhoto(opts?: SceneCaptureOptions): string;
+  dispose(): void;
+}

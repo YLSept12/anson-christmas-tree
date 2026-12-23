@@ -1,0 +1,152 @@
+# Anson's Christmas Tree — v2 架构设计文档
+
+> 本文档为 `v2` 分支重构的单一架构规范。v1 基线已通过 `v1.0` 标签归档于 `main` 分支。
+
+## 一、目标与原则
+
+v2 在**完整保留 v1 全部功能、3D 画面、13 个彩蛋、4 套主题与交互体验**的前提下，重构工程底座，解决契约漂移、JSON 并发持久化、手工缓存版本号、前端自造 `deviceId` 与无构建测试成本等问题，同时坚持单人可维护的极简架构：
+
+- **不为了“现代”引入分布式复杂度**：单仓、单体进程、单机 Docker Compose + SQLite WAL。
+- **保留已被验证的核心资产**：Blender 资产脚本 + CC0 模型管线、原生 WebAudio 程序化音乐、以及现有 `public/js/scene/` 下约 8,300 行 3D 场景实现（整体搬运、补全 TypeScript 类型与生命周期接口，而非推倒重写）。
+- **靠结构守住质量**：类型检查、单一契约、自动化单测与多视口视觉基线内嵌进 CI。
+
+---
+
+## 二、技术选型
+
+| 层 | 最终选择 | 关键细节与落地约束 |
+|---|---|---|
+| 仓库形态 | 单仓库 npm workspaces：`apps/server` + `apps/web` + `packages/shared` | 单体进程、Docker Compose 启动，不上微服务/K8s |
+| 语言 | TypeScript `strict` | `packages/shared` 放 Zod schema、挂饰类型/颜色、高度档位算法、字数上限——前后端唯一契约 |
+| 前端构建 | Vite | 内容哈希文件名、代码分割、长期强缓存，彻底移除手工 `?v=` 查询参数 |
+| UI | Preact + Signals | 仅包裹 DOM 面板/抽屉/弹窗与管理台；WebGL `<canvas>`、指针手势、渲染循环一律位于 Preact 之外 |
+| 样式 | Tailwind CSS v4 | 使用 `@theme` 承载 CSS 设计变量，完整迁移现有 4 套冬夜主题 |
+| 3D 引擎 | 原生 Three.js（npm 引入，不换 R3F） | 子系统统一 `{ build, update, dispose }`，资产统一注册表，`apps/web` 业务层只碰窄 facade；现有 27 个场景模块搬运加类型，不重写 |
+| 音频 | 原生 WebAudio 程序化合成 | 保留原 BGM、隐藏八音盒与交互音效，补齐统一音量总线与生命周期管理 |
+| 资产管线 | Blender Python 脚本（资产即代码）+ 经核验 CC0 模型 | `gltf-transform` **Meshopt** 压缩几何；**不做 KTX2**（当前贴图仅占 8–11%，后续增大再上 WebP）；Meshopt WASM 随产物自托管（CSP 显式允许 `'wasm-unsafe-eval'`）；中文字体使用 `cn-font-split` 做 `unicode-range` 分片自托管（兼顾首屏体积与任意用户输入汉字） |
+| 后端框架 | Node 24 LTS + Hono + Zod | 照片上传改为 `multipart/form-data`；延续既有二进制魔数校验（JPEG/PNG/WebP）、HMAC 令牌、常量时间比较、严格 CSP 与分级限流 |
+| 数据存储 | SQLite（WAL）+ `better-sqlite3` + Drizzle | schema 即类型 + 编号迁移；封装 `db` 仓储接口（待 `node:sqlite` 稳定后可零痛切换）；照片文件仍存 `DATA_DIR/photos/`；题库与小屋密码哈希等可编辑配置落入 `DATA_DIR`（SQLite `settings` 表） |
+| 实时同步 | SSE 推送增量事件（`/api/events`） | 25s 心跳、断线重连与 `visibilitychange` 回前台拉全量快照、`SIGTERM` 主动关闭连接；GET 保留 `ETag`；SSE 异常自动降级 15s 轮询；Caddy 对 SSE 路由关闭压缩缓冲并设 `flush_interval -1` |
+| 管理员认证 | **Passkey 主力** + **密码 + TOTP 兜底** + **8 个一次性恢复码** | 首次启动向导完成初始化；支持绑定手机 + 电脑多把 Passkey；微信内置浏览器等不支持 WebAuthn 环境自动折叠 Passkey、直出密码 + TOTP；密码哈希优先采用 Argon2id（或 Node 24 原生 `crypto.scrypt` 以减少 native 编译依赖，最终以阶段 2 实现为准）；TOTP 6 位码严格限流；session 使用 `HttpOnly + Secure + SameSite=Strict` Cookie 并校验 `Origin`/`Sec-Fetch-Site`；服务端提供 `admin:reset` CLI 命令作 SSH 终极兜底 |
+| 访客身份 | 服务端签发 `HttpOnly` 设备 Cookie | 设 `SameSite=Lax`（兼容微信聊天跳转首跳携带 Cookie）；装饰/信件配额与答题通过令牌绑定其上，替代客户端自造 `deviceId`；通过轻量接口回显 `{ canDecorate, maxTier, remainingQuota }`，绝不向前端暴露原始 `deviceId` |
+| 质量与测试 | Vitest + Playwright + Biome + `tsc --noEmit` | Vitest 覆盖领域单测与 Hono `app.request()` 路由集成；Playwright 覆盖 `360×640 / 390×844 / 430×932 / 1280×800` 截图基线与移动触控仿真 |
+| CI/CD | GitHub Actions | `typecheck → Biome → Vitest → Playwright → 构建镜像推 GHCR`；生产服务器仅执行 `docker compose pull && docker compose up -d` |
+| 部署架构 | 单台小 VPS + Docker Compose（`caddy` + `app`） | `caddy` 负责自动 HTTPS、`encode zstd gzip`（排除 SSE）、清洗伪造 `X-Forwarded-For`；`app` 基于 `node:24-slim`（Debian glibc，避免 native addon 在 Alpine 下编译问题），配 healthcheck、`init: true`、`stop_grace_period`、日志轮转与 CPU/内存上限；密钥走 `.env`，应用侧设 `TRUST_PROXY=1` |
+| 备份与迁移 | 每晚 `sqlite3 .backup` / `VACUUM INTO` + `photos/` 归档上传对象存储 | 可选 Litestream 持续流式备份；阶段 4 提供幂等 `JSON → SQLite` 迁移脚本，无损承接 v1 线上装饰、信件、相片与题库 |
+
+---
+
+## 三、仓库目录与依赖边界
+
+```text
+anson-christmas-tree/
+├── package.json                # npm workspaces 根配置与统一脚本
+├── tsconfig.base.json          # TypeScript strict 公共基线
+├── biome.json                  # 统一格式化与 Lint 规则
+├── packages/
+│   └── shared/                 # 前后端唯一契约（零框架/零 I/O 依赖）
+│       └── src/
+│           ├── contracts.ts    # 常量、挂饰类型/颜色、字数上限、错误码
+│           ├── schemas.ts      # Zod 请求/响应/配置校验 schema
+│           └── tiers.ts        # 答题得分 → 允许挂载高度档位纯算法
+├── apps/
+│   ├── server/                 # Node 24 + Hono + SQLite 单体后端
+│   │   └── src/
+│   │       ├── index.ts        # 组装入口：config → db → routes → listen + 优雅退出
+│   │       ├── config.ts       # 环境变量读取与启动 fail-fast 校验
+│   │       ├── http/           # 中间件：安全头/CSP、body 上限、代理 IP、错误处理
+│   │       ├── routes/         # static / health / quiz / ornaments / photos / letters / cabin / admin / auth / events
+│   │       ├── domain/         # 纯函数：令牌与分档、敏感词与字段校验、照片魔数、认证规则
+│   │       ├── infra/          # db（SQLite/Drizzle）、store、limiter、sse hub、photo storage
+│   │       ├── cli/            # admin:reset、migrate-from-v1 等运维命令
+│   │       └── migrations/     # Drizzle 编号 SQL 迁移文件
+│   └── web/                    # Vite + Preact + Three.js 前端
+│       ├── index.html          # 主树页面入口
+│       ├── admin.html          # 树主人管理台入口
+│       └── src/
+│           ├── main.tsx        # 主页组装：scene facade + core + Preact UI
+│           ├── admin.tsx       # 管理台入口
+│           ├── core/           # api 客户端、SSE 同步、signals store、storage
+│           ├── ui/             # 面板/抽屉管理器（sheets）、toast、数字键盘等基础组件
+│           ├── features/       # quiz / decorate / letter / cabin / arrange / eggs / card / photo-save
+│           └── scene/          # Three.js 场景 facade + 27 个子系统模块（从 v1 迁入）
+├── tools/                      # Blender 5.2 无头资产脚本与 CC0 源清单（SOURCES.md）
+├── docker/
+│   ├── Dockerfile              # 多阶段构建（node:24-slim）
+│   ├── compose.yml             # caddy + app 生产编排
+│   └── Caddyfile               # 自动 HTTPS、压缩（排除 SSE）、代理头清洗
+├── tests/                      # Playwright 端到端测试与多视口截图基线
+└── docs/
+    ├── screenshot.png          # README 主视觉封面图
+    └── ARCHITECTURE-v2.md      # 本架构文档
+```
+
+### 硬性依赖方向
+
+1. 后端分层单向依赖：`routes → domain → infra`；**`domain` 严禁引用 HTTP 请求/响应对象、文件系统或数据库实例**。
+2. 前后端物理隔离：`apps/web` **严禁** import `apps/server` 任何文件；双方仅通过 `packages/shared` 共享类型、校验与业务常量。
+3. 3D 渲染隔离：`apps/web/src/ui` 与 `features` **仅通过窄 Facade 接口**与 `scene` 通信，严禁直接操纵 Three.js 内部对象；Preact 组件树绝不包裹渲染循环与指针轨道控制。
+
+---
+
+## 四、系统不变量（Invariants）
+
+以下六条为不可破坏契约，任何阶段与 PR 必须满足：
+
+1. **隐私不变量**：题目正确答案、信件正文、信件署名、访客 `deviceId`、管理员密钥/哈希/恢复码永不出现在公开 API 响应或日志中；匿名数据不落库名字。
+2. **单写者不变量**：后端保持单实例进程运行，采用 SQLite WAL + 进程内 SSE 连接池、内存限流器与写事务，明确不横向扩容多实例。
+3. **运行时零外链不变量**：运行期页面 0 外部域名请求；Three.js、字体分片、Meshopt WASM 与 3D 模型全部自托管；严禁引入 CDN；CSP 保持 `default-src 'self'`，仅对 Meshopt 放行 `'wasm-unsafe-eval'`（严禁 `'unsafe-inline'` / `'unsafe-eval'`）。
+4. **契约唯一不变量**：挂饰类型/颜色、字数上限、照片大小上限、高度档位映射、请求/响应 schema 只在 `packages/shared` 定义一次。
+5. **场景可销毁不变量**：每个 3D 子系统实现 `{ build, update, dispose }`；所有 DOM/Window/SSE 事件监听通过 `AbortController` 统一清理；动态相片纹理与一次性粒子正确释放 GPU 内存。
+6. **移动端体验硬标准**：`360×640`、`390×844`、`430×932`、`1280×800` 四视口无裁切、无横向溢出；所有可交互控件视觉与热区 `≥ 44×44 CSS px`；小屋数字键盘不唤起系统输入法；13 个彩蛋键名与总数（`13`）及 4 套主题、布置抽屉、净屏、照片保存兜底全部保留。
+
+---
+
+## 五、API 契约与核心数据模型概览
+
+### 5.1 API 对齐清单
+
+| 分类 | 端点 | 说明 |
+|---|---|---|
+| 健康与状态 | `GET /api/health`、`GET /api/me`、`GET /api/events` | 健康探针、当前访客轻量能力位（不暴露 `deviceId`）、SSE 实时事件流 |
+| 装饰与相片 | `GET /api/ornaments`、`POST /api/ornaments`、`GET\|HEAD /api/photos/:file` | 公开列表支持 `ETag`；相片上传升级为 `multipart/form-data`（二进制魔数校验 + 原子落盘） |
+| 题库门槛 | `GET /api/quiz`、`POST /api/quiz/submit` | 永不下发答案；通过后绑定到 HttpOnly 设备 Cookie |
+| 信箱与小屋 | `GET /api/letters`、`POST /api/letters`、`POST /api/cabin/letters` | 公开 GET 仅返回计数；小屋接口校验 6 位密码哈希后返回信件 |
+| 管理员认证 | `GET /api/auth/status`、`POST /api/auth/setup`、`POST /api/auth/passkey/*`、`POST /api/auth/login`、`POST /api/auth/logout` | 首次向导、Passkey 注册/登录、密码 + TOTP 兜底、一次性恢复码、`HttpOnly` session Cookie |
+| 管理端数据 | `GET /api/admin/ornaments`、`DELETE /api/admin/ornaments/:id`、`GET /api/admin/letters`、`DELETE /api/admin/letters/:id`、`GET /api/admin/export`、`GET\|PUT /api/admin/quiz`、`GET\|PUT /api/admin/cabin` | 全量受管理员 session 保护；删除相片装饰同步清理磁盘文件；题库与小屋密码修改即时生效 |
+
+### 5.2 SQLite 核心表结构（Drizzle Schema）
+
+- `ornaments`：`id` (PK), `device_hash`, `type`, `color`, `name`, `anonymous`, `height`, `angle`, `photo_file`, `created_at`
+- `letters`：`id` (PK), `device_hash`, `content`, `name`, `anonymous`, `created_at`
+- `settings`：`key` (PK, 如 `quiz_config` / `cabin_password_hash` / `quiz_secret`), `value_json`, `updated_at`
+- `admin_credentials`：单管理员账号主记录（密码哈希、TOTP 加密/编码密钥、初始化状态）
+- `admin_passkeys`：`credential_id` (PK), `public_key`, `counter`, `transports`, `label`, `created_at`
+- `admin_recovery_codes`：`id` (PK), `code_hash`, `used_at`
+- `admin_sessions`：`id` (PK, 哈希存储), `expires_at`, `created_at`, `user_agent`
+
+---
+
+## 六、分阶段落地计划与分支工作流
+
+### 分支策略
+
+- `main`：稳定发布分支，已打 `v1.0` 归档标签。
+- `v2`：v2 主集成分支（本架构文档率先固化于此）。
+- 短特性分支：按阶段从 `v2` 切出（如 `v2/phase1-skeleton`、`v2/phase2-server`、`v2/phase3-web`、`v2/phase4-release`），完成后经审查合回 `v2`；全部阶段验收通过后再 `v2 → main`。
+
+### 四阶段里程碑
+
+| 阶段 | 建议分支 | 核心交付 | 验收门槛 |
+|---|---|---|---|
+| **阶段 1：骨架** | `v2/phase1-skeleton` | npm workspaces 搭建、`packages/shared` 契约与纯算法、`apps/server` 配置校验 + SQLite/Drizzle 骨架 + 初始迁移 + Hono `/api/health` 骨架、`apps/web` Vite + Preact + Tailwind v4 双入口最小壳、Biome + `tsc --noEmit` + Vitest + GitHub Actions CI 空跑 | `typecheck`、Biome、Vitest 单测与集成冒烟全绿，CI 通过；v1 现有目录在阶段 3 搬运完成前暂留参考或清晰隔离 |
+| **阶段 2：后端对齐** | `v2/phase2-server` | 迁完全部 11 组现有 API（含 `multipart/form-data` 照片、HttpOnly 设备 Cookie + `/api/me`、SSE `/api/events` + ETag、限流与敏感词）+ 管理员认证四件套（首次向导、Passkey、密码+TOTP、8 恢复码、`admin:reset`）；将 v1 `test/test.js` 全部 119 项安全/隐私/业务断言逐条映射到 Vitest | 全部领域单测 + 路由集成测试通过，安全与隐私不变量 100% 覆盖 |
+| **阶段 3：前端与场景迁移** | `v2/phase3-web` | 搬运前先针对 v1 截取一组 Playwright 四视口基线图；Preact + Signals 重写主页 DOM 面板层与 `/admin` 管理台；将 `public/js/scene/*` 整体迁入 `apps/web/src/scene/`（先 `allowJs` 跑通，再逐模块补 TS 类型并套 `{ build, update, dispose }` 与窄 Facade）；保留 13 彩蛋、4 套主题、WebAudio、照片保存兜底 | Playwright 多视口布局/触控/彩蛋/流程全过，视觉基线对比无明显偏差 |
+| **阶段 4：资产与上线收口** | `v2/phase4-release` | Blender 脚本接入 `gltf-transform` Meshopt 压缩 + 自托管 WASM（核验 CSP）；中文字体 `unicode-range` 分片自托管；编写并实测 `JSON → SQLite` 幂等迁移脚本；移除 v1 遗留旧文件并更新 `README.md`；Docker Compose（`caddy` + `app`）与 GHCR 发布流程上线；配置每晚备份任务并做一次恢复演练 | 线上 HTTPS 可达、SSE 与 Passkey/兜底登录实测通过、备份可恢复、`v2 → main` |
+
+---
+
+## 七、明确放弃的选项
+
+- **放弃**：Next.js / SSR、React / R3F、微服务 / K8s / Postgres / Redis、Draco、现阶段 KTX2、JSON 文件持久化、客户端自造 `deviceId`、手写无构建前端、自研裸 CDP 测试框架、Fastify（保留备选，不影响其他决策）。
+- **相对 v1 保持不变的三件事**：Blender“资产即代码”+ CC0 1.0 模型管线、原生 WebAudio 程序化音乐、以及现有 3D 场景的全部画面与玩法核心逻辑。

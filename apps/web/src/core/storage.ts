@@ -1,0 +1,143 @@
+import type { QualityTier, SnowLevel, ThemeId } from '../scene/types.js';
+import { DEFAULT_THEME, THEME_IDS } from '../theme/themes.js';
+import { EGG_KEYS } from './constants.js';
+
+// Only device-local visual preferences live in Web Storage.
+// Never store visitor deviceId, quiz tokens, or credentials here.
+const KEY_THEME = 'xtree-theme';
+const KEY_SNOW = 'xtree-snow';
+const KEY_QUALITY = 'xtree-quality';
+const KEY_EGGS = 'xtree-eggs';
+const KEY_BOX = 'xtree-box';
+const KEY_MILESTONE = 'xtree-milestone';
+const KEY_AUTOENTER = 'xtree-autoenter';
+
+export function loadThemeId(): ThemeId {
+  try {
+    const raw = localStorage.getItem(KEY_THEME);
+    if (raw && THEME_IDS.includes(raw as ThemeId)) {
+      return raw as ThemeId;
+    }
+  } catch {
+    // Ignore storage errors in private browsing
+  }
+  return DEFAULT_THEME.id;
+}
+
+export function saveThemeId(id: ThemeId): void {
+  try {
+    localStorage.setItem(KEY_THEME, id);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadSnowLevel(): SnowLevel {
+  try {
+    const raw = Number.parseInt(localStorage.getItem(KEY_SNOW) ?? '', 10);
+    if (raw === 0 || raw === 1 || raw === 2) {
+      return raw;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return 2;
+}
+
+export function saveSnowLevel(level: SnowLevel): void {
+  try {
+    localStorage.setItem(KEY_SNOW, String(level));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadQualityPref(): QualityTier | null {
+  try {
+    const raw = localStorage.getItem(KEY_QUALITY);
+    if (raw === 'high' || raw === 'balanced' || raw === 'saver') {
+      return raw;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return null;
+}
+
+export function saveQualityPref(tier: QualityTier): void {
+  try {
+    localStorage.setItem(KEY_QUALITY, tier);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadFoundEggs(): Set<string> {
+  try {
+    const raw = localStorage.getItem(KEY_EGGS);
+    if (!raw) return new Set();
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((k): k is string => typeof k === 'string' && EGG_KEYS.has(k)));
+  } catch {
+    return new Set();
+  }
+}
+
+export function saveFoundEggs(eggs: ReadonlySet<string>): void {
+  try {
+    localStorage.setItem(KEY_EGGS, JSON.stringify([...eggs]));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadBoxUnlocked(): boolean {
+  try {
+    return localStorage.getItem(KEY_BOX) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveBoxUnlocked(): void {
+  try {
+    localStorage.setItem(KEY_BOX, '1');
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadMilestoneCelebrated(): boolean {
+  try {
+    return localStorage.getItem(KEY_MILESTONE) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveMilestoneCelebrated(): void {
+  try {
+    localStorage.setItem(KEY_MILESTONE, '1');
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function consumeAutoEnterFlag(): boolean {
+  try {
+    const hit = sessionStorage.getItem(KEY_AUTOENTER) === '1';
+    if (hit) sessionStorage.removeItem(KEY_AUTOENTER);
+    return hit;
+  } catch {
+    return false;
+  }
+}
+
+export function setAutoEnterFlag(): void {
+  try {
+    sessionStorage.setItem(KEY_AUTOENTER, '1');
+  } catch {
+    // Ignore storage errors
+  }
+}

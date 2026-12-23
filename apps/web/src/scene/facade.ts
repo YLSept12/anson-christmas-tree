@@ -1,0 +1,491 @@
+import type { OrnamentColor, OrnamentType, PublicOrnament } from '@anson-tree/shared';
+import { ChristmasScene } from './legacy/scene/index.js';
+import { setQuality as setPbrQuality } from './legacy/scene/pbr.js';
+import { QUALITY } from './legacy/scene/quality.js';
+import type {
+  QualityTier,
+  SceneCaptureOptions,
+  SceneDebugSnapshot,
+  SceneFacade,
+  SceneMountOptions,
+  ScenePickResult,
+  ScenePreviewOptions,
+  SnowLevel,
+  ThemeId,
+  TreeLightMode,
+} from './types.js';
+
+function toLegacyOrnament(ornament: PublicOrnament) {
+  return {
+    id: ornament.id,
+    type: ornament.type,
+    color: ornament.color,
+    theta: ornament.theta,
+    height: ornament.height,
+    radius: ornament.radius,
+    ...(ornament.photoUrl ? { photoUrl: ornament.photoUrl } : {}),
+  };
+}
+
+interface LegacySceneExtras {
+  candleMode?: boolean;
+  shooting?: unknown;
+  treeLightMode?: TreeLightMode;
+  santaRig?: {
+    loaded?: boolean;
+    loadedRig?: {
+      deerEntries?: Array<{
+        holder?: {
+          traverse?: (
+            fn: (o: {
+              isMesh?: boolean;
+              geometry?: {
+                getAttribute?: (name: string) => { count?: number } | undefined;
+              };
+            }) => void,
+          ) => void;
+        };
+      }>;
+    } | null;
+  } | null;
+}
+
+class ChristmasSceneFacade implements SceneFacade {
+  private readonly inner: ChristmasScene;
+  private currentOrnamentIds = new Set<string>();
+  private _disposed = false;
+
+  constructor(canvas: HTMLCanvasElement, options: SceneMountOptions = {}) {
+    this.inner = new ChristmasScene(canvas);
+
+    if (options.theme) {
+      this.inner.setTheme(options.theme, { instant: true });
+    }
+    if (options.snowLevel !== undefined) {
+      this.inner.setSnowLevel(options.snowLevel);
+    }
+    if (options.onLowFps) {
+      this.inner.onLowFps = options.onLowFps;
+    }
+    if (options.startEntryMode) {
+      this.inner.startEntryMode();
+    }
+
+    this.inner.animate();
+  }
+
+  get ready(): boolean {
+    return this.inner.ready;
+  }
+
+  get disposed(): boolean {
+    return this._disposed || this.inner.disposed;
+  }
+
+  get themeId(): ThemeId {
+    return this.inner.themeId;
+  }
+
+  get quality(): QualityTier {
+    return this.inner.quality;
+  }
+
+  get snowLevel(): SnowLevel {
+    return this.inner.snowLevel;
+  }
+
+  get treeLightMode(): TreeLightMode {
+    const extras = this.inner as unknown as LegacySceneExtras;
+    return extras.treeLightMode ?? 0;
+  }
+
+  get candleMode(): boolean {
+    const extras = this.inner as unknown as LegacySceneExtras;
+    return Boolean(extras.candleMode);
+  }
+
+  get isShooting(): boolean {
+    const extras = this.inner as unknown as LegacySceneExtras;
+    return Boolean(extras.shooting);
+  }
+
+  get orbitAzimuth(): number {
+    return this.inner.orbit.azimuth;
+  }
+
+  get orbitDist(): number {
+    return this.inner.orbit.tDist;
+  }
+
+  get ornamentCount(): number {
+    return this.inner.ornaments.size;
+  }
+
+  get orbit() {
+    return this.inner.orbit;
+  }
+
+  get autoRotate(): boolean {
+    return this.inner.autoRotate;
+  }
+
+  set autoRotate(on: boolean) {
+    this.inner.autoRotate = on;
+  }
+
+  get viewTargetY(): number {
+    return this.inner.viewTargetY;
+  }
+
+  set viewTargetY(value: number) {
+    this.inner.viewTargetY = value;
+  }
+
+  get tViewTargetY(): number {
+    return this.inner.tViewTargetY;
+  }
+
+  get entryMode(): boolean {
+    return this.inner.entryMode;
+  }
+
+  get entryProgress(): number {
+    return this.inner.entryProgress;
+  }
+
+  set entryProgress(value: number) {
+    this.inner.entryProgress = value;
+  }
+
+  get entryStar(): number {
+    return this.inner.entryStar;
+  }
+
+  set entryStar(value: number) {
+    this.inner.entryStar = value;
+  }
+
+  get treeLightUniforms() {
+    return this.inner.treeLightUniforms;
+  }
+
+  setOrnaments(ornaments: readonly PublicOrnament[]): void {
+    if (this.disposed) return;
+    const nextIds = new Set<string>();
+    for (const ornament of ornaments) {
+      nextIds.add(ornament.id);
+      if (!this.currentOrnamentIds.has(ornament.id)) {
+        this.inner.addOrnament(toLegacyOrnament(ornament), { animate: false });
+      }
+    }
+    for (const existingId of this.currentOrnamentIds) {
+      if (!nextIds.has(existingId)) {
+        this.inner.removeOrnament(existingId);
+      }
+    }
+    this.currentOrnamentIds = nextIds;
+  }
+
+  addOrnament(ornament: PublicOrnament, options?: { animate?: boolean }): void {
+    if (this.disposed) return;
+    this.currentOrnamentIds.add(ornament.id);
+    this.inner.addOrnament(toLegacyOrnament(ornament), options);
+  }
+
+  removeOrnament(id: string): void {
+    if (this.disposed) return;
+    this.currentOrnamentIds.delete(id);
+    this.inner.removeOrnament(id);
+  }
+
+  setPreview(
+    type: OrnamentType,
+    color: OrnamentColor,
+    theta: number,
+    height: number,
+    radius: number,
+    options?: ScenePreviewOptions,
+  ): void {
+    if (this.disposed) return;
+    this.inner.setPreview(type, color, theta, height, radius, options);
+  }
+
+  movePreview(theta: number, height: number, radius: number): void {
+    if (this.disposed) return;
+    this.inner.movePreview(theta, height, radius);
+  }
+
+  clearPreview(): void {
+    if (this.disposed) return;
+    this.inner.clearPreview();
+  }
+
+  setTheme(id: ThemeId, options?: { instant?: boolean }): ThemeId {
+    if (this.disposed) return this.inner.themeId;
+    return this.inner.setTheme(id, options);
+  }
+
+  setSnowLevel(level: SnowLevel): SnowLevel {
+    if (this.disposed) return this.inner.snowLevel;
+    return this.inner.setSnowLevel(level) as SnowLevel;
+  }
+
+  setQuality(tier: QualityTier): QualityTier {
+    if (this.disposed) return this.inner.quality;
+    const config = QUALITY[tier];
+    this.inner.quality = tier;
+    this.inner.q = config;
+    setPbrQuality(tier);
+    const dprCap = Math.min(
+      window.devicePixelRatio || 1,
+      config.dpr,
+      this.inner.isMobile ? 1.75 : 4,
+    );
+    this.inner.renderer.setPixelRatio(dprCap);
+    if (this.inner.post) {
+      this.inner.post.enabled = config.bloom;
+      if (config.bloom) {
+        this.inner.post.setSize(window.innerWidth, window.innerHeight);
+      }
+    }
+    this.inner.resize();
+    return tier;
+  }
+
+  setCandleMode(on: boolean): void {
+    if (this.disposed) return;
+    this.inner.setCandleMode(on);
+  }
+
+  setTreeLightMode(mode: TreeLightMode): TreeLightMode {
+    if (this.disposed) return this.inner.treeLightMode;
+    return this.inner.setTreeLightMode(mode) as TreeLightMode;
+  }
+
+  setMoonDate(dateInput?: Date | number | string): unknown {
+    if (this.disposed) return null;
+    return this.inner.setMoonDate(dateInput);
+  }
+
+  startEntryMode(): void {
+    if (this.disposed) return;
+    this.inner.startEntryMode();
+  }
+
+  endEntryMode(): void {
+    if (this.disposed) return;
+    this.inner.endEntryMode();
+  }
+
+  setAutoRotate(on: boolean): void {
+    if (this.disposed) return;
+    this.inner.autoRotate = on;
+  }
+
+  addSpinVelocity(deltaAzVel: number, deltaPolVel = 0): void {
+    if (this.disposed) return;
+    this.inner.spinVel += deltaAzVel;
+    this.inner.polVel += deltaPolVel;
+  }
+
+  rotateBy(deltaAz: number, deltaPol: number): void {
+    if (this.disposed) return;
+    this.inner.rotateBy(deltaAz, deltaPol);
+  }
+
+  zoomBy(factor: number): void {
+    if (this.disposed) return;
+    this.inner.zoomBy(factor);
+  }
+
+  frameDecorate(): void {
+    if (this.disposed) return;
+    this.inner.frameDecorate();
+  }
+
+  restoreDecorate(): void {
+    if (this.disposed) return;
+    this.inner.restoreDecorate();
+  }
+
+  focusCabin(): void {
+    if (this.disposed) return;
+    this.inner.focusCabin();
+  }
+
+  restoreOrbit(): void {
+    if (this.disposed) return;
+    this.inner.restoreOrbit();
+  }
+
+  resize(): void {
+    if (this.disposed) return;
+    this.inner.resize();
+  }
+
+  pick(ndcX: number, ndcY: number): ScenePickResult {
+    if (this.disposed) return { kind: 'none' };
+    const hit = this.inner.pick(ndcX, ndcY);
+    return {
+      kind: hit.kind,
+      ...(hit.id !== undefined ? { id: hit.id } : {}),
+      ...(hit.index !== undefined ? { index: hit.index } : {}),
+      ...(hit.theta !== undefined ? { theta: hit.theta } : {}),
+      ...(hit.height !== undefined ? { height: hit.height } : {}),
+      ...(hit.radius !== undefined ? { radius: hit.radius } : {}),
+    };
+  }
+
+  pickClient(clientX: number, clientY: number): ScenePickResult {
+    if (this.disposed) return { kind: 'none' };
+    const rect = this.inner.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return { kind: 'none' };
+    const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ndcY = -((clientY - rect.top) / rect.height) * 2 + 1;
+    return this.pick(ndcX, ndcY);
+  }
+
+  pulseLights(): void {
+    if (this.disposed) return;
+    this.inner.pulseLights();
+  }
+
+  fireworks(): void {
+    if (this.disposed) return;
+    this.inner.fireworks();
+  }
+
+  goldenRain(): void {
+    if (this.disposed) return;
+    this.inner.goldenRain();
+  }
+
+  snowAvalanche(): void {
+    if (this.disposed) return;
+    this.inner.snowAvalanche();
+  }
+
+  rainbowWave(): void {
+    if (this.disposed) return;
+    this.inner.rainbowWave();
+  }
+
+  sparkleAt(theta: number, height: number, radius: number): void {
+    if (this.disposed) return;
+    this.inner.sparkleAt(theta, height, radius);
+  }
+
+  shootingStar(options?: Record<string, unknown>): void {
+    if (this.disposed) return;
+    this.inner.shootingStar(options);
+  }
+
+  launchSanta(): void {
+    if (this.disposed) return;
+    this.inner.launchSanta();
+  }
+
+  characterWave(): void {
+    if (this.disposed) return;
+    this.inner.characterWave();
+  }
+
+  mailboxCelebrate(): void {
+    if (this.disposed) return;
+    this.inner.mailboxCelebrate();
+  }
+
+  spinSnowman(): boolean {
+    if (this.disposed) return false;
+    return this.inner.spinSnowman();
+  }
+
+  hopGift(index: number): boolean {
+    if (this.disposed) return false;
+    return this.inner.hopGift(index);
+  }
+
+  nudgeSign(): void {
+    if (this.disposed) return;
+    this.inner.nudgeSign();
+  }
+
+  flareSky(): void {
+    if (this.disposed) return;
+    this.inner.flareSky();
+  }
+
+  triggerStreetlampPulse(): boolean {
+    if (this.disposed) return false;
+    return this.inner.triggerStreetlampPulse();
+  }
+
+  triggerCocoaSteam(): boolean {
+    if (this.disposed) return false;
+    return this.inner.triggerCocoaSteam();
+  }
+
+  triggerRobinHop(): boolean {
+    if (this.disposed) return false;
+    return this.inner.triggerRobinHop();
+  }
+
+  triggerChimneyEmbers(): boolean {
+    if (this.disposed) return false;
+    return this.inner.triggerChimneyEmbers();
+  }
+
+  capturePhoto(options?: SceneCaptureOptions): string {
+    if (this.disposed) return '';
+    return this.inner.capturePhoto(options);
+  }
+
+  getDebugSnapshot(): SceneDebugSnapshot {
+    const o = this.inner.orbit;
+    const extras = this.inner as unknown as LegacySceneExtras;
+    let reindeerLegWeightCount = 0;
+    const firstDeer = extras.santaRig?.loadedRig?.deerEntries?.[0];
+    firstDeer?.holder?.traverse?.((obj) => {
+      if (obj.isMesh && obj.geometry?.getAttribute) {
+        const attr = obj.geometry.getAttribute('aLegW');
+        if (attr && typeof attr.count === 'number') {
+          reindeerLegWeightCount = attr.count;
+        }
+      }
+    });
+    return {
+      ready: this.inner.ready,
+      disposed: this.disposed,
+      entryMode: this.inner.entryMode,
+      themeId: this.inner.themeId,
+      quality: this.inner.quality,
+      snowLevel: this.inner.snowLevel,
+      treeLightMode: this.inner.treeLightMode,
+      ornamentCount: this.inner.ornaments.size,
+      autoRotate: this.inner.autoRotate,
+      orbit: {
+        azimuth: o.azimuth,
+        polar: o.polar,
+        dist: o.dist,
+        tAz: o.tAz,
+        tPol: o.tPol,
+        tDist: o.tDist,
+      },
+      starReady: this.inner.starReady,
+      assetsReady: this.inner.assetsReady,
+      sleighLoaded: Boolean(extras.santaRig?.loaded),
+      reindeerLegWeightCount,
+    };
+  }
+
+  dispose(): void {
+    if (this._disposed) return;
+    this._disposed = true;
+    this.currentOrnamentIds.clear();
+    this.inner.dispose();
+  }
+}
+
+export function mountScene(canvas: HTMLCanvasElement, options?: SceneMountOptions): SceneFacade {
+  return new ChristmasSceneFacade(canvas, options);
+}

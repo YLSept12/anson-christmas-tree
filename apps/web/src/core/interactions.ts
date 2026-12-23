@@ -1,0 +1,412 @@
+import type { MusicEngine } from '../audio/music.js';
+import type { SceneFacade, ScenePickResult, TreeLightMode } from '../scene/types.js';
+import {
+  KEYWORD_EGGS,
+  ORNAMENT_COLOR_META,
+  ORNAMENT_TYPE_META,
+  TIER_LABELS_BY_SCORE,
+} from './constants.js';
+import { attachCanvasGestures } from './gestures.js';
+import {
+  activeSheet,
+  cleanMode,
+  clearAutoRotateTimer,
+  closeSheet,
+  entered,
+  findEgg,
+  openSheet,
+  ornamentsMap,
+  placement,
+  refreshScenePreview,
+  scheduleAutoRotateResume,
+  setCleanMode,
+  showCard,
+  showToast,
+  treeLightMode,
+  triggerMascot,
+  uiTick,
+  visitorMe,
+} from './store.js';
+
+export function formatBeijingTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(d);
+  return parts.replace(/\//g, '月').replace(' ', '日 ');
+}
+
+export function openOrnamentCard(id: string): void {
+  const ornament = ornamentsMap.value.get(id);
+  if (!ornament) return;
+
+  const who = ornament.anonymous || !ornament.name ? '一位神秘朋友' : ornament.name;
+  const isPhoto = ornament.type === 'photo';
+  const typeLabel = isPhoto
+    ? '相框'
+    : (ORNAMENT_TYPE_META.find((t) => t.key === ornament.type)?.label ?? '装饰');
+  const colorLabel = ORNAMENT_COLOR_META.find((c) => c.key === ornament.color)?.label ?? '';
+  const when = formatBeijingTime(ornament.createdAt);
+  const meta = `${colorLabel}${typeLabel}${when ? ` · ${when} 挂上` : ''}`;
+  const typeIcon = isPhoto ? 'photo' : ornament.type;
+  const photoUrl = isPhoto ? ornament.photoUrl : undefined;
+
+  if (ornament.system) {
+    showCard({
+      icon: typeIcon,
+      text: ornament.blessing ?? '圣诞快乐！',
+      author: '— 圣诞老人',
+      badge: '圣诞老人挂的',
+      meta,
+      ...(photoUrl ? { photoUrl } : {}),
+    });
+  } else if (typeof ornament.score === 'number') {
+    showCard({
+      icon: typeIcon,
+      text: isPhoto ? `这张相片是 ${who} 挂的` : `这个装饰是 ${who} 挂的`,
+      author: `挂在${TIER_LABELS_BY_SCORE[ornament.score] ?? '树上'} · 想说的话在信箱里`,
+      badge: `${who} · 答对 ${ornament.score} 题`,
+      meta,
+      ...(photoUrl ? { photoUrl } : {}),
+    });
+  } else {
+    showCard({
+      icon: typeIcon,
+      text: isPhoto ? `这张相片是 ${who} 挂的` : `这个装饰是 ${who} 挂的`,
+      author: '圣诞快乐！',
+      badge: `${who} 挂的`,
+      meta,
+      ...(photoUrl ? { photoUrl } : {}),
+    });
+  }
+  uiTick(86, 0.12);
+}
+
+export function triggerKeywordEgg(text: string, scene: SceneFacade | null): void {
+  if (!scene) return;
+  const lower = text.toLowerCase();
+  const rule = KEYWORD_EGGS.find((entry) => entry.words.some((w) => lower.includes(w)));
+  if (!rule) return;
+  setTimeout(() => {
+    if (scene.disposed) return;
+    if (rule.fx === 'gold') scene.goldenRain();
+    else if (rule.fx === 'fire') scene.fireworks();
+    else scene.snowAvalanche();
+    findEgg('keyword', rule.msg);
+  }, 650);
+}
+
+export function attachSceneInteractions(
+  canvas: HTMLCanvasElement,
+  scene: SceneFacade,
+  music: MusicEngine,
+  signal: AbortSignal,
+): { triggerShakeEgg: (msg: string) => void; scheduleSanta: (delayMs: number) => void } {
+  let starTaps = 0;
+  let starTapTimer: ReturnType<typeof setTimeout> | null = null;
+  let moonTapAt = 0;
+  let signTaps = 0;
+  let signTapTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastSkyTapAt = 0;
+  let keyBuffer = '';
+  let lastShake = 0;
+  let lastAccel: { x: number; y: number; z: number } | null = null;
+  let santaTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearLocalTimers = (): void => {
+    if (starTapTimer !== null) clearTimeout(starTapTimer);
+    if (signTapTimer !== null) clearTimeout(signTapTimer);
+    if (santaTimer !== null) clearTimeout(santaTimer);
+    starTapTimer = null;
+    signTapTimer = null;
+    santaTimer = null;
+  };
+  signal.addEventListener('abort', clearLocalTimers, { once: true });
+
+  const scheduleSanta = (delayMs: number): void => {
+    if (santaTimer !== null) clearTimeout(santaTimer);
+    santaTimer = setTimeout(() => {
+      if (signal.aborted || scene.disposed) return;
+      if (entered.value) {
+        scene.launchSanta();
+      }
+      scheduleSanta(28_000 + Math.random() * 14_000);
+    }, delayMs);
+  };
+
+  const triggerShakeEgg = (msg: string): void => {
+    const now = Date.now();
+    if (now - lastShake <= 3200) return;
+    lastShake = now;
+    scene.snowAvalanche();
+    findEgg('shake', msg);
+    if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
+  };
+
+  const handleTap = (
+    hit: ScenePickResult,
+    _clientX: number,
+    _clientY: number,
+    ndcY: number,
+  ): void => {
+    const sheet = activeSheet.value;
+
+    if (sheet === 'decorate') {
+      if (hit.kind === 'tree' && hit.theta !== undefined && hit.height !== undefined) {
+        const tier = visitorMe.value?.maxTier;
+        if (tier && hit.height > tier.maxHeight + 0.001) {
+          showToast(
+            `你答对了 ${tier.score} 题，可以挂到${tier.label}。想挂更高，再答一次冲高分吧！`,
+            3400,
+          );
+          return;
+        }
+        placement.value = {
+          theta: hit.theta,
+          height: hit.height,
+          radius: hit.radius ?? 1.06,
+        };
+        refreshScenePreview();
+        uiTick(84, 0.12);
+      } else if (hit.kind === 'ornament') {
+        showToast('那里已经有装饰啦，换个位置试试');
+      } else if (hit.kind === 'mailbox') {
+        showToast('这是信箱，先把装饰挂好，再来写信吧');
+      } else if (hit.kind === 'cabin') {
+        showToast('这是Anson的小屋，先把装饰挂好吧');
+      }
+      return;
+    }
+
+    if (sheet !== null) return;
+
+    switch (hit.kind) {
+      case 'ornament':
+        if (hit.id) openOrnamentCard(hit.id);
+        break;
+      case 'mailbox':
+        scene.mailboxCelebrate();
+        openSheet('letter');
+        break;
+      case 'cabin':
+        openSheet('cabin');
+        break;
+      case 'star': {
+        starTaps += 1;
+        if (starTapTimer !== null) clearTimeout(starTapTimer);
+        starTapTimer = setTimeout(() => {
+          starTaps = 0;
+        }, 2200);
+        scene.sparkleAt(0, 1.02, 0.3);
+        if (music.ctx && !music.muted) {
+          music.bell(79 + starTaps * 2, music.ctx.currentTime, 0.18, 1.3);
+        }
+        if (starTaps >= 5) {
+          starTaps = 0;
+          scene.sparkleAt(0, 1.02, 0.3);
+          scene.fireworks();
+          scene.rainbowWave();
+          scene.pulseLights();
+          findEgg('star5', '树顶星星被你点亮啦！');
+        }
+        break;
+      }
+      case 'moon': {
+        const now = Date.now();
+        if (scene.isShooting && now - moonTapAt < 2600) {
+          showCard({
+            icon: 'santa',
+            text: '愿你许下的愿望，都在圣诞夜悄悄实现。',
+            author: '— 圣诞老人',
+          });
+          findEgg('moon', '流星听见你的愿望啦');
+        } else {
+          scene.shootingStar({ fromMoon: true });
+          if (music.ctx && !music.muted) {
+            const t = music.ctx.currentTime;
+            [96, 91, 88, 84].forEach((n, i) => music.bell(n, t + i * 0.065, 0.14, 1.35));
+          }
+          findEgg('moon', '有流星！再点一下月亮试试');
+        }
+        moonTapAt = now;
+        break;
+      }
+      case 'santa':
+        showCard({
+          icon: 'santa',
+          text: '被你抓到啦！今晚的礼物有你一份，圣诞快乐！',
+          author: '— 赶路的圣诞老人',
+        });
+        scene.goldenRain();
+        findEgg('santa', '抓到圣诞老人啦！');
+        break;
+      case 'mascot':
+        scene.characterWave();
+        triggerMascot();
+        break;
+      case 'snowman':
+        scene.spinSnowman();
+        uiTick(76, 0.12);
+        break;
+      case 'gift':
+        if (hit.index !== undefined) scene.hopGift(hit.index);
+        uiTick(81, 0.12);
+        break;
+      case 'streetlamp': {
+        const labels = ['灯效 · 暖金星芒', '灯效 · 金色流光', '灯效 · 复古彩灯'] as const;
+        const nextMode = (((scene.treeLightMode || 0) + 1) % 3) as TreeLightMode;
+        const applied = scene.setTreeLightMode(nextMode);
+        treeLightMode.value = applied;
+        scene.triggerStreetlampPulse();
+        music.playLampSwitch(applied);
+        showToast(labels[applied] ?? labels[0], 2000);
+        break;
+      }
+      case 'cocoa':
+        scene.triggerCocoaSteam();
+        music.playCocoaWarm();
+        showToast('热可可还是温的', 2000);
+        break;
+      case 'robin':
+        scene.triggerRobinHop();
+        music.playRobinChirp();
+        break;
+      case 'chimney':
+        scene.triggerChimneyEmbers();
+        music.playHearthCrackle();
+        break;
+      case 'sign': {
+        signTaps += 1;
+        if (signTapTimer !== null) clearTimeout(signTapTimer);
+        signTapTimer = setTimeout(() => {
+          signTaps = 0;
+        }, 2400);
+        scene.nudgeSign();
+        if (music.ctx && !music.muted) {
+          music.bell(67 + signTaps * 3, music.ctx.currentTime, 0.16, 1.1);
+        }
+        if (signTaps >= 3) {
+          signTaps = 0;
+          showCard({
+            icon: 'sparkle',
+            text: '愿你每次路过这里，都有人为你留一盏灯。',
+            author: '— 木牌',
+          });
+          findEgg('sign', '木牌替你捎了句话');
+        }
+        break;
+      }
+      case 'sky':
+      case 'none': {
+        const now = Date.now();
+        if (ndcY > -0.1 && now - lastSkyTapAt < 420) {
+          lastSkyTapAt = 0;
+          scene.flareSky();
+          findEgg('aurora', '极光为你亮起');
+        } else {
+          lastSkyTapAt = now;
+        }
+        break;
+      }
+      case 'tree':
+        if (hit.theta !== undefined && hit.height !== undefined) {
+          scene.sparkleAt(hit.theta, hit.height, hit.radius ?? 1.06);
+        }
+        break;
+      default:
+        break;
+    }
+  };
+
+  attachCanvasGestures(
+    canvas,
+    scene,
+    {
+      isActive: () => entered.value,
+      isBrowseMode: () => activeSheet.value === null,
+      onInteractionStart: clearAutoRotateTimer,
+      onInteractionEnd: scheduleAutoRotateResume,
+      onLongPress: () => {
+        const next = !scene.candleMode;
+        scene.setCandleMode(next);
+        findEgg('candle', next ? '烛光模式，晚安雪夜' : '灯光恢复啦');
+        if (navigator.vibrate) navigator.vibrate(30);
+      },
+      onFastSpin: () => {
+        scene.snowAvalanche();
+        findEgg('fastspin', '转太快啦，雪都飞起来了！');
+      },
+      onZoom: (targetDist) => {
+        if (entered.value && activeSheet.value === null && targetDist <= 7.3) {
+          findEgg('zoom', '凑近看，星星在对你眨眼睛');
+        }
+      },
+      onTap: handleTap,
+    },
+    signal,
+  );
+
+  // Global keyboard shortcuts & easter eggs
+  window.addEventListener(
+    'keydown',
+    (e: KeyboardEvent) => {
+      if (!entered.value) return;
+      const activeEl = document.activeElement;
+      if (activeEl instanceof HTMLTextAreaElement || activeEl instanceof HTMLInputElement) return;
+      if (activeSheet.value === 'cabin') return;
+
+      const k = e.key.toLowerCase();
+      if (k === 'escape' && activeSheet.value !== null) {
+        e.preventDefault();
+        closeSheet();
+        return;
+      }
+      if (k === 'h') {
+        setCleanMode(!cleanMode.value);
+        return;
+      }
+      if (k === 's') {
+        scene.snowAvalanche();
+        findEgg('shake', '雪崩啦！树上的雪都掉下来了');
+        return;
+      }
+      keyBuffer = (keyBuffer + k).slice(-5);
+      if (keyBuffer === 'merry') {
+        keyBuffer = '';
+        scene.goldenRain();
+        findEgg('merry', 'Merry Christmas！金币雨来啦');
+      }
+    },
+    { signal },
+  );
+
+  // DeviceMotion shake easter egg
+  window.addEventListener(
+    'devicemotion',
+    (e: DeviceMotionEvent) => {
+      if (!entered.value) return;
+      const a = e.accelerationIncludingGravity;
+      if (!a) return;
+      const ax = a.x ?? 0;
+      const ay = a.y ?? 0;
+      const az = a.z ?? 0;
+      const mag = Math.abs(ax) + Math.abs(ay) + Math.abs(az);
+      const delta = lastAccel
+        ? Math.abs(ax - lastAccel.x) + Math.abs(ay - lastAccel.y) + Math.abs(az - lastAccel.z)
+        : 0;
+      lastAccel = { x: ax, y: ay, z: az };
+      if (mag > 26 || delta > 16) {
+        triggerShakeEgg('摇出雪崩啦！');
+      }
+    },
+    { signal },
+  );
+
+  return { triggerShakeEgg, scheduleSanta };
+}
