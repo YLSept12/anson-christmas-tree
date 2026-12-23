@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { expect, test } from '@playwright/test';
+import { type Locator, type Page, expect, test } from '@playwright/test';
 
 const ROOT = process.cwd();
 const SERVER_ENTRY = path.join(ROOT, 'apps', 'server', 'dist', 'index.js');
@@ -96,7 +96,7 @@ async function startV2Server(): Promise<StartedServer> {
   };
 }
 
-async function waitSceneReady(page: import('@playwright/test').Page): Promise<void> {
+async function waitSceneReady(page: Page): Promise<void> {
   await page.waitForFunction(
     () => {
       const w = window as unknown as {
@@ -106,6 +106,18 @@ async function waitSceneReady(page: import('@playwright/test').Page): Promise<vo
     },
     { timeout: 45_000 },
   );
+}
+
+async function rapidTap(page: Page, locator: Locator, times: number): Promise<void> {
+  await expect(locator).toBeVisible();
+  const box = await locator.boundingBox();
+  if (!box) throw new Error('Target element has no bounding box');
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  for (let i = 0; i < times; i++) {
+    await page.mouse.click(cx, cy);
+    if (i < times - 1) await page.waitForTimeout(40);
+  }
 }
 
 let server: StartedServer | null = null;
@@ -224,17 +236,17 @@ test('themes, snow, clean view, WeChat photo popup, and easter eggs', async ({ b
     // 5. Easter eggs via real UI interactions
     // Title 5x -> merry
     const title = page.locator('#topbar h1');
-    for (let i = 0; i < 5; i++) await title.click();
+    await rapidTap(page, title, 5);
     await expect(page.locator('#eggCounter')).toHaveText('1/13');
 
     // Countdown 3x -> shake
     const countdown = page.locator('#countdown');
-    for (let i = 0; i < 3; i++) await countdown.click();
+    await rapidTap(page, countdown, 3);
     await expect(page.locator('#eggCounter')).toHaveText('2/13');
 
     // Music button 5x -> musicbox
     const musicBtn = page.locator('#musicBtn');
-    for (let i = 0; i < 5; i++) await musicBtn.click();
+    await rapidTap(page, musicBtn, 5);
     await expect(page.locator('#eggCounter')).toHaveText('3/13');
 
     // Verify musicbox track unlocked in arrange drawer
