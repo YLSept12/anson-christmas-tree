@@ -4,10 +4,12 @@ import {
   MAX_LETTERS_PER_DEVICE,
   MAX_NAME,
   MAX_PER_DEVICE,
+  MIN_ADMIN_PASSWORD_LENGTH,
   ORNAMENT_COLORS,
   ORNAMENT_TYPES,
   PHOTO_FILE_RE,
   RADIUS_DEFAULT,
+  RECOVERY_CODE_COUNT,
   STANDARD_ORNAMENT_TYPES,
 } from './contracts.js';
 
@@ -264,3 +266,117 @@ export const sseEventPayloadSchema = z.discriminatedUnion('type', [
     })
     .strict(),
 ]);
+
+export const authStatusResponseSchema = z
+  .object({
+    initialized: z.boolean(),
+    authenticated: z.boolean(),
+    passkeyCount: z.number().int().min(0),
+    hasTotp: z.boolean(),
+  })
+  .strict();
+
+export const adminSetupBeginResponseSchema = z
+  .object({
+    setupToken: z.string().min(1),
+    totpSecret: z.string().min(16),
+    otpauthUri: z.string().startsWith('otpauth://totp/'),
+    issuer: z.string().min(1),
+    accountName: z.string().min(1),
+  })
+  .strict();
+
+export const adminSetupCompleteRequestSchema = z
+  .object({
+    setupToken: z.string().min(1),
+    password: z.string().min(MIN_ADMIN_PASSWORD_LENGTH).max(200),
+    totpCode: z.string().regex(/^\d{6}$/),
+  })
+  .strict();
+
+export const adminSetupCompleteResponseSchema = z
+  .object({
+    ok: z.literal(true),
+    recoveryCodes: z.array(z.string().min(8)).length(RECOVERY_CODE_COUNT),
+  })
+  .strict();
+
+export const adminLoginRequestSchema = z
+  .object({
+    password: z.string().min(1).max(200),
+    totpCode: z.string().trim().min(1).max(16).optional(),
+    recoveryCode: z.string().trim().min(1).max(32).optional(),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    const hasTotp = typeof data.totpCode === 'string' && data.totpCode.length > 0;
+    const hasRecovery = typeof data.recoveryCode === 'string' && data.recoveryCode.length > 0;
+    if (hasTotp === hasRecovery) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Provide exactly one of totpCode or recoveryCode',
+      });
+    }
+  });
+
+export const adminPasskeyInfoSchema = z
+  .object({
+    id: z.string().min(1),
+    label: z.string().nullable(),
+    createdAt: z.string().min(1),
+    transports: z.array(z.string()),
+  })
+  .strict();
+
+export const adminOrnamentSchema = z
+  .object({
+    id: z.string().min(1),
+    type: ornamentTypeSchema,
+    color: ornamentColorSchema,
+    theta: z.number().finite(),
+    height: z.number().finite(),
+    radius: z.number().finite(),
+    anonymous: z.boolean(),
+    name: z.string().nullable(),
+    score: z.number().int().nullable(),
+    system: z.boolean(),
+    blessing: z.string().nullable(),
+    createdAt: z.string().min(1),
+    photoUrl: z.string().min(1).optional(),
+  })
+  .strict();
+
+export const adminOrnamentsResponseSchema = z
+  .object({
+    ornaments: z.array(adminOrnamentSchema),
+    count: z.number().int().min(0),
+  })
+  .strict();
+
+export const adminLettersResponseSchema = z
+  .object({
+    letters: z.array(cabinLetterSchema),
+    count: z.number().int().min(0),
+  })
+  .strict();
+
+export const adminQuizResponseSchema = z
+  .object({
+    passScore: z.number().int().min(1),
+    total: z.number().int().min(1),
+    questions: z.array(quizQuestionSchema).min(1).max(20),
+  })
+  .strict();
+
+export const adminCabinResponseSchema = z
+  .object({
+    configured: z.boolean(),
+  })
+  .strict();
+
+export const adminExportJsonSchema = z
+  .object({
+    ornaments: z.array(adminOrnamentSchema),
+    letters: z.array(cabinLetterSchema),
+  })
+  .strict();

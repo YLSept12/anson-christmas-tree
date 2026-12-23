@@ -1,11 +1,16 @@
 import { Hono } from 'hono';
 import type { ServerConfig } from './config.js';
 import { createErrorHandler, notFoundHandler, securityHeaders } from './http/middleware.js';
+import { type AdminStore, createAdminStore } from './infra/admin-store.js';
+import { type ChallengeStore, createChallengeStore } from './infra/challenges.js';
 import type { DatabaseHandle } from './infra/db.js';
 import { type RateLimiter, createRateLimiter } from './infra/limiter.js';
 import { type PhotoStorage, createPhotoStorage } from './infra/photos.js';
 import { DEFAULT_SSE_HEARTBEAT_MS, type SseHub, createSseHub } from './infra/sse.js';
 import { type AppStore, createAppStore } from './infra/store.js';
+import { type WebAuthnService, createSimpleWebAuthnService } from './infra/webauthn.js';
+import { createAdminRoute } from './routes/admin.js';
+import { createAuthRoute } from './routes/auth.js';
 import { createCabinRoute } from './routes/cabin.js';
 import { createEventsRoute } from './routes/events.js';
 import { createHealthRoute } from './routes/health.js';
@@ -21,26 +26,35 @@ const QUIZ_WINDOW_MS = 60 * 60 * 1000;
 const QUIZ_MAX_SUBMITS = 10;
 const CABIN_WINDOW_MS = 60 * 60 * 1000;
 const CABIN_MAX_ATTEMPTS = 10;
+const ADMIN_LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const ADMIN_LOGIN_MAX_FAILURES = 5;
 
 export interface AppDependencies {
   readonly db: DatabaseHandle;
   readonly config: ServerConfig;
   readonly store?: AppStore;
+  readonly adminStore?: AdminStore;
+  readonly challengeStore?: ChallengeStore;
+  readonly webAuthn?: WebAuthnService;
   readonly photoStorage?: PhotoStorage;
   readonly sseHub?: SseHub;
   readonly postLimiter?: RateLimiter;
   readonly quizLimiter?: RateLimiter;
   readonly cabinLimiter?: RateLimiter;
+  readonly loginLimiter?: RateLimiter;
   readonly now?: () => number;
 }
 
 export function createApp(deps: AppDependencies): Hono {
   const now = deps.now ?? (() => Date.now());
   const store = deps.store ?? createAppStore(deps.db, deps.config);
+  const adminStore = deps.adminStore ?? createAdminStore(deps.db);
   if (deps.db.ping()) {
     store.ensureSeeded();
   }
 
+  const challengeStore = deps.challengeStore ?? createChallengeStore(now);
+  const webAuthn = deps.webAuthn ?? createSimpleWebAuthnService();
   const photoStorage = deps.photoStorage ?? createPhotoStorage(deps.config.photosDir);
   const sseHub = deps.sseHub ?? createSseHub(DEFAULT_SSE_HEARTBEAT_MS);
   const postLimiter =
@@ -50,6 +64,13 @@ export function createApp(deps: AppDependencies): Hono {
   const cabinLimiter =
     deps.cabinLimiter ??
     createRateLimiter({ windowMs: CABIN_WINDOW_MS, max: CABIN_MAX_ATTEMPTS, now });
+  const loginLimiter =
+    deps.loginLimiter ??
+    createRateLimiter({
+      windowMs: ADMIN_LOGIN_WINDOW_MS,
+      max: ADMIN_LOGIN_MAX_FAILURES,
+      now,
+    });
 
   const app = new Hono();
 
@@ -68,6 +89,21 @@ export function createApp(deps: AppDependencies): Hono {
   app.route('/', createLettersRoute({ store, config: deps.config, sseHub, postLimiter, now }));
   app.route('/', createCabinRoute({ store, config: deps.config, cabinLimiter }));
   app.route('/', createEventsRoute(sseHub));
+  app.route(
+    '/',
+    createAuthRoute({
+      adminStore,
+      config: deps.config,
+      challengeStore,
+      loginLimiter,
+      webAuthn,
+      now,
+    }),
+  );
+  app.route(
+    '/',
+    createAdminRoute({ store, adminStore, config: deps.config, photoStorage, sseHub, now }),
+  );
 
   return app;
 }

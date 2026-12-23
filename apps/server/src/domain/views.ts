@@ -1,4 +1,5 @@
 import {
+  type AdminOrnament,
   type CabinLetter,
   type OrnamentColor,
   type OrnamentType,
@@ -54,6 +55,27 @@ export function toPublicOrnament(record: OrnamentViewInput): PublicOrnament {
   return view;
 }
 
+export function toAdminOrnament(record: OrnamentViewInput): AdminOrnament {
+  const view: AdminOrnament = {
+    id: record.id,
+    type: record.type,
+    color: record.color,
+    theta: record.theta,
+    height: record.height,
+    radius: record.radius,
+    anonymous: record.anonymous,
+    name: record.anonymous ? null : (record.name ?? null),
+    score: typeof record.score === 'number' ? record.score : null,
+    system: record.system,
+    blessing: record.blessing ?? null,
+    createdAt: record.createdAt,
+  };
+  if (record.type === 'photo' && record.photoFile && PHOTO_FILE_RE.test(record.photoFile)) {
+    view.photoUrl = `/api/photos/${record.photoFile}`;
+  }
+  return view;
+}
+
 export function toCabinLetter(record: LetterViewInput): CabinLetter {
   return {
     id: record.id,
@@ -63,6 +85,8 @@ export function toCabinLetter(record: LetterViewInput): CabinLetter {
     createdAt: record.createdAt,
   };
 }
+
+export const toAdminLetter = toCabinLetter;
 
 export function computeOrnamentsEtag(
   ornaments: readonly PublicOrnament[],

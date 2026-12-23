@@ -45,7 +45,13 @@ export function createQuizRoute({ store, config, quizLimiter, now }: QuizRouteDe
     c.header('Cache-Control', 'no-store');
     const body = await readJsonBodyLimited(c, MAX_JSON_BODY_BYTES);
     if (!body.ok) {
-      return c.json({ error: body.error, code: ERROR_CODES.PAYLOAD_TOO_LARGE }, body.status);
+      return c.json(
+        {
+          error: body.error,
+          code: body.status === 413 ? ERROR_CODES.PAYLOAD_TOO_LARGE : ERROR_CODES.BAD_REQUEST,
+        },
+        body.status,
+      );
     }
 
     const parsed = quizSubmitRequestSchema.safeParse(body.data);

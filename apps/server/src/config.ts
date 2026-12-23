@@ -18,6 +18,9 @@ const configSchema = z.object({
   QUIZ_SECRET: z.string().min(1).optional(),
   DEVICE_SECRET: z.string().min(1).optional(),
   CABIN_PASSWORD_HASH: z.string().trim().optional(),
+  RP_ID: z.string().trim().min(1).default('localhost'),
+  RP_NAME: z.string().trim().min(1).default("Anson's Christmas Tree"),
+  RP_ORIGIN: z.string().trim().min(1).default('http://localhost:5173,http://localhost:3000'),
 });
 
 export interface ServerConfig {
@@ -35,6 +38,9 @@ export interface ServerConfig {
   readonly quizSecretEnv: string;
   readonly deviceSecretEnv: string;
   readonly cabinPasswordHashEnv: string;
+  readonly rpId: string;
+  readonly rpName: string;
+  readonly rpOrigins: readonly string[];
 }
 
 const DEFAULT_CONFIG_DIR = fileURLToPath(new URL('../../../config', import.meta.url));
@@ -51,6 +57,9 @@ export function parseConfig(env: NodeJS.ProcessEnv): ServerConfig {
     QUIZ_SECRET: env.QUIZ_SECRET,
     DEVICE_SECRET: env.DEVICE_SECRET,
     CABIN_PASSWORD_HASH: env.CABIN_PASSWORD_HASH,
+    RP_ID: env.RP_ID,
+    RP_NAME: env.RP_NAME,
+    RP_ORIGIN: env.RP_ORIGIN,
   });
 
   if (!parsed.success) {
@@ -84,6 +93,11 @@ export function parseConfig(env: NodeJS.ProcessEnv): ServerConfig {
     quizSecretEnv: parsed.data.QUIZ_SECRET ?? '',
     deviceSecretEnv: parsed.data.DEVICE_SECRET ?? '',
     cabinPasswordHashEnv: (parsed.data.CABIN_PASSWORD_HASH ?? '').toLowerCase(),
+    rpId: parsed.data.RP_ID,
+    rpName: parsed.data.RP_NAME,
+    rpOrigins: parsed.data.RP_ORIGIN.split(',')
+      .map((origin) => origin.trim())
+      .filter((origin) => origin.length > 0),
   };
 }
 

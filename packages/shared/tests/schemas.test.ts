@@ -14,6 +14,17 @@ import {
   TOKEN_TTL_MS,
 } from '../src/contracts.js';
 import {
+  adminCabinResponseSchema,
+  adminExportJsonSchema,
+  adminLettersResponseSchema,
+  adminLoginRequestSchema,
+  adminOrnamentsResponseSchema,
+  adminPasskeyInfoSchema,
+  adminQuizResponseSchema,
+  adminSetupBeginResponseSchema,
+  adminSetupCompleteRequestSchema,
+  adminSetupCompleteResponseSchema,
+  authStatusResponseSchema,
   cabinLettersResponseSchema,
   cabinPinSchema,
   createLetterResponseSchema,
@@ -331,6 +342,97 @@ describe('schemas', () => {
         type: 'ornament:created',
         ornament: sampleOrnament,
         count: 1,
+      }).success,
+    ).toBe(true);
+  });
+
+  it('validates admin auth and management DTO schemas without leaking secrets', () => {
+    expect(
+      authStatusResponseSchema.safeParse({
+        initialized: true,
+        authenticated: false,
+        passkeyCount: 2,
+        hasTotp: true,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      adminSetupBeginResponseSchema.safeParse({
+        setupToken: 'tok-123',
+        totpSecret: 'JBSWY3DPEHPK3PXP',
+        otpauthUri: 'otpauth://totp/Anson:admin?secret=JBSWY3DPEHPK3PXP&issuer=Anson',
+        issuer: 'Anson',
+        accountName: 'admin',
+      }).success,
+    ).toBe(true);
+
+    expect(
+      adminSetupCompleteRequestSchema.safeParse({
+        setupToken: 'tok-123',
+        password: 'short',
+        totpCode: '123456',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      adminSetupCompleteResponseSchema.safeParse({
+        ok: true,
+        recoveryCodes: Array.from({ length: 8 }, (_, i) => `ABCD-EFG${i}`),
+      }).success,
+    ).toBe(true);
+
+    expect(adminLoginRequestSchema.safeParse({ password: 'pw', totpCode: '123456' }).success).toBe(
+      true,
+    );
+    expect(
+      adminLoginRequestSchema.safeParse({ password: 'pw', recoveryCode: 'ABCD-EFGH' }).success,
+    ).toBe(true);
+    expect(adminLoginRequestSchema.safeParse({ password: 'pw' }).success).toBe(false);
+    expect(
+      adminLoginRequestSchema.safeParse({
+        password: 'pw',
+        totpCode: '123456',
+        recoveryCode: 'ABCD-EFGH',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      adminPasskeyInfoSchema.safeParse({
+        id: 'cred-1',
+        label: 'iPhone',
+        createdAt: '2026-12-23T00:00:00.000Z',
+        transports: ['internal'],
+      }).success,
+    ).toBe(true);
+    expect(
+      adminPasskeyInfoSchema.safeParse({
+        id: 'cred-1',
+        label: 'iPhone',
+        createdAt: '2026-12-23T00:00:00.000Z',
+        transports: [],
+        publicKey: 'leak',
+      }).success,
+    ).toBe(false);
+
+    expect(adminCabinResponseSchema.safeParse({ configured: true }).success).toBe(true);
+    expect(adminOrnamentsResponseSchema.safeParse({ ornaments: [], count: 0 }).success).toBe(true);
+    expect(adminLettersResponseSchema.safeParse({ letters: [], count: 0 }).success).toBe(true);
+    expect(adminExportJsonSchema.safeParse({ ornaments: [], letters: [] }).success).toBe(true);
+    expect(
+      adminQuizResponseSchema.safeParse({
+        passScore: 1,
+        total: 1,
+        questions: [
+          {
+            id: 'q1',
+            text: 'Q',
+            options: [
+              { id: 'a', text: 'A' },
+              { id: 'b', text: 'B' },
+            ],
+            answer: 'a',
+          },
+        ],
       }).success,
     ).toBe(true);
   });
