@@ -6,7 +6,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && node --input-type=module -e \"import fs from 'node:fs'; fs.cpSync('src/migrations','dist/migrations',{recursive:true});\"",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "dev": "node --watch --experimental-strip-types src/index.ts",
+    "dev": "node --watch --conditions=development --experimental-strip-types src/index.ts",
     "start": "node dist/index.js"
   },
   "dependencies": {

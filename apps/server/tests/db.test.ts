@@ -16,8 +16,25 @@ const EXPECTED_TABLES = [
   'settings',
 ];
 
+const EXPECTED_ORNAMENT_COLUMNS = [
+  'id',
+  'device_hash',
+  'type',
+  'color',
+  'name',
+  'anonymous',
+  'height',
+  'angle',
+  'radius',
+  'score',
+  'system',
+  'blessing',
+  'photo_file',
+  'created_at',
+];
+
 describe('SQLite + Drizzle database handle', () => {
-  it('migrates all 7 tables idempotently in memory with foreign keys enabled', () => {
+  it('migrates all 7 tables and 0002 ornament columns idempotently in memory', () => {
     const handle = openDatabase(':memory:');
     try {
       expect(handle.mode).toBe('memory');
@@ -32,6 +49,10 @@ describe('SQLite + Drizzle database handle', () => {
         expect(tables).toContain(expected);
       }
 
+      const ornCols = handle.listColumns('ornaments');
+      expect(ornCols).toEqual(expect.arrayContaining(EXPECTED_ORNAMENT_COLUMNS));
+      expect(ornCols).toHaveLength(EXPECTED_ORNAMENT_COLUMNS.length);
+
       handle.db
         .insert(ornaments)
         .values({
@@ -43,6 +64,10 @@ describe('SQLite + Drizzle database handle', () => {
           anonymous: false,
           height: 0.62,
           angle: 0.6,
+          radius: 0.98,
+          score: 8,
+          system: false,
+          blessing: null,
           photoFile: null,
           createdAt: '2026-12-23T00:00:00.000Z',
         })
@@ -71,7 +96,9 @@ describe('SQLite + Drizzle database handle', () => {
 
       const fetchedOrn = handle.db.select().from(ornaments).where(eq(ornaments.id, 'orn-1')).get();
       expect(fetchedOrn?.color).toBe('gold');
-      expect(fetchedOrn?.anonymous).toBe(false);
+      expect(fetchedOrn?.radius).toBe(0.98);
+      expect(fetchedOrn?.score).toBe(8);
+      expect(fetchedOrn?.system).toBe(false);
 
       const fetchedLetter = handle.db.select().from(letters).where(eq(letters.id, 'let-1')).get();
       expect(fetchedLetter?.anonymous).toBe(true);
@@ -100,6 +127,9 @@ describe('SQLite + Drizzle database handle', () => {
       expect(handle.foreignKeysEnabled()).toBe(true);
       migrateDatabase(handle);
       expect(handle.listTables()).toEqual(expect.arrayContaining(EXPECTED_TABLES));
+      expect(handle.listColumns('ornaments')).toEqual(
+        expect.arrayContaining(EXPECTED_ORNAMENT_COLUMNS),
+      );
     } finally {
       handle.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });

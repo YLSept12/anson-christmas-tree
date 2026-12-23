@@ -14,11 +14,20 @@ import {
   TOKEN_TTL_MS,
 } from '../src/contracts.js';
 import {
+  cabinLettersResponseSchema,
   cabinPinSchema,
+  createLetterResponseSchema,
   createLetterSchema,
+  createOrnamentResponseSchema,
   createOrnamentSchema,
   healthResponseSchema,
+  publicLettersCountResponseSchema,
+  publicOrnamentsResponseSchema,
+  publicQuizResponseSchema,
   quizConfigSchema,
+  quizSubmitRequestSchema,
+  quizSubmitResponseSchema,
+  sseEventPayloadSchema,
   visitorMeResponseSchema,
 } from '../src/schemas.js';
 
@@ -42,16 +51,18 @@ describe('shared contracts', () => {
 });
 
 describe('schemas', () => {
-  it('validates ornament creation payloads', () => {
-    const ok = createOrnamentSchema.safeParse({
+  it('validates ornament creation payloads and defaults anonymous=true, radius=1.0', () => {
+    const parsed = createOrnamentSchema.safeParse({
       type: 'photo',
       color: 'gold',
       theta: 1.2,
       height: 0.7,
-      anonymous: false,
-      name: 'Anson',
     });
-    expect(ok.success).toBe(true);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.anonymous).toBe(true);
+      expect(parsed.data.radius).toBe(1.0);
+    }
 
     expect(
       createOrnamentSchema.safeParse({
@@ -66,8 +77,8 @@ describe('schemas', () => {
       createOrnamentSchema.safeParse({
         type: 'ball',
         color: 'red',
-        theta: 0,
-        height: 1.2,
+        theta: Number.NaN,
+        height: 0.5,
       }).success,
     ).toBe(false);
 
@@ -82,35 +93,150 @@ describe('schemas', () => {
     ).toBe(false);
   });
 
-  it('validates letter payloads', () => {
-    expect(createLetterSchema.safeParse({ content: '圣诞快乐！' }).success).toBe(true);
-    expect(createLetterSchema.safeParse({ content: '   ' }).success).toBe(false);
-    expect(createLetterSchema.safeParse({ content: 'a'.repeat(MAX_LETTER + 1) }).success).toBe(
+  it('validates letter payloads using text field and defaults anonymous=true', () => {
+    const ok = createLetterSchema.safeParse({ text: '圣诞快乐！' });
+    expect(ok.success).toBe(true);
+    if (ok.success) {
+      expect(ok.data.anonymous).toBe(true);
+    }
+    expect(createLetterSchema.safeParse({ text: '' }).success).toBe(false);
+    expect(createLetterSchema.safeParse({ text: 'a'.repeat(MAX_LETTER * 2 + 1) }).success).toBe(
       false,
     );
     expect(
-      createLetterSchema.safeParse({ content: 'hi', name: 'x'.repeat(MAX_NAME + 1) }).success,
+      createLetterSchema.safeParse({ text: 'hi', name: 'x'.repeat(MAX_NAME + 1) }).success,
     ).toBe(false);
+    expect(createLetterSchema.safeParse({ content: 'wrong key' }).success).toBe(false);
   });
 
-  it('validates quiz configs and answer bounds', () => {
+  it('validates v1-aligned quiz configs, option ID uniqueness, and answer matching', () => {
     const valid = quizConfigSchema.safeParse({
       passScore: 1,
-      questions: [{ question: '最喜欢的颜色？', options: ['红', '金'], answer: 1 }],
+      questions: [
+        {
+          id: 'q1',
+          text: '最喜欢的季节？',
+          options: [
+            { id: 'winter', text: '冬天' },
+            { id: 'summer', text: '夏天' },
+          ],
+          answer: 'winter',
+        },
+      ],
     });
     expect(valid.success).toBe(true);
 
     const badAnswer = quizConfigSchema.safeParse({
       passScore: 1,
-      questions: [{ question: 'Q', options: ['A', 'B'], answer: 2 }],
+      questions: [
+        {
+          id: 'q1',
+          text: 'Q',
+          options: [
+            { id: 'a', text: 'A' },
+            { id: 'b', text: 'B' },
+          ],
+          answer: 'missing',
+        },
+      ],
     });
     expect(badAnswer.success).toBe(false);
 
+    const dupOptionId = quizConfigSchema.safeParse({
+      passScore: 1,
+      questions: [
+        {
+          id: 'q1',
+          text: 'Q',
+          options: [
+            { id: 'a', text: 'A' },
+            { id: 'a', text: 'B' },
+          ],
+          answer: 'a',
+        },
+      ],
+    });
+    expect(dupOptionId.success).toBe(false);
+
     const badPassScore = quizConfigSchema.safeParse({
       passScore: 2,
-      questions: [{ question: 'Q', options: ['A', 'B'], answer: 0 }],
+      questions: [
+        {
+          id: 'q1',
+          text: 'Q',
+          options: [
+            { id: 'a', text: 'A' },
+            { id: 'b', text: 'B' },
+          ],
+          answer: 'a',
+        },
+      ],
     });
     expect(badPassScore.success).toBe(false);
+
+    const tooManyQuestions = quizConfigSchema.safeParse({
+      passScore: 1,
+      questions: Array.from({ length: 21 }, (_, idx) => ({
+        id: `q${idx}`,
+        text: `Question ${idx}`,
+        options: [
+          { id: 'a', text: 'A' },
+          { id: 'b', text: 'B' },
+        ],
+        answer: 'a',
+      })),
+    });
+    expect(tooManyQuestions.success).toBe(false);
+  });
+
+  it('rejects answer field in publicQuizResponseSchema and validates submit DTOs', () => {
+    expect(
+      publicQuizResponseSchema.safeParse({
+        total: 1,
+        passScore: 1,
+        questions: [
+          {
+            id: 'q1',
+            text: 'Q1',
+            options: [
+              { id: 'a', text: 'A' },
+              { id: 'b', text: 'B' },
+            ],
+          },
+        ],
+      }).success,
+    ).toBe(true);
+
+    expect(
+      publicQuizResponseSchema.safeParse({
+        total: 1,
+        passScore: 1,
+        questions: [
+          {
+            id: 'q1',
+            text: 'Q1',
+            options: [
+              { id: 'a', text: 'A' },
+              { id: 'b', text: 'B' },
+            ],
+            answer: 'a',
+          },
+        ],
+      }).success,
+    ).toBe(false);
+
+    expect(quizSubmitRequestSchema.safeParse({ answers: { q1: 'a' } }).success).toBe(true);
+    expect(
+      quizSubmitResponseSchema.safeParse({
+        score: 8,
+        total: 10,
+        passScore: 5,
+        passed: true,
+        maxHeight: 0.7,
+        tierLabel: '中上层',
+        expiresAt: Date.now() + 60_000,
+      }).success,
+    ).toBe(true);
   });
 
   it('validates 6-digit cabin PIN', () => {
@@ -120,10 +246,17 @@ describe('schemas', () => {
     expect(cabinPinSchema.safeParse('12ab56').success).toBe(false);
   });
 
-  it('validates health and visitor /api/me response schemas', () => {
+  it('validates health, visitor /api/me, ornaments, letters, cabin, and SSE payloads', () => {
     expect(
-      healthResponseSchema.safeParse({ ok: true, version: '2.0.0-alpha', db: 'ok' }).success,
+      healthResponseSchema.safeParse({
+        ok: true,
+        version: '2.0.0-alpha',
+        db: 'ok',
+        count: 1,
+        letterCount: 0,
+      }).success,
     ).toBe(true);
+
     expect(
       visitorMeResponseSchema.safeParse({
         canDecorate: true,
@@ -131,6 +264,7 @@ describe('schemas', () => {
         remainingQuota: { ornaments: 2, letters: 10 },
       }).success,
     ).toBe(true);
+
     expect(
       visitorMeResponseSchema.safeParse({
         canDecorate: false,
@@ -138,5 +272,66 @@ describe('schemas', () => {
         remainingQuota: { ornaments: 4, letters: 10 },
       }).success,
     ).toBe(false);
+
+    const sampleOrnament = {
+      id: 'welcome-santa',
+      type: 'star',
+      color: 'gold',
+      theta: 0.6,
+      height: 0.62,
+      radius: 0.98,
+      anonymous: false,
+      name: '圣诞老人',
+      score: null,
+      system: true,
+      createdAt: '2026-12-23T00:00:00.000Z',
+      blessing: '圣诞快乐',
+    };
+
+    expect(
+      publicOrnamentsResponseSchema.safeParse({
+        ornaments: [sampleOrnament],
+        count: 1,
+        letterCount: 0,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      createOrnamentResponseSchema.safeParse({ ornament: sampleOrnament, count: 1 }).success,
+    ).toBe(true);
+    expect(publicLettersCountResponseSchema.safeParse({ count: 3 }).success).toBe(true);
+    expect(createLetterResponseSchema.safeParse({ ok: true, count: 3 }).success).toBe(true);
+    expect(
+      cabinLettersResponseSchema.safeParse({
+        letters: [
+          {
+            id: 'l1',
+            text: 'hi',
+            anonymous: true,
+            name: null,
+            createdAt: '2026-12-23T00:00:00.000Z',
+          },
+        ],
+        count: 1,
+      }).success,
+    ).toBe(true);
+
+    expect(sseEventPayloadSchema.safeParse({ type: 'letter:created', count: 1 }).success).toBe(
+      true,
+    );
+    expect(
+      sseEventPayloadSchema.safeParse({
+        type: 'letter:created',
+        count: 1,
+        text: 'should not be allowed',
+      }).success,
+    ).toBe(false);
+    expect(
+      sseEventPayloadSchema.safeParse({
+        type: 'ornament:created',
+        ornament: sampleOrnament,
+        count: 1,
+      }).success,
+    ).toBe(true);
   });
 });

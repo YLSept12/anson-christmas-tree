@@ -2,8 +2,9 @@ import { type ApiErrorResponse, ERROR_CODES } from '@anson-tree/shared';
 import { Hono } from 'hono';
 import { buildHealthPayload } from '../domain/health.js';
 import type { DatabaseHandle } from '../infra/db.js';
+import type { AppStore } from '../infra/store.js';
 
-export function createHealthRoute(db: DatabaseHandle): Hono {
+export function createHealthRoute(db: DatabaseHandle, store: AppStore): Hono {
   const router = new Hono();
 
   router.get('/api/health', (c) => {
@@ -15,7 +16,7 @@ export function createHealthRoute(db: DatabaseHandle): Hono {
       };
       return c.json(payload, 503);
     }
-    return c.json(buildHealthPayload(), 200);
+    return c.json(buildHealthPayload(store.ornaments.count(), store.letters.count()), 200);
   });
 
   return router;
