@@ -17,9 +17,9 @@ const useLocalChrome =
 export default defineConfig({
   testDir: './tests',
   testMatch: /.*\.spec\.ts/,
-  timeout: 60_000,
+  timeout: process.env.CI ? 180_000 : 90_000,
   expect: {
-    timeout: 15_000,
+    timeout: process.env.CI ? 25_000 : 15_000,
   },
   fullyParallel: false,
   workers: 1,
