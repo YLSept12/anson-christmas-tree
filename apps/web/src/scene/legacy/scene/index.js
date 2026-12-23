@@ -1,0 +1,1221 @@
+// ChristmasScene — the 3D micro-world behind the page.
+// This file owns the renderer, camera, lighting, the render loop and the
+// public API used by app.js. Everything else lives in sibling modules:
+//
+//   quality.js   quality tiers (high / balanced / saver)
+//   textures.js  procedural canvas textures + sprite helpers
+//   sky.js       dome, stars, moon, aurora
+//   ground.js    rolling snow, light pool, sparkles, mountains
+//   village.js   distant houses
+//   cabin.js     log cabin (clickable, opens the letter box)
+//   groundExtras.js path lanterns, footprints, small snowman
+//   character.js plush bear mascot
+//   fir.js / treeTrim.js / treeLights.js / tree.js  hero fir + trims + lights + star
+//   mailbox.js / signpost.js
+//   snow.js      shader-driven snowfall
+//   effects.js   bursts, fireworks, shooting star, Santa
+//   post.js      bloom for the `high` tier
+import * as THREE from 'three';
+import { createOrnament, disposeOrnament } from '../ornaments.js';
+import { detectQuality, QUALITY } from './quality.js';
+import { glowSprite } from './textures.js';
+import { buildSky, placeMoon, updateMoonPhase, updateMoonTheme } from './sky.js';
+import { LAYOUT } from './layout.js';
+import { buildBackdrop, updateBackdropTheme } from './backdrop.js';
+import { buildDecals } from './decals.js';
+import { G } from './materials.js';
+import { setQuality, setEnvironmentMap } from './pbr.js';
+import { buildGround } from './ground.js';
+import { buildVillage } from './village.js';
+import { buildCabin } from './cabin.js';
+import { buildGroundExtras } from './groundExtras.js';
+import { buildCharacter, characterWave } from './character.js';
+import { buildTree, animateTree, surfacePoint, TREE } from './tree.js';
+import { buildMailbox, mailboxCelebrate } from './mailbox.js';
+import { buildSignpost } from './signpost.js';
+import { buildSnow } from './snow.js';
+import {
+  burst, fireworks, goldenRain, sparkleAt, snowAvalanche,
+  rainbowWave, shootingStar, updateShootingStar, launchSanta,
+} from './effects.js';
+import { updateSantaRig } from './sleigh.js';
+import { BloomPipeline } from './post.js';
+import { createEnvironment } from './env.js';
+import { themeById } from '../../../theme/themes.js';
+
+export { TREE, surfacePoint };
+
+export class ChristmasScene {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.quality = detectQuality();
+    this.q = QUALITY[this.quality];
+    setQuality(this.quality);
+
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    const ua = navigator.userAgent || '';
+    this.isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || Math.min(screen.width, screen.height) <= 600;
+    this._dprCap = Math.min(window.devicePixelRatio || 1, this.q.dpr, this.isMobile ? 1.75 : 4);
+    this.renderer.setPixelRatio(this._dprCap);
+    // Real shadow maps on the high tier; balanced/saver keep the fast painted decals.
+    this.renderer.shadowMap.enabled = !!this.q.shadows && !this.isMobile;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x0a1836);
+    this.scene.fog = new THREE.FogExp2(0x0a1836, 0.0115);
+
+    this.camera = new THREE.PerspectiveCamera(46, 1, 0.1, 120);
+    this.orbit = { azimuth: 0.5, polar: 1.34, dist: 11.5, tAz: 0.5, tPol: 1.34, tDist: 11.5 };
+    this.viewTargetY = 3.0;
+    this.tViewTargetY = 3.0;
+    this.tFov = 46;
+    this._decorateFramed = false;
+    this._savedDecorate = null;
+    this.autoRotate = true;
+    this.spinVel = 0;
+    this.polVel = 0;
+    this.candleMode = false;
+    this.treeLightMode = 0;
+    this.rainbowUntil = 0;
+    this.snowBoostUntil = 0;
+    this.auroraBoost = 0;
+    this.signSwing = 0;
+    this.ornaments = new Map();
+    this.preview = null;
+    this.effects = [];
+    this.clock = new THREE.Clock();
+    this.elapsed = 0;
+    this.santa = null;
+    this.santaHit = null;
+    this.santaRig = null;
+    this.santaState = null;
+    this.shooting = null;
+    this.pxPerUnit = 1500;
+    this.snowFall = 0;
+    this.snowLevel = 2; this.snowMul = 1;
+    this.entryMode = false; this.entryProgress = 1; this.entryStar = 1; this.entryT0 = 0;
+    this.themeId = 'emerald'; this._themeT = 1; this._themeTo = null;
+    this._themeExposure = 1.0; this._themePost = this.q.bloom ? 0.24 : 0; this._auroraMul = 1.05;
+    this.nextShootAt = 9 + Math.random() * 7;
+    this._baseColors = {
+      key: G.uKeyColor.value.clone(), sky: G.uSkyColor.value.clone(),
+      ground: G.uGroundColor.value.clone(), rim: G.uRimColor.value.clone(),
+    };
+    this.env = createEnvironment(this.renderer);
+    try {
+      const envTex = this.env.get(this.themeId);
+      if (envTex) setEnvironmentMap(envTex);
+    } catch { /* lights-only fallback */ }
+
+    this.assetsReady = true;
+    this.starReady = false;
+    this.disposed = false;
+    this._rafId = null;
+    this._abort = new AbortController();
+    this.charWave = { rest: 0.42, up: 2.4 };
+    this.charRestArm = { angle: -0.92, sway: 0.05 };
+    this.charEyeOpenScale = 0.72;
+    this.charMistY = 1.2; this.charMistZ = 0.56;
+
+    this._buildLights();
+    buildSky(this);
+    buildGround(this);
+    buildBackdrop(this);
+    buildVillage(this);
+    buildCabin(this);
+    buildGroundExtras(this);
+    buildCharacter(this);
+    buildTree(this);
+    buildMailbox(this);
+    buildSignpost(this);
+    buildDecals(this);
+    buildSnow(this);
+    // gift boxes are pickable (they hop when tapped)
+    this.giftHits = [];
+    if (this.giftGroup) this.giftGroup.traverse((o) => { if (o.name === 'gift-hit') this.giftHits.push(o); });
+    this.ready = false;
+
+    this.post = new BloomPipeline(this.renderer);
+    if (this.q.bloom && this.post.enabled) this.post.strength = 0.17;
+    else this.post.enabled = false;
+
+    this.resize();
+    window.addEventListener('resize', () => this.resize(), { signal: this._abort.signal });
+    // pre-compile every shader before the loading line fades, so the first
+    // frames never hitch while programs compile on the fly
+    try { this.renderer.compile(this.scene, this.camera); } catch { /* older drivers */ }
+  }
+
+  // ---------- lighting: cool moon/sky fill + warm lantern/key + tree glow ----------
+  _buildLights() {
+    const hi = this.q.name === 'high';
+    // sky fill: cool blue overhead, deep indigo snow bounce below
+    this.hemi = new THREE.HemisphereLight(0x5c78b8, 0x0f1729, hi ? 0.28 : 0.32);
+    this.scene.add(this.hemi);
+    // moon: cool key from behind-left, casts real soft shadows on high tier
+    this.moonLight = new THREE.DirectionalLight(0xa9c0ee, hi ? 1.05 : 0.86);
+    this.moonLight.position.set(-10, 15, -9);
+    this.moonLight.target.position.set(0, 1.5, 0);
+    if (this.renderer.shadowMap.enabled) {
+      this.moonLight.castShadow = true;
+      const sz = 1024;
+      this.moonLight.shadow.mapSize.set(sz, sz);
+      const sc = this.moonLight.shadow.camera;
+      sc.left = -10.5; sc.right = 10.5; sc.top = 10.5; sc.bottom = -8.5; sc.near = 1; sc.far = 42;
+      this.moonLight.shadow.bias = -0.0006;
+      this.moonLight.shadow.normalBias = 0.035;
+      this.moonLight.shadow.radius = 2.2;
+    }
+    this.scene.add(this.moonLight, this.moonLight.target);
+    // warm key from the front-right, like a held-up lantern
+    this.keyLight = new THREE.DirectionalLight(0xffd3a0, hi ? 0.54 : 0.46);
+    this.keyLight.position.set(6.5, 8.5, 10.5);
+    this.keyLight.target.position.set(0, 1.6, 0);
+    this.scene.add(this.keyLight, this.keyLight.target);
+    // soft warm back fill so the rear of the fir glows as warmly as the front
+    this.backKeyLight = new THREE.DirectionalLight(0xffe0b6, hi ? 0.50 : 0.44);
+    this.backKeyLight.position.set(-6.2, 7.6, -10.2);
+    this.backKeyLight.target.position.set(0, 1.8, 0);
+    this.scene.add(this.backKeyLight, this.backKeyLight.target);
+    // centered warm point light bathes all 360° of the crown and snow skirt evenly
+    this.treeGlow = new THREE.PointLight(0xffb057, 36, 13, 2.0);
+    this.treeGlow.position.set(0.0, 2.35, 0.0);
+    this.scene.add(this.treeGlow);
+    this._baseLight = {
+      hemi: this.hemi.intensity, moon: this.moonLight.intensity,
+      key: this.keyLight.intensity, backKey: this.backKeyLight.intensity,
+      tree: this.treeGlow.intensity,
+    };
+  }
+
+  resize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.orbit.tDist = THREE.MathUtils.clamp(this.orbit.tDist, 7.5, 19);
+    if (!this._decorateFramed && !this.entryMode && this.camera.aspect < 1.0 && this.orbit.dist < 12.5) {
+      // portrait phones: the bottom fifth is UI, so stand back and look a touch
+      // lower so the whole tree, skirt and gifts sit above the action bar
+      const d = this.camera.aspect < 0.7 ? 16.0 : 13.2;
+      this.orbit.tDist = d; this.orbit.dist = d;
+      this.tViewTargetY = this.camera.aspect < 0.7 ? 2.42 : 2.7;
+      this.viewTargetY = this.tViewTargetY;
+    }
+    this.camera.updateProjectionMatrix();
+    if (this.post) this.post.setSize(w, h);
+    placeMoon(this);
+    if (this._decorateFramed) this._applyDecorateFraming();
+  }
+
+  // ---------- ornaments ----------
+  _ornamentAnisotropy() {
+    try { return Math.min(4, this.renderer.capabilities.getMaxAnisotropy() || 1); }
+    catch { return 1; }
+  }
+  addOrnament(data, { animate = false } = {}) {
+    if (this.ornaments.has(data.id)) return this.ornaments.get(data.id);
+    const group = createOrnament(data.type, data.color, {
+      photoUrl: data.photoUrl,
+      anisotropy: this._ornamentAnisotropy(),
+    });
+    const isPhoto = data.type === 'photo';
+    const p = surfacePoint(data.theta, data.height, data.radius * (isPhoto ? 1.07 : 1.05));
+    group.position.copy(p);
+    group.lookAt(p.x * 2, p.y, p.z * 2); // face outward (+Z radial)
+    group.userData = Object.assign(group.userData || {}, {
+      id: data.id,
+      type: data.type,
+      swayPhase: Math.random() * Math.PI * 2,
+      baseRotX: group.rotation.x,
+      born: animate ? this.elapsed : -10,
+    });
+    const hit = new THREE.Mesh(new THREE.SphereGeometry(isPhoto ? 0.34 : 0.3, 8, 8),
+      new THREE.MeshBasicMaterial({ visible: false }));
+    hit.position.set(0, isPhoto ? -0.20 : -0.17, isPhoto ? 0.08 : 0);
+    hit.name = 'ornament-hit';
+    hit.userData.ornamentId = data.id;
+    group.add(hit);
+    group.userData.baseScale = isPhoto ? 1.18 : 1.22;
+    group.scale.setScalar(animate ? 0.01 : group.userData.baseScale);
+    this.treeGroup.add(group);
+    this.ornaments.set(data.id, group);
+    return group;
+  }
+  removeOrnament(id) {
+    const g = this.ornaments.get(id);
+    if (g) {
+      this.treeGroup.remove(g);
+      disposeOrnament(g);
+      this.ornaments.delete(id);
+    }
+  }
+  setPreview(type, color, theta, height, radius, opts = {}) {
+    this.clearPreview();
+    const group = createOrnament(type, color, {
+      photoUrl: opts.photoUrl,
+      anisotropy: this._ornamentAnisotropy(),
+    });
+    const isPhoto = type === 'photo';
+    const p = surfacePoint(theta, height, radius * (isPhoto ? 1.04 : 1));
+    group.position.copy(p);
+    group.lookAt(p.x * 2, p.y, p.z * 2);
+    group.userData = Object.assign(group.userData || {}, { type });
+    group.scale.setScalar(isPhoto ? 1.32 : 1.45);
+    const halo = glowSprite(0xffd98a, isPhoto ? 0.86 : 0.85, isPhoto ? 0.40 : 0.75);
+    halo.position.set(0, isPhoto ? -0.20 : -0.17, isPhoto ? 0.06 : 0);
+    group.add(halo);
+    this.preview = group;
+    this.treeGroup.add(group);
+  }
+  movePreview(theta, height, radius) {
+    if (!this.preview) return;
+    const isPhoto = this.preview.userData && this.preview.userData.type === 'photo';
+    const p = surfacePoint(theta, height, radius * (isPhoto ? 1.04 : 1));
+    this.preview.position.copy(p);
+    this.preview.lookAt(p.x * 2, p.y, p.z * 2);
+  }
+  clearPreview() {
+    if (this.preview) {
+      this.treeGroup.remove(this.preview);
+      disposeOrnament(this.preview);
+      this.preview = null;
+    }
+  }
+
+  // ---------- picking ----------
+  pick(ndcX, ndcY) {
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
+    if (this.santa && this.santa.visible) {
+      const target = this.santaHit || this.santa;
+      const hit = ray.intersectObject(target, !this.santaHit);
+      if (hit.length) return { kind: 'santa' };
+    }
+    const targets = [this.starMesh, this.starPick, this.moonMesh, this.snowmanHit].filter(Boolean);
+    if (this.giftHits) for (const g of this.giftHits) targets.push(g);
+    if (this.mailboxHit) targets.push(this.mailboxHit);
+    if (this.mascotHit) targets.push(this.mascotHit);
+    if (this.chimneyHit) targets.push(this.chimneyHit);
+    if (this.cabinHit) targets.push(this.cabinHit);
+    if (this.signHit) targets.push(this.signHit);
+    if (this.streetlampHit) targets.push(this.streetlampHit);
+    if (this.cocoaHit) targets.push(this.cocoaHit);
+    if (this.robinHit) targets.push(this.robinHit);
+    this.ornaments.forEach((g) => g.traverse((o) => {
+      if (o.name === 'ornament-hit') targets.push(o);
+    }));
+    const hits = ray.intersectObjects(targets, false);
+    const treeHits = ray.intersectObject(this.proxy, false);
+    // Props and ornaments win when they are in front of (or on) the tree;
+    // the tree wins when a prop sits behind it, so tapping the middle of the
+    // fir never reports the cabin standing further back.
+    const prop = hits.length ? hits[0] : null;
+    const treeFirst = treeHits.length && (!prop || treeHits[0].distance + 0.35 < prop.distance);
+    if (treeFirst) {
+      const p = treeHits[0].point;
+      const h = THREE.MathUtils.clamp((p.y - TREE.baseY) / (TREE.topY - TREE.baseY), 0.03, 0.97);
+      let theta = Math.atan2(p.z, p.x);
+      if (theta < 0) theta += Math.PI * 2;
+      return { kind: 'tree', theta, height: h, radius: 1.06, point: p };
+    }
+    if (prop) {
+      // Chimney top sits inside cabinHit's bounding box: prioritize chimney only when directly hit.
+      if (this.chimneyHit && hits.some((h) => h.object === this.chimneyHit)) {
+        return { kind: 'chimney' };
+      }
+      const o = prop.object;
+      if (o.name === 'ornament-hit') return { kind: 'ornament', id: o.userData.ornamentId };
+      if (o.name === 'mailbox-hit') return { kind: 'mailbox' };
+      if (o.name === 'mascot-hit') return { kind: 'mascot' };
+      if (o.name === 'chimney-hit') return { kind: 'chimney' };
+      if (o.name === 'cabin-hit') return { kind: 'cabin' };
+      if (o.name === 'sign-hit') return { kind: 'sign' };
+      if (o.name === 'streetlamp-hit') return { kind: 'streetlamp' };
+      if (o.name === 'cocoa-hit') return { kind: 'cocoa' };
+      if (o.name === 'robin-hit') return { kind: 'robin' };
+      if (o.name === 'star' || o.name === 'star-pick') return { kind: 'star' };
+      if (o.name === 'moon') return { kind: 'moon' };
+      if (o.name === 'snowman-hit') return { kind: 'snowman' };
+      if (o.name === 'gift-hit') return { kind: 'gift', index: o.userData.giftIndex };
+    }
+    return { kind: 'none' };
+  }
+
+  // ---------- effects ----------
+  burst(...a) { return burst(this, ...a); }
+  fireworks() { return fireworks(this); }
+  goldenRain() { return goldenRain(this); }
+  sparkleAt(t, h, r) { return sparkleAt(this, t, h, r); }
+  snowAvalanche() { return snowAvalanche(this); }
+  rainbowWave() { return rainbowWave(this); }
+  shootingStar(opts) { return shootingStar(this, opts); }
+  launchSanta() { return launchSanta(this); }
+  characterWave() { return characterWave(this); }
+  mailboxCelebrate() { return mailboxCelebrate(this); }
+  /** Run a wave of light up the fairy-light string (bottom -> top). */
+  pulseLights() {
+    this.lightWaveStart = this.elapsed;
+    this._lightPulse = 1.35;
+  }
+  /** Switch the tree light mode: 0 warm gold, 1 golden wave, 2 vintage multicolor. */
+  setTreeLightMode(mode) {
+    this.treeLightMode = ((Number(mode) || 0) % 3 + 3) % 3;
+    this.rainbowUntil = 0;
+    return this.treeLightMode;
+  }
+  /** Tap the snowman: one cheerful pirouette + little hop. */
+  spinSnowman() {
+    this.snowmanSpinT = this.elapsed;
+    this._glowBoost = Math.max(this._glowBoost || 1, 1.18);
+    return true;
+  }
+  /** Tap a gift: squash, hop and land back on the skirt. */
+  hopGift(index) {
+    const g = this.gifts && this.gifts[index];
+    if (!g) return false;
+    g.hopT = this.elapsed;
+    this._glowBoost = Math.max(this._glowBoost || 1, 1.25);
+    return true;
+  }
+
+  // T11 ambient clearing micro-interactions ----------------------------
+  /** Tap Victorian streetlamp: warm glow pulse + golden stardust puff. */
+  triggerStreetlampPulse() {
+    this.streetlampPulseT = this.elapsed;
+    this._lightPulse = Math.max(this._lightPulse || 0, 0.85);
+    if (this.streetlampLanternWorld) {
+      const n = this.quality === 'saver' ? 18 : 34;
+      burst(this, this.streetlampLanternWorld, [0xffdfa0, 0xffb85c, 0xfff5dc], n, 1.25, 1.35, 0.065, -0.55);
+    }
+    return true;
+  }
+  /** Tap hot cocoa mug: gentle hop + lush warm steam surge. */
+  triggerCocoaSteam() {
+    this.cocoaHopT = this.elapsed;
+    this.cocoaSteamBoostUntil = this.elapsed + 2.6;
+    if (this.cocoaGroup) {
+      const p = new THREE.Vector3();
+      this.cocoaGroup.getWorldPosition(p);
+      p.y += 0.22;
+      const n = this.quality === 'saver' ? 10 : 20;
+      burst(this, p, [0xfff6ea, 0xffdfad, 0xe8dfd5], n, 0.65, 1.45, 0.055, 0.35);
+    }
+    return true;
+  }
+  /** Tap perched robin: cheerful hop + rapid wing flutter + snow shake. */
+  triggerRobinHop() {
+    this.robinHopT = this.elapsed;
+    if (this.robinGroup) {
+      const p = new THREE.Vector3();
+      this.robinGroup.getWorldPosition(p);
+      p.y += 0.08;
+      const n = this.quality === 'saver' ? 14 : 28;
+      burst(this, p, [0xffffff, 0xdbe8f8, 0xc3d8f0], n, 1.1, 1.25, 0.05, -2.1);
+    }
+    return true;
+  }
+  /** Tap cabin chimney flue: stoke fireplace embers + warmer fuller smoke. */
+  triggerChimneyEmbers() {
+    this.chimneyEmberUntil = this.elapsed + 3.0;
+    if (this.cabin && this.chimneyLocal) {
+      const origin = this.cabin.localToWorld(this.chimneyLocal.clone());
+      const n = this.quality === 'saver' ? 16 : 30;
+      burst(this, origin, [0xffa94a, 0xff6e2b, 0xffe29c], n, 1.55, 1.65, 0.06, 0.42);
+    }
+    return true;
+  }
+
+  // Easter-egg helpers -------------------------------------------------
+  /** Signpost wobble: the plank swings on its post for a moment. */
+  nudgeSign() { this.signSwing = 1.4; }
+  /** Sky answer to a double tap: aurora flares, plus camera-relative high sparkles. */
+  flareSky() {
+    this.auroraBoost = 2.6;
+    const camPos = this.camera.position.clone();
+    const fwd = new THREE.Vector3();
+    this.camera.getWorldDirection(fwd).normalize();
+    const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+    const up = new THREE.Vector3().crossVectors(right, fwd).normalize();
+    const tanH = Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
+    const aspect = this.camera.aspect || 1;
+    const n = this.quality === 'saver' ? 42 : 76;
+    for (let i = 0; i < 3; i++) {
+      const dist = 26 + Math.random() * 5;
+      const halfH = dist * tanH;
+      const halfW = halfH * aspect;
+      const nx = (Math.random() - 0.5) * (aspect > 1 ? 1.25 : 1.5);
+      const ny = 0.42 + Math.random() * 0.40;
+      const p = camPos.clone()
+        .addScaledVector(fwd, dist)
+        .addScaledVector(right, nx * halfW)
+        .addScaledVector(up, ny * halfH);
+      setTimeout(() => {
+        if (this.disposed) return;
+        burst(this, p, [0x7fffd4, 0x9fd8ff, 0xd8c8ff, 0xffffff], n, 1.85, 2.6, 0.28, -0.35);
+      }, i * 220);
+    }
+  }
+
+  setCandleMode(on) {
+    this.candleMode = on;
+    this._syncLights();
+    this._glowBoost = Math.max(this._glowBoost || 1, on ? 1.35 : 1);
+    // dim the soft-shader lights into a warm candlelit key, sky goes deep blue
+    const b = this._baseColors;
+    if (on) {
+      G.uKeyColor.value.set(0x9c6a3c);
+      G.uSkyColor.value.copy(b.sky).multiplyScalar(0.42);
+      G.uGroundColor.value.copy(b.ground).multiplyScalar(0.6);
+      G.uRimColor.value.set(0x6476b8);
+    } else {
+      this._applyThemeMix(this._themeSnapshot(), this._themeSnapshot(), 0);
+      if (b) {
+        G.uKeyColor.value.copy(b.key);
+        G.uSkyColor.value.copy(b.sky);
+        G.uGroundColor.value.copy(b.ground);
+        G.uRimColor.value.copy(b.rim);
+      }
+    }
+    this.renderer.toneMappingExposure = (this._themeExposure || 1.0) * (on ? 0.94 : 1.0);
+    if (this.post && this.q.bloom) this.post.strength = (this._themePost || 0.24) + (on ? 0.09 : 0);
+  }
+
+  // ---------- camera ----------
+  rotateBy(dAz, dPol) {
+    this.orbit.tAz += dAz;
+    this.orbit.tPol = THREE.MathUtils.clamp(this.orbit.tPol + dPol, 0.62, 1.52);
+  }
+  zoomBy(factor) {
+    this.orbit.tDist = THREE.MathUtils.clamp(this.orbit.tDist * factor, 7.2, 19);
+  }
+  frameDecorate() {
+    if (this._decorateFramed) return;
+    this._decorateFramed = true;
+    this._savedDecorate = {
+      tPol: this.orbit.tPol, tDist: this.orbit.tDist,
+      tFov: this.tFov, tViewTargetY: this.tViewTargetY,
+    };
+    this.autoRotate = false;
+    this.spinVel = 0;
+    this.polVel = 0;
+    this._applyDecorateFraming();
+  }
+  _applyDecorateFraming() {
+    const aspect = this.camera.aspect || 1;
+    if (aspect < 0.8) {           // portrait phone: sheet covers the lower half
+      // Keep the whole topper star clear of the top bar and the tier-5 band
+      // (height 0.30) visible above the sheet even on a 360x640 screen.
+      this.orbit.tPol = 1.30;
+      this.tFov = 50;
+      if (window.innerHeight <= 700) {
+        // 360x640: keep the full topper below the top bar and the h<=0.30
+        // hang band above the decorate sheet.
+        this.orbit.tDist = 21.5;
+        this.tViewTargetY = 0.0;
+      } else {
+        this.orbit.tDist = 13.8;
+        this.tViewTargetY = 2.49;
+      }
+    } else if (aspect < 1.25) {   // tablet / squarish
+      this.orbit.tDist = Math.max(this.orbit.tDist, 15.2);
+      this.orbit.tPol = 1.22;
+      this.tFov = 54;
+      this.tViewTargetY = 1.6;
+    } else {                      // desktop: the sheet is a side panel
+      this.orbit.tDist = Math.max(this.orbit.tDist, 13.4);
+      this.orbit.tPol = 1.2;
+      this.tFov = 50;
+      this.tViewTargetY = 1.9;
+    }
+  }
+  restoreDecorate() {
+    if (!this._decorateFramed) return;
+    this._decorateFramed = false;
+    const s = this._savedDecorate;
+    if (s) {
+      this.orbit.tPol = s.tPol; this.orbit.tDist = s.tDist;
+      this.tFov = s.tFov; this.tViewTargetY = s.tViewTargetY;
+    }
+    this._savedDecorate = null;
+  }
+  focusCabin() {
+    this._savedOrbit = { tAz: this.orbit.tAz, tPol: this.orbit.tPol, tDist: this.orbit.tDist };
+    this.autoRotate = false;
+    this.spinVel = 0;
+    this.polVel = 0;
+    // camera sits opposite the cabin so it looks back at the tree
+    this.orbit.tAz = Math.atan2(-LAYOUT.cabin[0], -LAYOUT.cabin[1]) + 0.22;
+    this.orbit.tPol = 1.3;
+    this.orbit.tDist = 15.5;
+  }
+  restoreOrbit() {
+    const s = this._savedOrbit;
+    if (!s) return;
+    this.orbit.tAz = s.tAz; this.orbit.tPol = s.tPol; this.orbit.tDist = s.tDist;
+    this._savedOrbit = null;
+    this.autoRotate = true;
+  }
+
+  // ---------- themes (purely visual, lerped on shared uniforms) ----------
+  _liveColors() {
+    const g = G;
+    return {
+      key: g.uKeyColor.value, sky: g.uSkyColor.value, ground: g.uGroundColor.value, rim: g.uRimColor.value,
+      glow: g.uGlowColor.value, fog: g.uFogColor.value, snowTop: g.uSnowTop.value, snowShade: g.uSnowShade.value,
+      foliage: g.uFoliageTint.value, fogScene: this.scene.fog.color,
+      skyTop: this.skyUniforms.uTop.value, skyMid: this.skyUniforms.uMid.value, skyLow: this.skyUniforms.uLow.value,
+      warm: this.skyUniforms.uWarm.value, cool: this.skyUniforms.uCool.value,
+      auroraA: this.auroraPalette.uColA.value, auroraB: this.auroraPalette.uColB.value, auroraC: this.auroraPalette.uColC.value,
+      groundTint: this._groundTint || (this._groundTint = new THREE.Color(0xa9bde3)),
+    };
+  }
+  _themeSnapshot() {
+    const live = this._liveColors();
+    const c = {};
+    for (const k in live) c[k] = live[k].clone();
+    return {
+      c,
+      n: {
+        fogDensity: this.scene.fog.density,
+        auroraMul: this._auroraMul == null ? 1 : this._auroraMul,
+        exposure: this._themeExposure == null ? 1.0 : this._themeExposure,
+        post: this._themePost == null ? 0.24 : this._themePost,
+      },
+    };
+  }
+  _applyThemeMix(from, to, k) {
+    const live = this._liveColors();
+    for (const key in to.c) live[key].copy(from.c[key]).lerp(to.c[key], k);
+    this.scene.background.copy(this.scene.fog.color);
+    const l = (a, b) => a + (b - a) * k;
+    const dens = l(from.n.fogDensity, to.n.fogDensity);
+    this.scene.fog.density = dens;
+    G.uFogDensity.value = dens;
+    this._auroraMul = l(from.n.auroraMul, to.n.auroraMul);
+    if (this.auroraUniforms) {
+      this.auroraUniforms.forEach((u) => {
+        if (u.uBase0) u.uBase.value = u.uBase0.value * this._auroraMul;
+      });
+    }
+    this._themeExposure = l(from.n.exposure, to.n.exposure);
+    this._themePost = l(from.n.post, to.n.post);
+    updateBackdropTheme(this, live.skyLow, live.fog);
+    updateMoonTheme(this, live.rim, live.snowTop);
+    // PBR snow picks up the theme's snow tint (brightened so the map stays creamy)
+    if (this.ground && this.ground.material && this.ground.material.color) {
+      this.ground.material.color.copy(live.groundTint).multiplyScalar(0.92);
+    }
+    if (this.treeFoliageMat) this.treeFoliageMat.color.copy(live.foliage);
+    this._syncLights(live);
+    this.renderer.toneMappingExposure = this._themeExposure * (this.candleMode ? 0.94 : 1.0);
+    if (this.post && this.q.bloom) this.post.strength = this._themePost + (this.candleMode ? 0.09 : 0);
+  }
+
+  // Drive the real Three lights from the live theme colours + candle state.
+  _syncLights(live) {
+    if (!this.hemi) return;
+    live = live || this._liveColors();
+    const on = this.candleMode;
+    const base = this._baseLight || { hemi: 0.3, moon: 1.0, key: 0.54, backKey: 0.50, tree: 36 };
+    this.hemi.color.copy(live.sky);
+    this.hemi.groundColor.copy(live.ground);
+    this.moonLight.color.copy(live.rim);
+    this.keyLight.color.copy(live.key);
+    if (this.backKeyLight) this.backKeyLight.color.copy(live.key).lerp(new THREE.Color(0xffe0b6), 0.45);
+    if (this.treeGlow) this.treeGlow.color.copy(live.glow);
+    this.hemi.intensity = on ? 0.12 : base.hemi;
+    this.moonLight.intensity = on ? 0.55 : base.moon;
+    this.keyLight.intensity = on ? 0.28 : base.key;
+    if (this.backKeyLight) this.backKeyLight.intensity = on ? 0.24 : (base.backKey == null ? 0.46 : base.backKey);
+    if (this.treeGlow) this.treeGlow.intensity = on ? 50 : base.tree;
+    if (this.scene) this.scene.environmentIntensity = on ? 0.55 : 1.0;
+  }
+  setTheme(id, { instant = false } = {}) {
+    const theme = typeof id === 'string' ? themeById(id) : id;
+    const s = theme.scene;
+    const C = (v) => new THREE.Color(v);
+    const targets = {
+      c: {
+        key: C(s.key), sky: C(s.sky), ground: C(s.ground), rim: C(s.rim), glow: C(s.glow),
+        fog: C(s.fog), snowTop: C(s.snowTop), snowShade: C(s.snowShade), foliage: C(s.foliage),
+        fogScene: C(s.fog), skyTop: C(s.skyTop), skyMid: C(s.skyMid), skyLow: C(s.skyLow),
+        warm: C(s.warm), cool: C(s.cool), auroraA: C(s.auroraA), auroraB: C(s.auroraB),
+        auroraC: C(s.auroraC), groundTint: C(s.groundTint),
+      },
+      n: { fogDensity: s.fogDensity, auroraMul: s.auroraMul, exposure: s.exposure, post: s.post },
+    };
+    this.themeId = theme.id;
+    try {
+      const envTex = this.env && this.env.get(theme.id);
+      if (envTex) setEnvironmentMap(envTex);
+    } catch { /* lights-only fallback */ }
+    const from = this._themeSnapshot();
+    if (instant) {
+      this._applyThemeMix(from, targets, 1);
+      this._themeT = 1; this._themeFrom = from; this._themeTo = targets;
+    } else {
+      this._themeFrom = from; this._themeTo = targets; this._themeT = 0; this._themeDur = 2.4;
+    }
+    this._baseColors = {
+      key: targets.c.key.clone(), sky: targets.c.sky.clone(),
+      ground: targets.c.ground.clone(), rim: targets.c.rim.clone(),
+    };
+    if (this.candleMode) this.setCandleMode(true);
+    return this.themeId;
+  }
+
+  // ---------- entry screen: live tree, lights rising bottom -> top ----------
+  startEntryMode() {
+    if (this.entryMode) return;
+    this.entryMode = true;
+    this._entryFinishing = false;
+    this.entryT0 = this.elapsed;
+    this.autoRotate = false;
+    this.orbit.tPol = 1.33; this.orbit.tDist = 17.4; this.orbit.dist = 17.4;
+    this.tViewTargetY = 2.55; this.viewTargetY = 2.55;
+    this.tFov = 46;
+    this.entryProgress = 0;
+    this.entryStar = 0;
+    if (this.treeLightUniforms) this.treeLightUniforms.uIgnite.value = 0;
+  }
+  endEntryMode() {
+    if (!this.entryMode) return;
+    this.entryMode = false;
+    if (this.entryProgress < 0.999 || this.entryStar < 0.999) {
+      this._entryFinishing = true;
+    } else {
+      this._entryFinishing = false;
+      this.entryProgress = 1;
+      this.entryStar = 1;
+      if (this.treeLightUniforms) this.treeLightUniforms.uIgnite.value = 1;
+    }
+    const a = this.camera.aspect || 1;
+    if (a < 0.7) { this.orbit.tDist = 16.0; this.tViewTargetY = 2.42; }
+    else if (a < 1.0) { this.orbit.tDist = 13.2; this.tViewTargetY = 2.7; }
+    else { this.orbit.tDist = 11.5; this.tViewTargetY = 3.0; }
+    this.orbit.tPol = 1.34; this.tFov = 46;
+    // Snap to the settled opening pose: the entry push-in leaves the camera
+    // slightly off-target, and a slow damping glide after tapping “enter” would
+    // drift pick targets under the visitor's finger on slow devices.
+    this.orbit.tAz = 0.5; this.orbit.azimuth = 0.5;
+    this.orbit.polar = this.orbit.tPol;
+    this.orbit.dist = this.orbit.tDist;
+    this.viewTargetY = this.tViewTargetY;
+    this.camera.fov = this.tFov;
+    this.camera.updateProjectionMatrix();
+    this.autoRotate = true;
+  }
+
+  /** Preview or sync the astronomical lunar phase for a given date/timestamp. */
+  setMoonDate(dateInput) {
+    return updateMoonPhase(this, dateInput);
+  }
+
+  // ---------- snowfall amount (0 off / 1 light / 2 normal) ----------
+  setSnowLevel(level) {
+    const lv = THREE.MathUtils.clamp(level | 0, 0, 2);
+    this.snowLevel = lv;
+    this.snowMul = [0, 0.55, 1][lv];
+    if (this.snowUniforms) {
+      this.snowUniforms.forEach((u) => {
+        u.uOpacity.value = (u.uBaseOpacity ? u.uBaseOpacity.value : 0.8) * this.snowMul;
+      });
+    }
+    return lv;
+  }
+
+  // ---------- export a keepsake photo: live 3D frame + title ----------
+  capturePhoto({ title = 'Anson的圣诞树', subtitle = '' } = {}) {
+    if (this.post && this.post.enabled) this.post.render(this.scene, this.camera);
+    else this.renderer.render(this.scene, this.camera);
+    const src = this.renderer.domElement;
+    const W = 1080, H = Math.round(W * (src.height / src.width)) || 1350;
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    const sr = src.width / src.height, dr = W / H;
+    let sw = src.width, sh = src.height, sx = 0, sy = 0;
+    if (sr > dr) { sw = src.height * dr; sx = (src.width - sw) / 2; }
+    else { sh = src.width / dr; sy = (src.height - sh) / 2; }
+    g.drawImage(src, sx, sy, sw, sh, 0, 0, W, H);
+    const vg = g.createRadialGradient(W / 2, H * 0.45, H * 0.3, W / 2, H * 0.5, H * 0.78);
+    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(4,8,24,0.5)');
+    g.fillStyle = vg; g.fillRect(0, 0, W, H);
+    const bg = g.createLinearGradient(0, H * 0.82, 0, H);
+    bg.addColorStop(0, 'rgba(6,10,28,0)'); bg.addColorStop(1, 'rgba(6,10,28,0.85)');
+    g.fillStyle = bg; g.fillRect(0, H * 0.8, W, H * 0.2);
+    g.strokeStyle = 'rgba(243,212,139,0.55)'; g.lineWidth = 3;
+    g.strokeRect(28, 28, W - 56, H - 56);
+    g.textAlign = 'center';
+    g.fillStyle = '#fdf6e7';
+    g.shadowColor = 'rgba(0,0,0,0.65)'; g.shadowBlur = 12;
+    g.font = '600 44px "Noto Serif SC", "Songti SC", serif';
+    g.fillText(title, W / 2, 98);
+    g.shadowBlur = 0;
+    g.fillStyle = 'rgba(243,212,139,0.95)';
+    g.font = '400 28px "Cormorant Garamond", Georgia, serif';
+    g.fillText('Merry Christmas', W / 2, H - 70);
+    if (subtitle) {
+      g.fillStyle = 'rgba(253,246,231,0.88)';
+      g.font = '300 24px "Noto Serif SC", serif';
+      g.fillText(subtitle, W / 2, H - 112);
+    }
+    return c.toDataURL('image/png');
+  }
+  // ---------- render loop ----------
+  animate() {
+    if (this.disposed) return;
+    this._rafId = requestAnimationFrame(() => this.animate());
+    const rawDt = this.clock.getDelta();
+    const dt = Math.min(rawDt, 0.05);
+    this.elapsed += dt;
+    this._autoDegrade(rawDt);
+    const t = this.elapsed;
+
+    // theme cross-fade (2.4s, smoothstep)
+    if (this._themeT < 1 && this._themeTo) {
+      this._themeT = Math.min(1, this._themeT + dt / (this._themeDur || 2.4));
+      const tk = this._themeT * this._themeT * (3 - 2 * this._themeT);
+      this._applyThemeMix(this._themeFrom, this._themeTo, tk);
+    }
+    // entry screen: slow push-in + lights rising layer by layer + star ignition
+    if (this.entryMode) {
+      const age = t - this.entryT0;
+      const e = THREE.MathUtils.clamp(age / 3.4, 0, 1);
+      const es = e * e * (3 - 2 * e);
+      this.entryProgress = es;
+      if (this.treeLightUniforms) this.treeLightUniforms.uIgnite.value = es;
+      this.entryStar = THREE.MathUtils.smoothstep(age, 2.75, 4.15);
+      const u = (age % 16) / 16;
+      const push = 0.5 - 0.5 * Math.cos(u * Math.PI * 2);
+      const d = 17.4 - 3.3 * push;
+      this.orbit.tDist = d; this.orbit.dist = d;
+      this.orbit.tAz += dt * 0.028;
+    } else if (this._entryFinishing) {
+      const step = dt / 0.45;
+      this.entryProgress = Math.min(1, this.entryProgress + step);
+      this.entryStar = Math.min(1, this.entryStar + step);
+      if (this.treeLightUniforms) this.treeLightUniforms.uIgnite.value = this.entryProgress;
+      if (this.entryProgress >= 1 && this.entryStar >= 1) this._entryFinishing = false;
+    }
+
+    // camera damping + auto rotate + spin inertia
+    if (this.autoRotate) this.orbit.tAz += dt * 0.07;
+    if (Math.abs(this.spinVel) > 0.001) {
+      this.orbit.tAz += this.spinVel * dt;
+      this.spinVel *= Math.pow(0.12, dt);
+    }
+    if (Math.abs(this.polVel) > 0.001) {
+      this.orbit.tPol = THREE.MathUtils.clamp(this.orbit.tPol + this.polVel * dt, 0.62, 1.52);
+      this.polVel *= Math.pow(0.08, dt);
+    }
+    const k = 1 - Math.pow(0.0015, Math.min(rawDt, 0.25));
+    this.orbit.azimuth += (this.orbit.tAz - this.orbit.azimuth) * k;
+    this.orbit.polar += (this.orbit.tPol - this.orbit.polar) * k;
+    this.orbit.dist += (this.orbit.tDist - this.orbit.dist) * k;
+    this.viewTargetY += (this.tViewTargetY - this.viewTargetY) * k;
+    if (Math.abs(this.camera.fov - this.tFov) > 0.01) {
+      this.camera.fov += (this.tFov - this.camera.fov) * k;
+      this.camera.updateProjectionMatrix();
+    }
+    const { azimuth, polar, dist } = this.orbit;
+    this.camera.position.set(
+      Math.sin(polar) * Math.sin(azimuth) * dist,
+      Math.cos(polar) * dist + this.viewTargetY - 0.05,
+      Math.sin(polar) * Math.cos(azimuth) * dist,
+    );
+    this.camera.lookAt(0, this.viewTargetY, 0);
+    this.moonGroup.lookAt(this.camera.position);
+
+    // point sprites are sized in world units: keep the scale in sync
+    this.pxPerUnit = (window.innerHeight * this.renderer.getPixelRatio()) /
+      (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2));
+
+    // mailbox flag
+    if (this.mailboxFlag) {
+      const excited = t < this.mailboxFlagUntil;
+      this.mailboxFlag.rotation.x = -0.12 +
+        Math.sin(t * (excited ? 11 : 1.6)) * (excited ? 0.38 : 0.045);
+      if (this.mailboxGlow) {
+        this.mailboxGlow.material.opacity = excited
+          ? 0.5 + Math.sin(t * 9) * 0.18
+          : 0.32 + Math.sin(t * 2.1) * 0.05;
+      }
+    }
+
+    // sky
+    if (this.auroraBoost > 0) this.auroraBoost = Math.max(0, this.auroraBoost - dt * 0.34);
+    if (this.auroraUniforms) {
+      this.auroraUniforms.forEach((u) => {
+        u.uTime.value = t;
+        if (u.uBase) u.uStrength.value = u.uBase.value * (1 + this.auroraBoost);
+      });
+    }
+    if (this.skyUniforms && this.skyUniforms.uTime) this.skyUniforms.uTime.value = t;
+    if (this.starUniforms) this.starUniforms.uTime.value = t;
+    if (this.moonHalo) {
+      const hb = this.moonHaloBase == null ? 0.12 : this.moonHaloBase;
+      this.moonHalo.material.opacity = hb + Math.sin(t * 0.55) * (hb * 0.14);
+    }
+    if (this.moonHaloOuter) {
+      const hob = this.moonHaloOuterBase == null ? 0.035 : this.moonHaloOuterBase;
+      this.moonHaloOuter.material.opacity = hob + Math.sin(t * 0.4 + 1.2) * (hob * 0.18);
+    }
+    G.uTime.value = t;
+    if (this.sparkleUniforms) {
+      this.sparkleUniforms.uTime.value = t;
+      this.sparkleUniforms.uPxPerUnit.value = this.pxPerUnit;
+    }
+
+    // cabin + path lanterns
+    if (this.cabinWindowMats) {
+      this.cabinWindowMats.forEach((m, i) => {
+        const f = 0.95 + Math.sin(t * 5.3 + i * 2.1) * 0.03 + Math.sin(t * 11.7 + i) * 0.018;
+        if (m.userData && m.userData.flicker) {
+          m.emissiveIntensity = m.userData.baseEmissive * f;
+        } else if (m.userData && m.userData.baseColor) {
+          const b = m.userData.baseColor;
+          m.color.setRGB(b[0] * f, b[1] * f, b[2] * f);
+        } else m.color.setRGB(0.86 * f, 0.8 * f, 0.72 * f);
+      });
+    }
+    if (this.pathLanternMats) {
+      this.pathLanternMats.forEach((m, i) => {
+        const f = 0.92 + Math.sin(t * 5.1 + i * 1.7) * 0.07;
+        const b = (m.userData && m.userData.baseColor) || [0.98, 0.62, 0.30];
+        m.color.setRGB(b[0] * f, b[1] * f, b[2] * f);
+      });
+    }
+    if (this.porchLantern) this.porchLantern.rotation.z = Math.sin(t * 1.3) * 0.07;
+    if (this.signpost) {
+      if (this.signSwing > 0) {
+        this.signSwing = Math.max(0, this.signSwing - dt);
+        const k = this.signSwing / 1.4;
+        this.signpost.rotation.z = Math.sin(t * 13) * 0.085 * k * k;
+      } else if (this.signpost.rotation.z !== 0) {
+        this.signpost.rotation.z = 0;
+      }
+    }
+    if (this.smoke && this.cabin) {
+      const origin = this.cabin.localToWorld(this.chimneyLocal.clone());
+      const stoked = t < (this.chimneyEmberUntil || 0);
+      this.smoke.forEach(({ sprite, phase }) => {
+        const life = (t * (stoked ? 0.14 : 0.09) + phase) % 1;
+        sprite.position.set(
+          origin.x + Math.sin(life * 5.2 + phase * 9) * 0.22 * life + life * life * 2.1,
+          origin.y + life * (stoked ? 3.85 : 3.4),
+          origin.z + Math.cos(life * 4.1 + phase * 7) * 0.16 * life - life * 0.7);
+        const s = (stoked ? 0.54 : 0.42) + life * (stoked ? 2.05 : 1.65);
+        sprite.scale.set(s, s * 0.82, 1);
+        sprite.material.opacity = Math.sin(Math.min(1, life * 1.15) * Math.PI) * (stoked ? 0.21 : 0.12);
+        sprite.material.color.setHex(stoked && life < 0.28 ? 0xdca984 : 0x8fa0bc);
+      });
+    }
+
+    // T11: Victorian streetlamp pulse, steaming cocoa mug, perched robin & ice pond shimmer
+    if (this.pondUniforms && this.pondUniforms.uTime) this.pondUniforms.uTime.value = t;
+    if (this.streetlampCoreMat) {
+      const age = t - (this.streetlampPulseT == null ? -10 : this.streetlampPulseT);
+      const pulse = age >= 0 && age < 0.9 ? Math.sin((age / 0.9) * Math.PI) : 0;
+      const f = 0.95 + Math.sin(t * 3.8) * 0.045 + Math.sin(t * 9.1) * 0.02 + pulse * 0.85;
+      const b = this.streetlampCoreMat.userData.baseColor || [1.22, 0.84, 0.44];
+      this.streetlampCoreMat.color.setRGB(b[0] * f, b[1] * f, b[2] * f);
+      if (this.streetlampGlassMat) this.streetlampGlassMat.emissiveIntensity = 1.45 * f;
+      if (this.streetlampHaloInner) {
+        this.streetlampHaloInner.material.opacity = 0.36 + Math.sin(t * 3.2) * 0.04 + pulse * 0.34;
+        this.streetlampHaloInner.scale.setScalar(1.45 + pulse * 0.65);
+      }
+      if (this.streetlampHaloOuter) {
+        this.streetlampHaloOuter.material.opacity = 0.16 + Math.sin(t * 2.4) * 0.02 + pulse * 0.18;
+        this.streetlampHaloOuter.scale.setScalar(3.0 + pulse * 0.95);
+      }
+    }
+    if (this.cocoaGroup) {
+      const cage = t - (this.cocoaHopT == null ? -10 : this.cocoaHopT);
+      if (cage >= 0 && cage < 0.58) {
+        const u = cage / 0.58;
+        this.cocoaGroup.position.y = this.cocoaBaseY + Math.sin(u * Math.PI) * 0.085;
+        this.cocoaGroup.rotation.z = Math.sin(u * Math.PI * 3) * 0.11 * (1 - u);
+      } else {
+        this.cocoaGroup.position.y = this.cocoaBaseY;
+        this.cocoaGroup.rotation.z = 0;
+      }
+    }
+    if (this.cocoaSteam && this.cocoaGroup) {
+      const steamOrigin = new THREE.Vector3();
+      this.cocoaGroup.getWorldPosition(steamOrigin);
+      const boostOn = t < (this.cocoaSteamBoostUntil || 0);
+      this.cocoaSteam.forEach(({ sprite, phase }) => {
+        const speed = boostOn ? 0.42 : 0.24;
+        const life = (t * speed + phase) % 1;
+        sprite.position.set(
+          steamOrigin.x + Math.sin(life * 6.5 + phase * 8.0) * (boostOn ? 0.09 : 0.055),
+          steamOrigin.y + 0.19 + life * (boostOn ? 0.78 : 0.50),
+          steamOrigin.z + Math.cos(life * 5.2 + phase * 6.0) * 0.04,
+        );
+        const s = (boostOn ? 0.18 : 0.12) + life * (boostOn ? 0.34 : 0.22);
+        sprite.scale.set(s, s * 1.15, 1);
+        sprite.material.opacity = Math.sin(Math.min(1, life * 1.1) * Math.PI) * (boostOn ? 0.42 : 0.22);
+      });
+    }
+    if (this.robinGroup) {
+      const rage = t - (this.robinHopT == null ? -10 : this.robinHopT);
+      if (rage >= 0 && rage < 0.85) {
+        const u = rage / 0.85;
+        this.robinGroup.position.y = this.robinBaseY + Math.abs(Math.sin(u * Math.PI * 2)) * 0.16 * (1 - u * 0.35);
+        this.robinGroup.rotation.y = this.robinBaseRotY + Math.sin(u * Math.PI * 2) * 0.32;
+        const flap = Math.sin(u * Math.PI * 10) * 0.85 + 0.55;
+        if (this.robinWingL) this.robinWingL.rotation.z = flap;
+        if (this.robinWingR) this.robinWingR.rotation.z = -flap;
+        if (this.robinHead) this.robinHead.rotation.z = Math.sin(u * Math.PI * 4) * 0.18;
+      } else {
+        this.robinGroup.position.y = this.robinBaseY;
+        this.robinGroup.rotation.y = this.robinBaseRotY;
+        if (this.robinWingL) this.robinWingL.rotation.z = 0;
+        if (this.robinWingR) this.robinWingR.rotation.z = 0;
+        if (this.robinHead) {
+          // Occasional calm head tilt while perched
+          const tiltWin = (t % 5.4);
+          const tilt = tiltWin > 4.2 ? Math.sin(((tiltWin - 4.2) / 1.2) * Math.PI) * 0.22 : 0;
+          this.robinHead.rotation.z = tilt;
+          this.robinHead.rotation.y = Math.sin(t * 0.7) * 0.16;
+        }
+      }
+    }
+
+    // character: slow weight shift, breathing, blinking, cold breath puffs
+    if (this.charInner) {
+      const bob = Math.abs(Math.sin(t * 1.9));
+      const shift = Math.sin(t * 0.62);
+      this.charInner.position.y = bob * 0.035 + Math.sin(t * 0.9) * 0.012;
+      this.charInner.position.x = shift * 0.035;                 // weight rocks side to side
+      this.charInner.rotation.z = shift * 0.04 + Math.sin(t * 0.45) * 0.008;
+      if (this.charHead) this.charHead.rotation.z = -shift * 0.05 + Math.sin(t * 0.8 + 0.4) * 0.03;
+      if (this.charHat) this.charHat.rotation.z = 0.08 + Math.sin(t * 1.9 - 0.5) * 0.045;
+      const blink = (t % 4.3) > 4.14;
+      const open = this.charEyeOpenScale == null ? 0.72 : this.charEyeOpenScale;
+      this.charEyes.forEach((e) => { e.scale.y = blink ? 0.12 * open : open; });
+      const waving = (t % 8) < 1.8 || t < this.charWaveUntil;
+      const cw = this.charWave || { rest: 0.42, up: 2.4 };
+      const target = waving ? cw.up + Math.sin(t * 10.5) * 0.36 : cw.rest + Math.sin(t * 1.7) * 0.07;
+      this.charArmL.rotation.z += (target - this.charArmL.rotation.z) * Math.min(1, dt * (waving ? 13 : 5));
+      const cr = this.charRestArm || { angle: -0.92, sway: 0.05 };
+      this.charArmR.rotation.z = cr.angle + Math.sin(t * 2.6) * cr.sway;
+      if (this.gingerbread) {
+        const gb = this.gingerbreadBase || { y: 0, rz: 0 };
+        this.gingerbread.position.y = gb.y + Math.abs(Math.sin(t * 2.6 + 0.6)) * 0.06;
+        this.gingerbread.rotation.z = gb.rz + Math.sin(t * 2.6) * 0.05;
+      }
+      if (this.gbArmR) this.gbArmR.rotation.z = -0.95 + Math.sin(t * 5.2) * 0.18;
+      if (this.charMist) {
+        const cycle = (t * 0.32) % 1;
+        const my = this.charMistY, mz = this.charMistZ;
+        this.charMist.forEach(({ sprite, phase }) => {
+          const life = (cycle + phase) % 1;
+          sprite.position.set(0.02 * Math.sin(life * 7 + phase * 9), my + life * 0.30, mz + life * 0.62);
+          const s = 0.14 + life * 0.42;
+          sprite.scale.set(s, s * 0.85, 1);
+          sprite.material.opacity = Math.sin(Math.min(1, life * 1.1) * Math.PI) * 0.22;
+        });
+      }
+    }
+
+    // snowman: blinks, and pirouettes when tapped
+    if (this.snowman) {
+      const sBlink = (t % 4.9 + 1.1) % 4.9 > 4.76;
+      if (this.snowmanEyes) this.snowmanEyes.forEach((e) => { e.scale.y = sBlink ? 0.14 : 1; });
+      const sp = t - this.snowmanSpinT;
+      if (sp >= 0 && sp < 1.15) {
+        const u = sp / 1.15;
+        const e = 1 - Math.pow(1 - u, 3);
+        this.snowman.rotation.y = this.snowmanBaseRot + e * Math.PI * 2;
+        this.snowman.position.y = Math.sin(u * Math.PI) * 0.22;
+        this.snowman.rotation.z = Math.sin(u * Math.PI * 2) * 0.06 * (1 - u);
+      } else if (this.snowmanSpinT > 0) {
+        this.snowman.rotation.y = this.snowmanBaseRot;
+        this.snowman.position.y = 0;
+        this.snowman.rotation.z = 0;
+        this.snowmanSpinT = -10;
+      }
+    }
+
+    // occasional shooting star (never more than one at a time)
+    if (t > this.nextShootAt && !this.shooting) {
+      this.shootingStar();
+      this.nextShootAt = t + 10 + Math.random() * 9;
+    }
+
+    // tree: topper breathing + rays, gift pop-in / hop / twirl
+    animateTree(this, t, dt);
+    if (this.treeGlow) {
+      const base = this._baseLight ? this._baseLight.tree : 36;
+      this.treeGlow.intensity = (this.candleMode ? base * 1.45 : base * 0.96) + Math.sin(t * 3.1) * 1.0;
+    }
+
+    // tree lights: per-point twinkle + mode, pulse starburst and ignition
+    const lu = this.treeLightUniforms;
+    if (lu) {
+      lu.uTime.value = t;
+      lu.uScreenHeight.value = window.innerHeight * this.renderer.getPixelRatio();
+      lu.uMode.value = t < this.rainbowUntil ? 2 : (this.treeLightMode || 0);
+      this._lightPulse = Math.max(0, (this._lightPulse || 0) - dt * 1.25);
+      lu.uStarburst.value = this._lightPulse;
+      const targetBoost = this.candleMode ? 1.28 : 1;
+      const gb = this._glowBoost || 1;
+      this._glowBoost = gb + (1 - gb) * Math.min(1, dt * 3.2);
+      lu.uBoost.value = targetBoost * this._glowBoost;
+    }
+
+    // ornaments sway + pop-in
+    const swayAmp = 0.055 + Math.min(0.16, Math.abs(this.spinVel) * 0.05);
+    this.ornaments.forEach((g) => {
+      const ph = g.userData.swayPhase;
+      const amp = g.userData.type === 'photo' ? swayAmp * 0.65 : swayAmp;
+      g.rotation.x = g.userData.baseRotX + Math.sin(t * 1.35 + ph) * amp;
+      g.rotation.z = Math.cos(t * 1.12 + ph) * amp * 0.8;
+      const age = t - g.userData.born;
+      const base = g.userData.baseScale || 1;
+      if (age < 0.55) {
+        const s = 1 + Math.sin((age / 0.55) * Math.PI) * 0.35;
+        g.scale.setScalar(Math.max(0.01, (age / 0.55)) * s * base);
+      } else if (g.scale.x !== base) g.scale.setScalar(base);
+    });
+    if (this.preview) {
+      const isPhoto = this.preview.userData && this.preview.userData.type === 'photo';
+      const pBase = isPhoto ? 1.32 : 1.45;
+      this.preview.rotation.z = Math.sin(t * 2.2) * (isPhoto ? 0.05 : 0.09);
+      this.preview.scale.setScalar(pBase + Math.sin(t * 3) * 0.05);
+    }
+
+    // snowfall (shader driven; we only advance the fall clock)
+    const boost = (t < this.snowBoostUntil ? 3.4 : 1) * (this.snowMul == null ? 1 : this.snowMul);
+    this.snowFall += dt * boost;
+    this.snowUniforms.forEach((u) => {
+      u.uTime.value = t;
+      u.uFall.value = this.snowFall;
+      u.uPxPerUnit.value = this.pxPerUnit;
+    });
+
+    // one-shot effects
+    this.effects = this.effects.filter((fx) => {
+      const age = t - fx.born;
+      if (age > fx.life) {
+        if (fx.pooled) {
+          fx.points.visible = false; // pooled sparkle: keep geometry, just park it
+        } else {
+          this.scene.remove(fx.points);
+          fx.points.geometry.dispose(); fx.points.material.dispose();
+        }
+        return false;
+      }
+      const p = fx.points.geometry.getAttribute('position');
+      const a = p.array;
+      for (let i = 0; i < a.length / 3; i++) {
+        fx.vel[i * 3 + 1] += fx.gravity * dt;
+        fx.vel[i * 3] *= (1 - 0.55 * dt);
+        fx.vel[i * 3 + 2] *= (1 - 0.55 * dt);
+        a[i * 3] += fx.vel[i * 3] * dt;
+        a[i * 3 + 1] += fx.vel[i * 3 + 1] * dt;
+        a[i * 3 + 2] += fx.vel[i * 3 + 2] * dt;
+      }
+      p.needsUpdate = true;
+      fx.points.material.opacity = 1 - Math.pow(age / fx.life, 2.2);
+      return true;
+    });
+
+    updateShootingStar(this, t);
+    updateSantaRig(this, t, dt);
+
+    this.post.render(this.scene, this.camera);
+    if (!this.ready && this.assetsReady && this.starReady) this.ready = true;
+  }
+
+  // Step down cost when the device cannot hold ~30fps (low-end phones / WeChat):
+  // 1) drop bloom, 2) lower the pixel ratio, 3) ask the app for a lower quality tier.
+  _autoDegrade(rawDt) {
+    if (this.entryMode) return; // the entry ambience may run slowly on a cold GPU; judge the game loop only
+    this._frameAcc = (this._frameAcc || 0) + rawDt;
+    this._frameN = (this._frameN || 0) + 1;
+    if (this._frameN < 110) return;
+    const avg = this._frameAcc / this._frameN;
+    this._frameAcc = 0; this._frameN = 0;
+    if (avg <= 0.034) return;
+    if (this.post && this.post.enabled && !this._bloomDropped) {
+      this._bloomDropped = true;
+      this.post.enabled = false;
+      this.post.setSize(window.innerWidth, window.innerHeight);
+      return;
+    }
+    const dpr = this.renderer.getPixelRatio();
+    if (avg > 0.036 && dpr > 1.05 && (this._degrades || 0) < 4) {
+      this._degrades = (this._degrades || 0) + 1;
+      this.renderer.setPixelRatio(Math.max(1, dpr - 0.35));
+      this.resize();
+      return;
+    }
+    if (avg > 0.044 && this.q.name !== 'saver' && !this._tierDropped && typeof this.onLowFps === 'function') {
+      this._tierDropped = true;
+      this.onLowFps(this.q.name);
+    }
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    if (this._rafId !== null) {
+      cancelAnimationFrame(this._rafId);
+      this._rafId = null;
+    }
+    if (this._abort) {
+      this._abort.abort();
+      this._abort = null;
+    }
+    this.clearPreview();
+    for (const group of this.ornaments.values()) {
+      if (this.treeGroup) this.treeGroup.remove(group);
+      disposeOrnament(group);
+    }
+    this.ornaments.clear();
+    if (this.effects) {
+      for (const fx of this.effects) {
+        if (fx.points) {
+          this.scene.remove(fx.points);
+          if (fx.points.geometry) fx.points.geometry.dispose();
+          if (fx.points.material) fx.points.material.dispose();
+        }
+      }
+      this.effects = [];
+    }
+    if (this.scene) {
+      this.scene.traverse((obj) => {
+        if (obj.geometry && typeof obj.geometry.dispose === 'function') {
+          obj.geometry.dispose();
+        }
+        if (obj.material) {
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const mat of mats) {
+            if (mat && typeof mat.dispose === 'function') mat.dispose();
+          }
+        }
+      });
+    }
+    if (this.env && typeof this.env.dispose === 'function') this.env.dispose();
+    if (this.post && typeof this.post.dispose === 'function') this.post.dispose();
+    if (this.renderer && typeof this.renderer.dispose === 'function') this.renderer.dispose();
+  }
+}
+
+
+
+
+
+
+
+
+
+
+

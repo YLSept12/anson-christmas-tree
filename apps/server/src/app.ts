@@ -19,6 +19,7 @@ import { createMeRoute } from './routes/me.js';
 import { createOrnamentsRoute } from './routes/ornaments.js';
 import { createPhotosRoute } from './routes/photos.js';
 import { createQuizRoute } from './routes/quiz.js';
+import { createStaticRoute } from './routes/static.js';
 
 const IP_WINDOW_MS = 60 * 1000;
 const IP_MAX_POSTS = 10;
@@ -104,6 +105,7 @@ export function createApp(deps: AppDependencies): Hono {
     '/',
     createAdminRoute({ store, adminStore, config: deps.config, photoStorage, sseHub, now }),
   );
+  app.route('/', createStaticRoute(deps.config.webDistDir));
 
   return app;
 }

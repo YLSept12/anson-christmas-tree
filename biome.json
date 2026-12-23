@@ -23,7 +23,11 @@
       ".vite/**",
       "test-shots/**",
       "package-lock.json",
-      "apps/server/src/migrations/**"
+      "apps/server/src/migrations/**",
+      "apps/web/src/scene/legacy/**",
+      "apps/web/src/styles/fonts.css",
+      "apps/web/public/**",
+      "tests/baselines/**"
     ]
   },
   "formatter": {
