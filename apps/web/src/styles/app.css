@@ -1,0 +1,104 @@
+@import "tailwindcss";
+
+@theme {
+  --color-night-900: #060a1c;
+  --color-night-800: #0b1026;
+  --color-night-700: #121a38;
+  --color-night-600: #1b2550;
+
+  --color-gold-200: #ffe9b8;
+  --color-gold-300: #ffd98a;
+  --color-gold-400: #f3d48b;
+  --color-gold-500: #e3b34e;
+  --color-gold-600: #b8862f;
+
+  --color-cream-100: #fdf6e7;
+  --color-cream-200: #f7ead2;
+  --color-cream-300: #e6ddc8;
+
+  --color-snow: #eef3ff;
+  --color-mist: #c9d1ec;
+  --color-slate: #9aa3c0;
+  --color-berry: #c42b37;
+  --color-pine: #2e7d4f;
+  --color-ink: #3a2a08;
+
+  --font-cn: "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
+  --font-en-display: "Great Vibes", "Cormorant Garamond", cursive;
+  --font-en-serif: "Cormorant Garamond", "Noto Serif SC", Georgia, "Times New Roman", serif;
+}
+
+/* Theme overrides aligned 1:1 with v1 public/js/themes.js */
+:root,
+[data-theme="emerald"] {
+  --gold-200: #ffe9b8;
+  --gold-300: #ffd98a;
+  --gold-400: #f3d48b;
+  --gold-500: #e3b34e;
+  --gold-600: #b8862f;
+  --btn-hi: #f6d893;
+  --btn-lo: #dfae4e;
+  --btn-ink: #3a2a08;
+  --glow-gold: 0 6px 24px rgba(227, 179, 78, 0.35);
+  --accent-rgb: 243, 212, 139;
+  --berry: #c42b37;
+  --night-900: #060a1c;
+  --night-800: #0b1026;
+}
+
+[data-theme="aurora"] {
+  --gold-200: #e8f6ff;
+  --gold-300: #bfe4ff;
+  --gold-400: #9fd2ff;
+  --gold-500: #6fb6f5;
+  --gold-600: #3f78c0;
+  --btn-hi: #d9f1ff;
+  --btn-lo: #7cbbf7;
+  --btn-ink: #0b2540;
+  --glow-gold: 0 6px 24px rgba(111, 182, 245, 0.4);
+  --accent-rgb: 159, 210, 255;
+  --berry: #e0567a;
+  --night-900: #05101f;
+  --night-800: #081a33;
+}
+
+[data-theme="champagne"] {
+  --gold-200: #fff3d6;
+  --gold-300: #ffe2a6;
+  --gold-400: #f6d08a;
+  --gold-500: #e6b662;
+  --gold-600: #a87a32;
+  --btn-hi: #fbe3ad;
+  --btn-lo: #e0ae5c;
+  --btn-ink: #3a2608;
+  --glow-gold: 0 6px 24px rgba(230, 182, 98, 0.4);
+  --accent-rgb: 246, 208, 138;
+  --berry: #c9483a;
+  --night-900: #0f0a1c;
+  --night-800: #1a1228;
+}
+
+[data-theme="rose"] {
+  --gold-200: #ffe6f2;
+  --gold-300: #ffc6e0;
+  --gold-400: #f9accf;
+  --gold-500: #ea8cc0;
+  --gold-600: #b0568e;
+  --btn-hi: #ffe1ef;
+  --btn-lo: #ec93c4;
+  --btn-ink: #42102c;
+  --glow-gold: 0 6px 24px rgba(234, 140, 192, 0.4);
+  --accent-rgb: 249, 172, 207;
+  --berry: #ff6f9c;
+  --night-900: #100620;
+  --night-800: #1a0e30;
+}
+
+body {
+  margin: 0;
+  min-height: 100svh;
+  background-color: var(--night-900);
+  color: var(--color-cream-200);
+  font-family: var(--font-cn);
+  -webkit-font-smoothing: antialiased;
+}

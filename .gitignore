@@ -13,3 +13,16 @@ tools/models/cc0/*.fbx
 tools/models/cc0/*.obj
 tools/models/cc0/*.zip
 tools/models/cc0/*.bin
+
+# v2 workspace build, caches, DB & env
+node_modules/
+dist/
+.vite/
+coverage/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+.env
+.env.local
+.env.production
