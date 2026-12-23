@@ -153,6 +153,11 @@ for (const vp of VIEWPORTS) {
         externalRequests.push(url);
       }
     });
+    page.on('requestfailed', (req) => {
+      console.log(
+        `[browser requestfailed] ${req.url()} (${req.failure()?.errorText ?? 'unknown'})`,
+      );
+    });
     page.on('response', (res) => {
       try {
         const parsed = new URL(res.url());
@@ -281,3 +286,219 @@ for (const vp of VIEWPORTS) {
     }
   });
 }
+
+const P4_SHOTS_DIR = path.join(ROOT, 'test-shots', 'v2-p4');
+
+test('Meshopt GLB assets load under strict CSP including lazy sleigh.glb', async ({ browser }) => {
+  const activeServer = server;
+  if (!activeServer) {
+    throw new Error('Server was not started');
+  }
+
+  fs.mkdirSync(P4_SHOTS_DIR, { recursive: true });
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    deviceScaleFactor: 1,
+    isMobile: false,
+    hasTouch: false,
+  });
+  const page = await context.newPage();
+
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const externalRequests: string[] = [];
+  const assetResponses = new Map<string, number>();
+
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      consoleErrors.push(msg.text());
+    }
+    if (msg.type() === 'warning' || msg.type() === 'error') {
+      console.log(`[browser ${msg.type()}] ${msg.text()}`);
+    }
+  });
+  page.on('pageerror', (err) => {
+    pageErrors.push(err.message);
+  });
+  page.on('request', (req) => {
+    const url = req.url();
+    if (
+      !url.startsWith(activeServer.baseUrl) &&
+      !url.startsWith('data:') &&
+      !url.startsWith('blob:')
+    ) {
+      externalRequests.push(url);
+    }
+  });
+  page.on('requestfailed', (req) => {
+    console.log(`[browser requestfailed] ${req.url()} (${req.failure()?.errorText ?? 'unknown'})`);
+  });
+  page.on('response', (res) => {
+    try {
+      const parsed = new URL(res.url());
+      if (parsed.pathname.startsWith('/assets/')) {
+        assetResponses.set(parsed.pathname, res.status());
+      }
+    } catch {
+      // ignore non-URL responses
+    }
+  });
+
+  try {
+    const response = await page.goto(activeServer.baseUrl, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30_000,
+    });
+    expect(response?.status()).toBe(200);
+    const csp = response?.headers()['content-security-policy'] ?? '';
+    expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval'");
+
+    await page.waitForFunction(
+      () => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: {
+              ready?: boolean;
+              ornamentCount?: number;
+              getDebugSnapshot?: () => { assetsReady: boolean };
+            } | null;
+          };
+        };
+        return Boolean(
+          w.__xtree?.scene?.ready === true &&
+            (w.__xtree.scene.ornamentCount ?? 0) >= 1 &&
+            w.__xtree.scene.getDebugSnapshot?.().assetsReady === true,
+        );
+      },
+      { timeout: 45_000 },
+    );
+
+    // Dismiss entry overlay so both shots show the unobstructed tree, props, and sky.
+    const enterBtn = page.getByRole('button', { name: /进入圣诞树/ });
+    if (await enterBtn.isVisible().catch(() => false)) {
+      await enterBtn.click();
+    }
+
+    await expect
+      .poll(() => assetResponses.get('/assets/clearing-props.glb'), { timeout: 20_000 })
+      .toBe(200);
+    expect(assetResponses.has('/assets/sleigh.glb')).toBe(false);
+
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          const w = window as unknown as {
+            __xtree?: {
+              scene?: {
+                autoRotate: boolean;
+                orbit: {
+                  tAz: number;
+                  azimuth: number;
+                  polar: number;
+                  tPol: number;
+                  dist: number;
+                  tDist: number;
+                };
+                viewTargetY: number;
+                tViewTargetY: number;
+                entryProgress: number;
+                entryStar: number;
+                treeLightUniforms?: { uIgnite: { value: number } };
+              };
+            };
+          };
+          const sc = w.__xtree?.scene;
+          if (sc) {
+            sc.autoRotate = false;
+            sc.orbit.tAz = 0.5;
+            sc.orbit.azimuth = 0.5;
+            sc.orbit.polar = sc.orbit.tPol;
+            sc.orbit.dist = sc.orbit.tDist;
+            sc.viewTargetY = sc.tViewTargetY;
+            if (sc.treeLightUniforms) sc.treeLightUniforms.uIgnite.value = 1;
+            sc.entryProgress = 1;
+            sc.entryStar = 1;
+          }
+          let frames = 0;
+          const step = () => {
+            frames += 1;
+            if (frames >= 8) resolve();
+            else requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        }),
+    );
+
+    await page.screenshot({
+      path: path.join(P4_SHOTS_DIR, 'meshopt-scene-1280x800.png'),
+      fullPage: false,
+    });
+
+    // Trigger lazy Santa sleigh + reindeer GLB decode via MeshoptDecoder.
+    await page.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: { scene?: { launchSanta: () => void } | null };
+      };
+      w.__xtree?.scene?.launchSanta();
+    });
+
+    await expect
+      .poll(() => assetResponses.get('/assets/sleigh.glb'), { timeout: 20_000 })
+      .toBe(200);
+
+    await page.waitForFunction(
+      () => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: { getDebugSnapshot?: () => { sleighLoaded: boolean } } | null;
+          };
+        };
+        return w.__xtree?.scene?.getDebugSnapshot?.().sleighLoaded === true;
+      },
+      { timeout: 20_000 },
+    );
+
+    // Verify ReindeerMaster COLOR_0 was decoded by Meshopt and remapped to aLegW.
+    const snap = await page.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: {
+          scene?: {
+            getDebugSnapshot?: () => {
+              sleighLoaded: boolean;
+              reindeerLegWeightCount: number;
+            };
+          } | null;
+        };
+      };
+      return w.__xtree?.scene?.getDebugSnapshot?.() ?? null;
+    });
+
+    expect(snap?.sleighLoaded).toBe(true);
+    expect(snap?.reindeerLegWeightCount).toBe(3531);
+
+    // Advance flight frames so Santa & reindeer are visibly framed in the night sky.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          let frames = 0;
+          const step = () => {
+            frames += 1;
+            if (frames >= 12) resolve();
+            else requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        }),
+    );
+
+    await page.screenshot({
+      path: path.join(P4_SHOTS_DIR, 'meshopt-sleigh-1280x800.png'),
+      fullPage: false,
+    });
+
+    expect(externalRequests).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});

@@ -69,6 +69,8 @@ export interface SceneDebugSnapshot {
   };
   readonly starReady: boolean;
   readonly assetsReady: boolean;
+  readonly sleighLoaded: boolean;
+  readonly reindeerLegWeightCount: number;
 }
 
 /**

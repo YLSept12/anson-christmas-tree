@@ -1,0 +1,22 @@
+# Automatic HTTPS via Caddy for Anson's Christmas Tree (v2).
+# SSE endpoint (/api/events) is isolated without compression buffering and
+# flushes immediately; all other routes use zstd/gzip compression.
+# X-Forwarded-For is overwritten with Caddy's real client IP so clients
+# cannot spoof rate-limit keys.
+
+{$SITE_DOMAIN} {
+	@sse path /api/events
+	handle @sse {
+		reverse_proxy app:3000 {
+			flush_interval -1
+			header_up X-Forwarded-For {remote_host}
+		}
+	}
+
+	handle {
+		encode zstd gzip
+		reverse_proxy app:3000 {
+			header_up X-Forwarded-For {remote_host}
+		}
+	}
+}

@@ -8,9 +8,6 @@
   "files": {
     "ignoreUnknown": false,
     "ignore": [
-      "public/**",
-      "server.js",
-      "test/**",
       "tools/**",
       "config/**",
       "data/**",

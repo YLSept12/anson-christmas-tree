@@ -31,6 +31,23 @@ interface LegacySceneExtras {
   candleMode?: boolean;
   shooting?: unknown;
   treeLightMode?: TreeLightMode;
+  santaRig?: {
+    loaded?: boolean;
+    loadedRig?: {
+      deerEntries?: Array<{
+        holder?: {
+          traverse?: (
+            fn: (o: {
+              isMesh?: boolean;
+              geometry?: {
+                getAttribute?: (name: string) => { count?: number } | undefined;
+              };
+            }) => void,
+          ) => void;
+        };
+      }>;
+    } | null;
+  } | null;
 }
 
 class ChristmasSceneFacade implements SceneFacade {
@@ -425,6 +442,17 @@ class ChristmasSceneFacade implements SceneFacade {
 
   getDebugSnapshot(): SceneDebugSnapshot {
     const o = this.inner.orbit;
+    const extras = this.inner as unknown as LegacySceneExtras;
+    let reindeerLegWeightCount = 0;
+    const firstDeer = extras.santaRig?.loadedRig?.deerEntries?.[0];
+    firstDeer?.holder?.traverse?.((obj) => {
+      if (obj.isMesh && obj.geometry?.getAttribute) {
+        const attr = obj.geometry.getAttribute('aLegW');
+        if (attr && typeof attr.count === 'number') {
+          reindeerLegWeightCount = attr.count;
+        }
+      }
+    });
     return {
       ready: this.inner.ready,
       disposed: this.disposed,
@@ -445,6 +473,8 @@ class ChristmasSceneFacade implements SceneFacade {
       },
       starReady: this.inner.starReady,
       assetsReady: this.inner.assetsReady,
+      sleighLoaded: Boolean(extras.santaRig?.loaded),
+      reindeerLegWeightCount,
     };
   }
 

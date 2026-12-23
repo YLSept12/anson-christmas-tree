@@ -8,7 +8,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "dev": "node --watch --conditions=development --experimental-strip-types src/index.ts",
     "start": "node dist/index.js",
-    "admin:reset": "node dist/cli/admin-reset.js"
+    "admin:reset": "node dist/cli/admin-reset.js",
+    "migrate:v1": "node dist/cli/migrate-from-v1.js"
   },
   "dependencies": {
     "@anson-tree/shared": "*",

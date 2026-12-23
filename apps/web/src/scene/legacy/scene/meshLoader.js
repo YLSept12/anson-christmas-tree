@@ -10,8 +10,19 @@ let _gltfLoaderPromise = null;
 
 function getGLTFLoader() {
   if (!_gltfLoaderPromise) {
-    _gltfLoaderPromise = import('three/addons/loaders/GLTFLoader.js')
-      .then((mod) => (mod && mod.GLTFLoader ? new mod.GLTFLoader() : null))
+    _gltfLoaderPromise = Promise.all([
+      import('three/addons/loaders/GLTFLoader.js'),
+      import('three/addons/libs/meshopt_decoder.module.js'),
+    ])
+      .then(async ([loaderMod, decoderMod]) => {
+        if (!loaderMod || !loaderMod.GLTFLoader) return null;
+        const loader = new loaderMod.GLTFLoader();
+        if (decoderMod && decoderMod.MeshoptDecoder) {
+          await decoderMod.MeshoptDecoder.ready;
+          loader.setMeshoptDecoder(decoderMod.MeshoptDecoder);
+        }
+        return loader;
+      })
       .catch(() => null);
   }
   return _gltfLoaderPromise;
