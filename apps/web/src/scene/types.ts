@@ -91,6 +91,11 @@ export interface SceneFacade {
   readonly themeId: ThemeId;
   readonly quality: QualityTier;
   readonly snowLevel: SnowLevel;
+  readonly treeLightMode: TreeLightMode;
+  readonly candleMode: boolean;
+  readonly isShooting: boolean;
+  readonly orbitAzimuth: number;
+  readonly orbitDist: number;
   readonly ornamentCount: number;
 
   // Ornaments & placement preview
