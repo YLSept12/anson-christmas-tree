@@ -29,7 +29,15 @@ export type IconName =
   | 'camera'
   | 'photo'
   | 'volume'
-  | 'monitor';
+  | 'monitor'
+  | 'refresh'
+  | 'download'
+  | 'logout'
+  | 'trash'
+  | 'plus'
+  | 'key'
+  | 'copy'
+  | 'shield';
 
 interface IconProps {
   readonly name: IconName | string;
@@ -249,6 +257,42 @@ function renderGlyph(name: string) {
           <path d="M8.5 20h7M12 16v4" />
         </>
       );
+    case 'refresh':
+      return (
+        <>
+          <path d="M19.4 12a7.4 7.4 0 1 1-2.2-5.2" />
+          <path d="M19.6 4.2v3.6H16" />
+        </>
+      );
+    case 'download':
+      return <path d="M12 4.2v10.6M7.8 10.8 12 15l4.2-4.2M5 19.6h14" />;
+    case 'logout':
+      return (
+        <>
+          <path d="M14.4 4.4H7.2a2 2 0 0 0-2 2v11.2a2 2 0 0 0 2 2h7.2" />
+          <path d="m16.6 8.4 3.6 3.6-3.6 3.6M20.2 12H10" />
+        </>
+      );
+    case 'trash':
+      return <path d="M4.6 7h14.8M9.4 7V4.6h5.2V7M6.8 7l.9 12.6h8.6L17.2 7" />;
+    case 'plus':
+      return <path d="M12 5v14M5 12h14" />;
+    case 'key':
+      return (
+        <>
+          <circle cx="8" cy="14" r="4" />
+          <path d="M11 11l8-8M16 6l2.5 2.5M14 8l2 2" />
+        </>
+      );
+    case 'copy':
+      return (
+        <>
+          <rect x="9" y="9" width="11" height="11" rx="2" />
+          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+        </>
+      );
+    case 'shield':
+      return <path d="M12 3l7.5 3v6c0 4.5-3.2 7.8-7.5 9-4.3-1.2-7.5-4.5-7.5-9V6L12 3z" />;
     default:
       return (
         <>

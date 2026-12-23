@@ -11,7 +11,8 @@ const CHROME_CANDIDATES = [
   '/usr/bin/chromium-browser',
 ].filter((candidate): candidate is string => Boolean(candidate));
 
-const hasLocalChrome = CHROME_CANDIDATES.some((candidate) => fs.existsSync(candidate));
+const useLocalChrome =
+  !process.env.CI && CHROME_CANDIDATES.some((candidate) => fs.existsSync(candidate));
 
 export default defineConfig({
   testDir: './tests',
@@ -25,7 +26,7 @@ export default defineConfig({
   retries: 0,
   reporter: [['list']],
   use: {
-    ...(hasLocalChrome ? { channel: 'chrome' } : {}),
+    ...(useLocalChrome ? { channel: 'chrome' } : {}),
     headless: true,
     launchOptions: {
       args: [
