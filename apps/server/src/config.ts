@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 
 const envBooleanSchema = z
@@ -12,6 +13,11 @@ const configSchema = z.object({
   DATA_DIR: z.string().trim().min(1).optional(),
   TRUST_PROXY: envBooleanSchema,
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  QUIZ_FILE: z.string().trim().min(1).optional(),
+  CABIN_FILE: z.string().trim().min(1).optional(),
+  QUIZ_SECRET: z.string().min(1).optional(),
+  DEVICE_SECRET: z.string().min(1).optional(),
+  CABIN_PASSWORD_HASH: z.string().trim().optional(),
 });
 
 export interface ServerConfig {
@@ -19,10 +25,19 @@ export interface ServerConfig {
   readonly host: string;
   readonly dataDir: string;
   readonly dbPath: string;
+  readonly photosDir: string;
   readonly trustProxy: boolean;
   readonly nodeEnv: 'development' | 'production' | 'test';
   readonly isProduction: boolean;
+  readonly quizSeedFile: string;
+  readonly quizExampleFile: string;
+  readonly cabinSeedFile: string;
+  readonly quizSecretEnv: string;
+  readonly deviceSecretEnv: string;
+  readonly cabinPasswordHashEnv: string;
 }
+
+const DEFAULT_CONFIG_DIR = fileURLToPath(new URL('../../../config', import.meta.url));
 
 export function parseConfig(env: NodeJS.ProcessEnv): ServerConfig {
   const parsed = configSchema.safeParse({
@@ -31,6 +46,11 @@ export function parseConfig(env: NodeJS.ProcessEnv): ServerConfig {
     DATA_DIR: env.DATA_DIR,
     TRUST_PROXY: env.TRUST_PROXY,
     NODE_ENV: env.NODE_ENV,
+    QUIZ_FILE: env.QUIZ_FILE,
+    CABIN_FILE: env.CABIN_FILE,
+    QUIZ_SECRET: env.QUIZ_SECRET,
+    DEVICE_SECRET: env.DEVICE_SECRET,
+    CABIN_PASSWORD_HASH: env.CABIN_PASSWORD_HASH,
   });
 
   if (!parsed.success) {
@@ -41,15 +61,29 @@ export function parseConfig(env: NodeJS.ProcessEnv): ServerConfig {
   }
 
   const dataDir = path.resolve(parsed.data.DATA_DIR ?? path.join(process.cwd(), 'data'));
+  const quizSeedFile = path.resolve(
+    parsed.data.QUIZ_FILE ?? path.join(process.cwd(), 'config', 'quiz.json'),
+  );
+  const quizExampleFile = path.resolve(path.join(DEFAULT_CONFIG_DIR, 'quiz.example.json'));
+  const cabinSeedFile = path.resolve(
+    parsed.data.CABIN_FILE ?? path.join(process.cwd(), 'config', 'cabin.json'),
+  );
 
   return {
     port: parsed.data.PORT,
     host: parsed.data.HOST,
     dataDir,
     dbPath: path.join(dataDir, 'xtree.db'),
+    photosDir: path.join(dataDir, 'photos'),
     trustProxy: parsed.data.TRUST_PROXY,
     nodeEnv: parsed.data.NODE_ENV,
     isProduction: parsed.data.NODE_ENV === 'production',
+    quizSeedFile,
+    quizExampleFile,
+    cabinSeedFile,
+    quizSecretEnv: parsed.data.QUIZ_SECRET ?? '',
+    deviceSecretEnv: parsed.data.DEVICE_SECRET ?? '',
+    cabinPasswordHashEnv: (parsed.data.CABIN_PASSWORD_HASH ?? '').toLowerCase(),
   };
 }
 

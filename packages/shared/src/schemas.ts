@@ -7,6 +7,7 @@ import {
   ORNAMENT_COLORS,
   ORNAMENT_TYPES,
   PHOTO_FILE_RE,
+  RADIUS_DEFAULT,
   STANDARD_ORNAMENT_TYPES,
 } from './contracts.js';
 
@@ -19,40 +20,60 @@ export const photoFileSchema = z.string().regex(PHOTO_FILE_RE, 'invalid photo fi
 export const createOrnamentSchema = z
   .object({
     type: ornamentTypeSchema,
-    color: ornamentColorSchema,
-    theta: z
-      .number()
-      .finite()
-      .min(-Math.PI)
-      .max(Math.PI * 2),
-    height: z.number().finite().min(0).max(1),
-    anonymous: z.boolean().default(false),
+    color: ornamentColorSchema.default('red'),
+    theta: z.number().finite(),
+    height: z.number().finite(),
+    radius: z.number().finite().default(RADIUS_DEFAULT),
+    anonymous: z.boolean().default(true),
     name: z.string().trim().max(MAX_NAME).optional(),
   })
   .strict();
 
 export const createLetterSchema = z
   .object({
-    content: z.string().trim().min(1).max(MAX_LETTER),
-    anonymous: z.boolean().default(false),
+    text: z
+      .string()
+      .min(1)
+      .max(MAX_LETTER * 2),
+    anonymous: z.boolean().default(true),
     name: z.string().trim().max(MAX_NAME).optional(),
+  })
+  .strict();
+
+export const quizOptionSchema = z
+  .object({
+    id: z.string().trim().min(1).max(32),
+    text: z.string().trim().min(1).max(60),
   })
   .strict();
 
 export const quizQuestionSchema = z
   .object({
-    id: z.string().trim().min(1).max(64).optional(),
-    question: z.string().trim().min(1).max(200),
-    options: z.array(z.string().trim().min(1).max(100)).min(2).max(6),
-    answer: z.number().int().min(0),
+    id: z.string().trim().min(1).max(40),
+    text: z.string().trim().min(1).max(120),
+    options: z.array(quizOptionSchema).min(2).max(6),
+    answer: z.string().trim().min(1).max(32),
   })
   .strict()
   .superRefine((q, ctx) => {
-    if (q.answer >= q.options.length) {
+    const ids = new Set<string>();
+    for (let i = 0; i < q.options.length; i++) {
+      const opt = q.options[i];
+      if (!opt) continue;
+      if (ids.has(opt.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['options', i, 'id'],
+          message: 'duplicate option id',
+        });
+      }
+      ids.add(opt.id);
+    }
+    if (!ids.has(q.answer)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['answer'],
-        message: 'answer index out of range',
+        message: 'answer must match an option id',
       });
     }
   });
@@ -60,10 +81,23 @@ export const quizQuestionSchema = z
 export const quizConfigSchema = z
   .object({
     passScore: z.number().int().min(1),
-    questions: z.array(quizQuestionSchema).min(1).max(50),
+    questions: z.array(quizQuestionSchema).min(1).max(20),
   })
   .strict()
   .superRefine((cfg, ctx) => {
+    const qIds = new Set<string>();
+    for (let i = 0; i < cfg.questions.length; i++) {
+      const q = cfg.questions[i];
+      if (!q) continue;
+      if (qIds.has(q.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['questions', i, 'id'],
+          message: 'duplicate question id',
+        });
+      }
+      qIds.add(q.id);
+    }
     if (cfg.passScore > cfg.questions.length) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -73,6 +107,40 @@ export const quizConfigSchema = z
     }
   });
 
+export const publicQuizQuestionSchema = z
+  .object({
+    id: z.string().min(1),
+    text: z.string().min(1),
+    options: z.array(quizOptionSchema).min(2).max(6),
+  })
+  .strict();
+
+export const publicQuizResponseSchema = z
+  .object({
+    total: z.number().int().min(1),
+    passScore: z.number().int().min(1),
+    questions: z.array(publicQuizQuestionSchema).min(1).max(20),
+  })
+  .strict();
+
+export const quizSubmitRequestSchema = z
+  .object({
+    answers: z.record(z.string(), z.string()).default({}),
+  })
+  .strict();
+
+export const quizSubmitResponseSchema = z
+  .object({
+    score: z.number().int().min(0),
+    total: z.number().int().min(1),
+    passScore: z.number().int().min(1),
+    passed: z.boolean(),
+    maxHeight: z.number().finite().min(0).max(1).optional(),
+    tierLabel: z.string().min(1).optional(),
+    expiresAt: z.number().int().positive().optional(),
+  })
+  .strict();
+
 export const cabinPinSchema = z.string().regex(/^\d{6}$/, 'PIN must be exactly 6 digits');
 
 export const tierInfoSchema = z.object({
@@ -81,10 +149,75 @@ export const tierInfoSchema = z.object({
   label: z.string().min(1),
 });
 
+export const publicOrnamentSchema = z
+  .object({
+    id: z.string().min(1),
+    type: ornamentTypeSchema,
+    color: ornamentColorSchema,
+    theta: z.number().finite(),
+    height: z.number().finite(),
+    radius: z.number().finite(),
+    anonymous: z.boolean(),
+    name: z.string().nullable(),
+    score: z.number().int().nullable(),
+    system: z.boolean(),
+    createdAt: z.string().min(1),
+    blessing: z.string().optional(),
+    photoUrl: z.string().min(1).optional(),
+  })
+  .strict();
+
+export const publicOrnamentsResponseSchema = z
+  .object({
+    ornaments: z.array(publicOrnamentSchema),
+    count: z.number().int().min(0),
+    letterCount: z.number().int().min(0),
+  })
+  .strict();
+
+export const createOrnamentResponseSchema = z
+  .object({
+    ornament: publicOrnamentSchema,
+    count: z.number().int().min(1),
+  })
+  .strict();
+
+export const publicLettersCountResponseSchema = z
+  .object({
+    count: z.number().int().min(0),
+  })
+  .strict();
+
+export const createLetterResponseSchema = z
+  .object({
+    ok: z.literal(true),
+    count: z.number().int().min(1),
+  })
+  .strict();
+
+export const cabinLetterSchema = z
+  .object({
+    id: z.string().min(1),
+    text: z.string(),
+    anonymous: z.boolean(),
+    name: z.string().nullable(),
+    createdAt: z.string().min(1),
+  })
+  .strict();
+
+export const cabinLettersResponseSchema = z
+  .object({
+    letters: z.array(cabinLetterSchema),
+    count: z.number().int().min(0),
+  })
+  .strict();
+
 export const healthResponseSchema = z.object({
   ok: z.literal(true),
   version: z.string().min(1),
   db: z.literal('ok'),
+  count: z.number().int().min(0),
+  letterCount: z.number().int().min(0),
 });
 
 export const visitorMeResponseSchema = z.object({
@@ -99,4 +232,35 @@ export const visitorMeResponseSchema = z.object({
 export const apiErrorResponseSchema = z.object({
   error: z.string().min(1),
   code: z.string().min(1).optional(),
+  maxHeight: z.number().finite().min(0).max(1).optional(),
+  tierLabel: z.string().min(1).optional(),
 });
+
+export const sseEventPayloadSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('ornament:created'),
+      ornament: publicOrnamentSchema,
+      count: z.number().int().min(0),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('ornament:deleted'),
+      id: z.string().min(1),
+      count: z.number().int().min(0),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('letter:created'),
+      count: z.number().int().min(0),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('letter:deleted'),
+      count: z.number().int().min(0),
+    })
+    .strict(),
+]);

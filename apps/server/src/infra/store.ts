@@ -1,0 +1,366 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import {
+  type OrnamentColor,
+  type OrnamentType,
+  type QuizConfig,
+  quizConfigSchema,
+} from '@anson-tree/shared';
+import { asc, count, eq } from 'drizzle-orm';
+import type { ServerConfig } from '../config.js';
+import type { DatabaseHandle } from './db.js';
+import { letters, ornaments, settings } from './schema.js';
+
+export const SETTINGS_KEYS = {
+  QUIZ_CONFIG: 'quiz_config',
+  CABIN_PASSWORD_HASH: 'cabin_password_hash',
+  QUIZ_SECRET: 'quiz_secret',
+  DEVICE_SECRET: 'device_secret',
+} as const;
+
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
+
+export interface OrnamentRecord {
+  id: string;
+  deviceHash: string;
+  type: OrnamentType;
+  color: OrnamentColor;
+  name: string | null;
+  anonymous: boolean;
+  height: number;
+  theta: number;
+  radius: number;
+  score: number | null;
+  system: boolean;
+  blessing: string | null;
+  photoFile: string | null;
+  createdAt: string;
+}
+
+export interface LetterRecord {
+  id: string;
+  deviceHash: string;
+  text: string;
+  name: string | null;
+  anonymous: boolean;
+  createdAt: string;
+}
+
+export interface AppStore {
+  ensureSeeded(): void;
+  readonly ornaments: {
+    list(): OrnamentRecord[];
+    count(): number;
+    countByDeviceHash(deviceHash: string): number;
+    findById(id: string): OrnamentRecord | null;
+    insert(record: OrnamentRecord): void;
+    deleteById(id: string): OrnamentRecord | null;
+  };
+  readonly letters: {
+    list(): LetterRecord[];
+    count(): number;
+    countByDeviceHash(deviceHash: string): number;
+    insert(record: LetterRecord): void;
+    deleteById(id: string): boolean;
+  };
+  readonly settings: {
+    getRaw(key: string): string | null;
+    setRaw(key: string, valueJson: string): void;
+    getQuizConfig(): QuizConfig;
+    setQuizConfig(quiz: QuizConfig): void;
+    getCabinPasswordHash(): string;
+    setCabinPasswordHash(hash: string): void;
+    getQuizSecret(): string;
+    getDeviceSecret(): string;
+  };
+}
+
+function readJsonFile(filePath: string): unknown {
+  try {
+    if (!fs.existsSync(filePath)) return null;
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function mapOrnamentRow(row: typeof ornaments.$inferSelect): OrnamentRecord {
+  return {
+    id: row.id,
+    deviceHash: row.deviceHash,
+    type: row.type as OrnamentType,
+    color: row.color as OrnamentColor,
+    name: row.name,
+    anonymous: row.anonymous,
+    height: row.height,
+    theta: row.angle,
+    radius: row.radius,
+    score: row.score,
+    system: row.system,
+    blessing: row.blessing,
+    photoFile: row.photoFile,
+    createdAt: row.createdAt,
+  };
+}
+
+function mapLetterRow(row: typeof letters.$inferSelect): LetterRecord {
+  return {
+    id: row.id,
+    deviceHash: row.deviceHash,
+    text: row.content,
+    name: row.name,
+    anonymous: row.anonymous,
+    createdAt: row.createdAt,
+  };
+}
+
+export function createAppStore(dbHandle: DatabaseHandle, config: ServerConfig): AppStore {
+  const { db } = dbHandle;
+
+  function getSettingRaw(key: string): string | null {
+    const row = db
+      .select({ valueJson: settings.valueJson })
+      .from(settings)
+      .where(eq(settings.key, key))
+      .get();
+    return row ? row.valueJson : null;
+  }
+
+  function setSettingRaw(key: string, valueJson: string): void {
+    const updatedAt = new Date().toISOString();
+    db.insert(settings)
+      .values({ key, valueJson, updatedAt })
+      .onConflictDoUpdate({
+        target: settings.key,
+        set: { valueJson, updatedAt },
+      })
+      .run();
+  }
+
+  function parseJsonStringSetting(key: string): string | null {
+    const raw = getSettingRaw(key);
+    if (!raw) return null;
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      return typeof parsed === 'string' && parsed.length > 0 ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function getOrCreateSecret(key: string, envValue: string): string {
+    if (envValue) return envValue;
+    const stored = parseJsonStringSetting(key);
+    if (stored) return stored;
+    const generated = crypto.randomBytes(32).toString('hex');
+    setSettingRaw(key, JSON.stringify(generated));
+    return generated;
+  }
+
+  function loadSeedQuizConfig(): QuizConfig {
+    const primary = readJsonFile(config.quizSeedFile);
+    const parsedPrimary = quizConfigSchema.safeParse(primary);
+    if (parsedPrimary.success) {
+      return parsedPrimary.data;
+    }
+    const fallback = readJsonFile(config.quizExampleFile);
+    const parsedFallback = quizConfigSchema.safeParse(fallback);
+    if (parsedFallback.success) {
+      return parsedFallback.data;
+    }
+    throw new Error(
+      `Failed to load valid quiz seed config from ${config.quizSeedFile} or ${config.quizExampleFile}`,
+    );
+  }
+
+  function loadSeedCabinHash(): string {
+    const fileData = readJsonFile(config.cabinSeedFile);
+    if (fileData && typeof fileData === 'object' && 'passwordHash' in fileData) {
+      const rawHash = String((fileData as { passwordHash?: unknown }).passwordHash ?? '')
+        .trim()
+        .toLowerCase();
+      if (SHA256_HEX_RE.test(rawHash)) {
+        return rawHash;
+      }
+    }
+    if (SHA256_HEX_RE.test(config.cabinPasswordHashEnv)) {
+      return config.cabinPasswordHashEnv;
+    }
+    return '';
+  }
+
+  function countOrnaments(): number {
+    const row = db.select({ total: count() }).from(ornaments).get();
+    return row?.total ?? 0;
+  }
+
+  function countLetters(): number {
+    const row = db.select({ total: count() }).from(letters).get();
+    return row?.total ?? 0;
+  }
+
+  function getQuizConfig(): QuizConfig {
+    const raw = getSettingRaw(SETTINGS_KEYS.QUIZ_CONFIG);
+    if (raw) {
+      try {
+        const parsed = quizConfigSchema.safeParse(JSON.parse(raw));
+        if (parsed.success) return parsed.data;
+      } catch {
+        // Fall through to re-seed from disk below.
+      }
+    }
+    const seeded = loadSeedQuizConfig();
+    setSettingRaw(SETTINGS_KEYS.QUIZ_CONFIG, JSON.stringify(seeded));
+    return seeded;
+  }
+
+  return {
+    ensureSeeded(): void {
+      if (countOrnaments() === 0) {
+        db.insert(ornaments)
+          .values({
+            id: 'welcome-santa',
+            deviceHash: 'system',
+            type: 'star',
+            color: 'gold',
+            name: '圣诞老人',
+            anonymous: false,
+            height: 0.62,
+            angle: 0.6,
+            radius: 0.98,
+            score: null,
+            system: true,
+            blessing: '圣诞快乐！先答对关于我的问题，再把装饰挂上树吧。',
+            photoFile: null,
+            createdAt: new Date().toISOString(),
+          })
+          .run();
+      }
+      // Seed quiz config and persistent signing secrets on first boot.
+      getQuizConfig();
+      getOrCreateSecret(SETTINGS_KEYS.QUIZ_SECRET, config.quizSecretEnv);
+      getOrCreateSecret(SETTINGS_KEYS.DEVICE_SECRET, config.deviceSecretEnv);
+    },
+    ornaments: {
+      list(): OrnamentRecord[] {
+        return db
+          .select()
+          .from(ornaments)
+          .orderBy(asc(ornaments.createdAt), asc(ornaments.id))
+          .all()
+          .map(mapOrnamentRow);
+      },
+      count: countOrnaments,
+      countByDeviceHash(deviceHash: string): number {
+        const row = db
+          .select({ total: count() })
+          .from(ornaments)
+          .where(eq(ornaments.deviceHash, deviceHash))
+          .get();
+        return row?.total ?? 0;
+      },
+      findById(id: string): OrnamentRecord | null {
+        const row = db.select().from(ornaments).where(eq(ornaments.id, id)).get();
+        return row ? mapOrnamentRow(row) : null;
+      },
+      insert(record: OrnamentRecord): void {
+        db.insert(ornaments)
+          .values({
+            id: record.id,
+            deviceHash: record.deviceHash,
+            type: record.type,
+            color: record.color,
+            name: record.name,
+            anonymous: record.anonymous,
+            height: record.height,
+            angle: record.theta,
+            radius: record.radius,
+            score: record.score,
+            system: record.system,
+            blessing: record.blessing,
+            photoFile: record.photoFile,
+            createdAt: record.createdAt,
+          })
+          .run();
+      },
+      deleteById(id: string): OrnamentRecord | null {
+        const existing = db.select().from(ornaments).where(eq(ornaments.id, id)).get();
+        if (!existing) return null;
+        db.delete(ornaments).where(eq(ornaments.id, id)).run();
+        return mapOrnamentRow(existing);
+      },
+    },
+    letters: {
+      list(): LetterRecord[] {
+        return db
+          .select()
+          .from(letters)
+          .orderBy(asc(letters.createdAt), asc(letters.id))
+          .all()
+          .map(mapLetterRow);
+      },
+      count: countLetters,
+      countByDeviceHash(deviceHash: string): number {
+        const row = db
+          .select({ total: count() })
+          .from(letters)
+          .where(eq(letters.deviceHash, deviceHash))
+          .get();
+        return row?.total ?? 0;
+      },
+      insert(record: LetterRecord): void {
+        db.insert(letters)
+          .values({
+            id: record.id,
+            deviceHash: record.deviceHash,
+            content: record.text,
+            name: record.name,
+            anonymous: record.anonymous,
+            createdAt: record.createdAt,
+          })
+          .run();
+      },
+      deleteById(id: string): boolean {
+        const existing = db
+          .select({ id: letters.id })
+          .from(letters)
+          .where(eq(letters.id, id))
+          .get();
+        if (!existing) return false;
+        db.delete(letters).where(eq(letters.id, id)).run();
+        return true;
+      },
+    },
+    settings: {
+      getRaw: getSettingRaw,
+      setRaw: setSettingRaw,
+      getQuizConfig,
+      setQuizConfig(quiz: QuizConfig): void {
+        const validated = quizConfigSchema.parse(quiz);
+        setSettingRaw(SETTINGS_KEYS.QUIZ_CONFIG, JSON.stringify(validated));
+      },
+      getCabinPasswordHash(): string {
+        const stored = parseJsonStringSetting(SETTINGS_KEYS.CABIN_PASSWORD_HASH);
+        if (stored && SHA256_HEX_RE.test(stored.toLowerCase())) {
+          return stored.toLowerCase();
+        }
+        return loadSeedCabinHash();
+      },
+      setCabinPasswordHash(hash: string): void {
+        const normalized = hash.trim().toLowerCase();
+        if (!SHA256_HEX_RE.test(normalized)) {
+          throw new Error(
+            'Cabin password hash must be a 64-character lowercase SHA-256 hex digest',
+          );
+        }
+        setSettingRaw(SETTINGS_KEYS.CABIN_PASSWORD_HASH, JSON.stringify(normalized));
+      },
+      getQuizSecret(): string {
+        return getOrCreateSecret(SETTINGS_KEYS.QUIZ_SECRET, config.quizSecretEnv);
+      },
+      getDeviceSecret(): string {
+        return getOrCreateSecret(SETTINGS_KEYS.DEVICE_SECRET, config.deviceSecretEnv);
+      },
+    },
+  };
+}

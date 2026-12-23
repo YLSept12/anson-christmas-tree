@@ -13,7 +13,7 @@ function setupApp() {
 }
 
 describe('GET /api/health and security middleware', () => {
-  it('returns 200 with valid health payload and strict security headers', async () => {
+  it('returns 200 with valid health payload, seed counts, and strict security headers', async () => {
     const { app, db } = setupApp();
     try {
       const res = await app.request('/api/health');
@@ -34,6 +34,8 @@ describe('GET /api/health and security middleware', () => {
         ok: true,
         version: '2.0.0-alpha',
         db: 'ok',
+        count: 1,
+        letterCount: 0,
       });
     } finally {
       db.close();

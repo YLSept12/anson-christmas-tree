@@ -20,10 +20,12 @@ export interface DatabaseHandle {
   journalMode(): string;
   foreignKeysEnabled(): boolean;
   listTables(): string[];
+  listColumns(tableName: string): string[];
   close(): void;
 }
 
 const DEFAULT_MIGRATIONS_DIR = fileURLToPath(new URL('../migrations', import.meta.url));
+const SAFE_TABLE_NAME_RE = /^[a-z_][a-z0-9_]*$/;
 
 export function migrateDatabase(
   handle: DatabaseHandle,
@@ -72,6 +74,15 @@ export function openDatabase(dbPath: string): DatabaseHandle {
           "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
         )
         .all() as Array<{ name: string }>;
+      return rows.map((row) => row.name);
+    },
+    listColumns(tableName: string): string[] {
+      if (!SAFE_TABLE_NAME_RE.test(tableName)) {
+        throw new Error(`Unsafe table name: ${tableName}`);
+      }
+      const rows = sqlite.prepare(`PRAGMA table_info(\`${tableName}\`)`).all() as Array<{
+        name: string;
+      }>;
       return rows.map((row) => row.name);
     },
     close(): void {

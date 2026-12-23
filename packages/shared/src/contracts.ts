@@ -34,8 +34,21 @@ export const MAX_PER_DEVICE = 3;
 export const MAX_LETTERS_PER_DEVICE = 10;
 export const MAX_TOTAL = 2000;
 export const MAX_LETTERS_TOTAL = 5000;
+export const MAX_JSON_BODY_BYTES = 16 * 1024;
+export const MAX_ORNAMENT_FORM_BYTES = 450 * 1024;
 export const MAX_PHOTO_BYTES = 256 * 1024;
 export const TOKEN_TTL_MS = 30 * 60 * 1000;
+
+export const HEIGHT_MIN = 0.03;
+export const HEIGHT_MAX = 0.97;
+export const RADIUS_MIN = 0.8;
+export const RADIUS_MAX = 1.15;
+export const RADIUS_DEFAULT = 1.0;
+
+export const DEVICE_COOKIE_NAME = 'xtree_dev';
+export const QUIZ_COOKIE_NAME = 'xtree_quiz';
+export const DEVICE_COOKIE_MAX_AGE_SECONDS = 365 * 24 * 60 * 60;
+export const QUIZ_COOKIE_MAX_AGE_SECONDS = Math.floor(TOKEN_TTL_MS / 1000);
 
 export const PHOTO_FILE_RE = /^[0-9a-f-]{36}\.(jpg|png|webp)$/;
 
@@ -55,6 +68,8 @@ export const ERROR_CODES = {
   RATE_LIMITED: 'RATE_LIMITED',
   INTERNAL_ERROR: 'INTERNAL_ERROR',
   SERVICE_UNAVAILABLE: 'SERVICE_UNAVAILABLE',
+  QUIZ_REQUIRED: 'quiz_required',
+  HEIGHT_TIER: 'height_tier',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
@@ -63,6 +78,49 @@ export interface TierInfo {
   score: number;
   maxHeight: number;
   label: string;
+}
+
+export interface QuizOption {
+  id: string;
+  text: string;
+}
+
+export interface QuizQuestion {
+  id: string;
+  text: string;
+  options: QuizOption[];
+  answer: string;
+}
+
+export interface QuizConfig {
+  passScore: number;
+  questions: QuizQuestion[];
+}
+
+export interface PublicQuizQuestion {
+  id: string;
+  text: string;
+  options: QuizOption[];
+}
+
+export interface PublicQuizResponse {
+  total: number;
+  passScore: number;
+  questions: PublicQuizQuestion[];
+}
+
+export interface QuizSubmitRequest {
+  answers: Record<string, string>;
+}
+
+export interface QuizSubmitResponse {
+  score: number;
+  total: number;
+  passScore: number;
+  passed: boolean;
+  maxHeight?: number;
+  tierLabel?: string;
+  expiresAt?: number;
 }
 
 export interface PublicOrnament {
@@ -81,10 +139,45 @@ export interface PublicOrnament {
   photoUrl?: string;
 }
 
+export interface PublicOrnamentsResponse {
+  ornaments: PublicOrnament[];
+  count: number;
+  letterCount: number;
+}
+
+export interface CreateOrnamentResponse {
+  ornament: PublicOrnament;
+  count: number;
+}
+
+export interface PublicLettersCountResponse {
+  count: number;
+}
+
+export interface CreateLetterResponse {
+  ok: true;
+  count: number;
+}
+
+export interface CabinLetter {
+  id: string;
+  text: string;
+  anonymous: boolean;
+  name: string | null;
+  createdAt: string;
+}
+
+export interface CabinLettersResponse {
+  letters: CabinLetter[];
+  count: number;
+}
+
 export interface HealthResponse {
   ok: true;
   version: string;
   db: 'ok';
+  count: number;
+  letterCount: number;
 }
 
 export interface VisitorMeResponse {
@@ -99,4 +192,32 @@ export interface VisitorMeResponse {
 export interface ApiErrorResponse {
   error: string;
   code?: ErrorCode;
+  maxHeight?: number;
+  tierLabel?: string;
 }
+
+export type SseEventName =
+  | 'ornament:created'
+  | 'ornament:deleted'
+  | 'letter:created'
+  | 'letter:deleted';
+
+export type SseEventPayload =
+  | {
+      type: 'ornament:created';
+      ornament: PublicOrnament;
+      count: number;
+    }
+  | {
+      type: 'ornament:deleted';
+      id: string;
+      count: number;
+    }
+  | {
+      type: 'letter:created';
+      count: number;
+    }
+  | {
+      type: 'letter:deleted';
+      count: number;
+    };
