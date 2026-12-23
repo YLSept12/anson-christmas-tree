@@ -15,6 +15,7 @@ const configSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   QUIZ_FILE: z.string().trim().min(1).optional(),
   CABIN_FILE: z.string().trim().min(1).optional(),
+  WEB_DIST_DIR: z.string().trim().min(1).optional(),
   QUIZ_SECRET: z.string().min(1).optional(),
   DEVICE_SECRET: z.string().min(1).optional(),
   CABIN_PASSWORD_HASH: z.string().trim().optional(),
@@ -35,6 +36,7 @@ export interface ServerConfig {
   readonly quizSeedFile: string;
   readonly quizExampleFile: string;
   readonly cabinSeedFile: string;
+  readonly webDistDir: string;
   readonly quizSecretEnv: string;
   readonly deviceSecretEnv: string;
   readonly cabinPasswordHashEnv: string;
@@ -44,6 +46,7 @@ export interface ServerConfig {
 }
 
 const DEFAULT_CONFIG_DIR = fileURLToPath(new URL('../../../config', import.meta.url));
+const DEFAULT_WEB_DIST_DIR = fileURLToPath(new URL('../../web/dist', import.meta.url));
 
 export function parseConfig(env: NodeJS.ProcessEnv): ServerConfig {
   const parsed = configSchema.safeParse({
@@ -54,6 +57,7 @@ export function parseConfig(env: NodeJS.ProcessEnv): ServerConfig {
     NODE_ENV: env.NODE_ENV,
     QUIZ_FILE: env.QUIZ_FILE,
     CABIN_FILE: env.CABIN_FILE,
+    WEB_DIST_DIR: env.WEB_DIST_DIR,
     QUIZ_SECRET: env.QUIZ_SECRET,
     DEVICE_SECRET: env.DEVICE_SECRET,
     CABIN_PASSWORD_HASH: env.CABIN_PASSWORD_HASH,
@@ -77,6 +81,7 @@ export function parseConfig(env: NodeJS.ProcessEnv): ServerConfig {
   const cabinSeedFile = path.resolve(
     parsed.data.CABIN_FILE ?? path.join(process.cwd(), 'config', 'cabin.json'),
   );
+  const webDistDir = path.resolve(parsed.data.WEB_DIST_DIR ?? DEFAULT_WEB_DIST_DIR);
 
   return {
     port: parsed.data.PORT,
@@ -90,6 +95,7 @@ export function parseConfig(env: NodeJS.ProcessEnv): ServerConfig {
     quizSeedFile,
     quizExampleFile,
     cabinSeedFile,
+    webDistDir,
     quizSecretEnv: parsed.data.QUIZ_SECRET ?? '',
     deviceSecretEnv: parsed.data.DEVICE_SECRET ?? '',
     cabinPasswordHashEnv: (parsed.data.CABIN_PASSWORD_HASH ?? '').toLowerCase(),
