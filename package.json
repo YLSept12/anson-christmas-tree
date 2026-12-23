@@ -1,13 +1,27 @@
 {
-  "name": "christmas-tree",
-  "version": "2.0.0",
+  "name": "anson-christmas-tree",
+  "version": "2.0.0-alpha",
   "description": "一起装饰这棵圣诞树 — shared 3D Christmas tree with quiz gate and mailbox letters",
   "private": true,
-  "main": "server.js",
-  "scripts": {
-    "start": "node server.js",
-    "test": "node test/test.js",
-    "test:e2e": "node test/e2e/run.js"
+  "workspaces": ["packages/*", "apps/*"],
+  "engines": {
+    "node": ">=24"
   },
-  "engines": { "node": ">=20" }
+  "scripts": {
+    "v1:start": "node server.js",
+    "v1:test": "node test/test.js",
+    "v1:test:e2e": "node test/e2e/run.js",
+    "typecheck": "tsc -p packages/shared/tsconfig.json --noEmit && tsc -p apps/server/tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json --noEmit",
+    "lint": "biome check .",
+    "format:check": "biome format .",
+    "test": "vitest run",
+    "build": "npm run build -w @anson-tree/shared && npm run build -w @anson-tree/server && npm run build -w @anson-tree/web",
+    "dev:server": "npm run dev -w @anson-tree/server",
+    "dev:web": "npm run dev -w @anson-tree/web"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^1.9.4",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.9"
+  }
 }
