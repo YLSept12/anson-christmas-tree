@@ -1,5 +1,5 @@
 import type { QualityTier, SnowLevel, ThemeId } from '../scene/types.js';
-import { DEFAULT_THEME, THEME_IDS } from '../theme/themes.js';
+import { THEMES, THEME_IDS } from '../theme/themes.js';
 import { EGG_KEYS } from './constants.js';
 
 // Only device-local visual preferences live in Web Storage.
@@ -21,7 +21,7 @@ export function loadThemeId(): ThemeId {
   } catch {
     // Ignore storage errors in private browsing
   }
-  return DEFAULT_THEME.id;
+  return THEMES[0].id;
 }
 
 export function saveThemeId(id: ThemeId): void {
