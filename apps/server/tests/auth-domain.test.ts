@@ -139,4 +139,50 @@ describe('domain/csv', () => {
     expect(csv).toContain('"祝""快乐"""');
     expect(csv).toContain('"第一行\n第二行"');
   });
+
+  it('neutralizes CSV formula injection payloads (CWE-1236)', () => {
+    expect(csvEscape('=CMD()')).toBe("'=CMD()");
+    expect(csvEscape('+1+1')).toBe("'+1+1");
+    expect(csvEscape('-2+3')).toBe("'-2+3");
+    expect(csvEscape('@SUM(A1:A2)')).toBe("'@SUM(A1:A2)");
+    expect(csvEscape('\t=1+1')).toBe("'\t=1+1");
+    expect(csvEscape('\r=1+1')).toBe('"\'\r=1+1"');
+    expect(csvEscape('  =1+1')).toBe("'  =1+1");
+    expect(csvEscape('\u200B+cmd')).toBe("'\u200B+cmd");
+    expect(csvEscape('\n=1+1')).toBe('"\'\n=1+1"');
+    expect(csvEscape('=say "hi", now')).toBe('"\'=say ""hi"", now"');
+
+    const csv = formatExportCsv(
+      [
+        {
+          id: 'o-formula',
+          type: 'ball',
+          color: 'red',
+          theta: 0.1,
+          height: 0.3,
+          radius: 1.0,
+          anonymous: false,
+          name: '=HYPERLINK("http://evil.example")',
+          score: 8,
+          system: false,
+          blessing: '+1+1',
+          createdAt: '2026-12-23T00:00:00.000Z',
+        },
+      ],
+      [
+        {
+          id: 'l-formula',
+          text: '@SUM(1+1)',
+          anonymous: false,
+          name: '-cmd',
+          createdAt: '2026-12-23T00:00:00.000Z',
+        },
+      ],
+    );
+
+    expect(csv).toContain('"\'=HYPERLINK(""http://evil.example"")"');
+    expect(csv).toContain("'+1+1");
+    expect(csv).toContain("'-cmd");
+    expect(csv).toContain("'@SUM(1+1)");
+  });
 });

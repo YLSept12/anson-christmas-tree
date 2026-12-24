@@ -1,47 +1,89 @@
+import { ERROR_CODES } from '@anson-tree/shared';
 import { Hono } from 'hono';
+import type { ServerConfig } from '../config.js';
+import { getClientIp } from '../http/client-ip.js';
 import type { SseHub } from '../infra/sse.js';
 
-export function createEventsRoute(sseHub: SseHub): Hono {
+export interface EventsRouteDeps {
+  readonly sseHub: SseHub;
+  readonly config: ServerConfig;
+}
+
+export function createEventsRoute({ sseHub, config }: EventsRouteDeps): Hono {
   const router = new Hono();
   const encoder = new TextEncoder();
 
   router.get('/api/events', (c) => {
-    let cleanup = () => {};
+    const ip = getClientIp(c, config);
+    let closed = false;
+    let controllerRef: ReadableStreamDefaultController<Uint8Array> | null = null;
+    let unsubscribe = () => {};
+
+    const safeClose = () => {
+      if (closed) return;
+      closed = true;
+      try {
+        controllerRef?.close();
+      } catch {
+        // Stream already closed or aborted.
+      }
+    };
+
+    const cleanup = () => {
+      c.req.raw.signal.removeEventListener('abort', cleanup);
+      unsubscribe();
+      safeClose();
+    };
+
+    const subscription = sseHub.trySubscribe(
+      {
+        send(chunk: string) {
+          if (closed || !controllerRef) return;
+          controllerRef.enqueue(encoder.encode(chunk));
+        },
+        close() {
+          cleanup();
+        },
+      },
+      ip,
+    );
+
+    if (!subscription.ok) {
+      c.header('Cache-Control', 'no-store');
+      return c.json(
+        {
+          error: '实时连接数已达上限，请稍后重试。',
+          code: ERROR_CODES.RATE_LIMITED,
+        },
+        429,
+      );
+    }
+
+    unsubscribe = subscription.unsubscribe;
 
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
-        let closed = false;
-        const safeClose = () => {
-          if (closed) return;
-          closed = true;
+        controllerRef = controller;
+        if (closed) {
           try {
             controller.close();
           } catch {
-            // Stream already closed or aborted.
+            // Stream already closed.
           }
-        };
-
-        const unsubscribe = sseHub.subscribe({
-          send(chunk: string) {
-            if (closed) return;
-            controller.enqueue(encoder.encode(chunk));
-          },
-          close() {
-            unsubscribe();
-            safeClose();
-          },
-        });
-
-        cleanup = () => {
-          unsubscribe();
-          safeClose();
-        };
-
+          return;
+        }
+        if (c.req.raw.signal.aborted) {
+          cleanup();
+          return;
+        }
         c.req.raw.signal.addEventListener('abort', cleanup, { once: true });
-        controller.enqueue(encoder.encode(': connected\n\n'));
+        try {
+          controller.enqueue(encoder.encode(': connected\n\n'));
+        } catch {
+          cleanup();
+        }
       },
       cancel() {
-        c.req.raw.signal.removeEventListener('abort', cleanup);
         cleanup();
       },
     });

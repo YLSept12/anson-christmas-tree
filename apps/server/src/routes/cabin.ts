@@ -5,6 +5,7 @@ import { cabinPasswordOk } from '../domain/crypto.js';
 import { toCabinLetter } from '../domain/views.js';
 import { readJsonBodyLimited } from '../http/body.js';
 import { getClientIp } from '../http/client-ip.js';
+import { csrfGuard } from '../http/csrf.js';
 import type { RateLimiter } from '../infra/limiter.js';
 import type { AppStore } from '../infra/store.js';
 
@@ -17,14 +18,15 @@ export interface CabinRouteDeps {
 export function createCabinRoute({ store, config, cabinLimiter }: CabinRouteDeps): Hono {
   const router = new Hono();
 
-  router.post('/api/cabin/letters', async (c) => {
+  router.post('/api/cabin/letters', csrfGuard(config), async (c) => {
     c.header('Cache-Control', 'no-store');
     const storedHash = store.settings.getCabinPasswordHash();
     if (!storedHash) {
       return c.json({ error: '小屋的门锁还没装好。', code: ERROR_CODES.SERVICE_UNAVAILABLE }, 503);
     }
 
-    if (cabinLimiter.isLimited(getClientIp(c, config))) {
+    const ip = getClientIp(c, config);
+    if (cabinLimiter.isBlocked(ip)) {
       return c.json(
         { error: '试的次数太多啦，门锁歇一会儿，过阵子再来。', code: ERROR_CODES.RATE_LIMITED },
         429,
@@ -33,6 +35,7 @@ export function createCabinRoute({ store, config, cabinLimiter }: CabinRouteDeps
 
     const body = await readJsonBodyLimited(c, MAX_JSON_BODY_BYTES);
     if (!body.ok) {
+      cabinLimiter.isLimited(ip);
       return c.json(
         {
           error: body.error,
@@ -48,9 +51,11 @@ export function createCabinRoute({ store, config, cabinLimiter }: CabinRouteDeps
         : undefined;
 
     if (!cabinPasswordOk(password, storedHash)) {
+      cabinLimiter.isLimited(ip);
       return c.json({ error: '密码不对，门没打开。再想想？', code: ERROR_CODES.UNAUTHORIZED }, 401);
     }
 
+    cabinLimiter.clear(ip);
     const letters = store.letters.list().map(toCabinLetter);
     const payload: CabinLettersResponse = {
       letters,

@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   DEVICE_COOKIE_NAME,
+  ERROR_CODES,
   MAX_PHOTO_BYTES,
   QUIZ_COOKIE_NAME,
   publicOrnamentsResponseSchema,
@@ -15,6 +16,7 @@ import { createApp } from '../src/app.js';
 import { parseConfig } from '../src/config.js';
 import { sha256Hex } from '../src/domain/crypto.js';
 import { type DatabaseHandle, migrateDatabase, openDatabase } from '../src/infra/db.js';
+import { createPhotoStorage } from '../src/infra/photos.js';
 import { type SseHub, createSseHub } from '../src/infra/sse.js';
 import { createAppStore } from '../src/infra/store.js';
 
@@ -543,8 +545,9 @@ describe('Core API v2 (quiz, ornaments, multipart photos, letters, cabin, SSE)',
       expect(cabinText).not.toContain('deviceId');
       expect(cabinText).not.toContain('deviceHash');
 
-      // TRUST_PROXY=0 ignores spoofed X-Forwarded-For so cabin attempts share the same IP bucket
-      for (let i = 0; i < 9; i++) {
+      // TRUST_PROXY=0 ignores spoofed X-Forwarded-For so cabin attempts share the same IP bucket.
+      // Preceding successful login cleared failures, so 10 wrong attempts return 401 and the 11th returns 429.
+      for (let i = 0; i < 10; i++) {
         const wrong = await reqJson(h.app, '/api/cabin/letters', {
           method: 'POST',
           headers: { 'x-forwarded-for': `203.0.113.${i + 1}` },
@@ -650,6 +653,277 @@ describe('Core API v2 (quiz, ornaments, multipart photos, letters, cabin, SSE)',
       sseHub.closeAll();
       db.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('prevents concurrent photo ornament TOCTOU quota bypass and removes orphan photo files', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xtree-toctou-'));
+    const config = parseConfig({
+      NODE_ENV: 'test',
+      DATA_DIR: tmpDir,
+      QUIZ_FILE: QUIZ_FILE_PATH,
+    });
+    const db = openDatabase(config.dbPath);
+    migrateDatabase(db);
+    const store = createAppStore(db, config);
+    const realPhotoStorage = createPhotoStorage(config.photosDir);
+    const sseHub = createSseHub(0);
+
+    let pauseFirstWrite = false;
+    let firstWriteDoneResolve: (() => void) | null = null;
+    const firstWriteDone = new Promise<void>((resolve) => {
+      firstWriteDoneResolve = resolve;
+    });
+    let releaseFirstWriteResolve: (() => void) | null = null;
+    const releaseFirstWrite = new Promise<void>((resolve) => {
+      releaseFirstWriteResolve = resolve;
+    });
+
+    const photoStorage = {
+      ...realPhotoStorage,
+      async writeAtomic(filename: string, bytes: Uint8Array): Promise<void> {
+        await realPhotoStorage.writeAtomic(filename, bytes);
+        if (pauseFirstWrite) {
+          pauseFirstWrite = false;
+          firstWriteDoneResolve?.();
+          await releaseFirstWrite;
+        }
+      },
+    };
+
+    const app = createApp({ db, config, store, photoStorage, sseHub });
+
+    try {
+      const jar = new CookieJar();
+      await reqJson(app, '/api/quiz/submit', {
+        method: 'POST',
+        jar,
+        body: { answers: answersForScore(10) },
+      });
+
+      // Fill 2 of 3 allowed ornaments for this device.
+      for (let i = 0; i < 2; i++) {
+        const res = await reqJson(app, '/api/ornaments', {
+          method: 'POST',
+          jar,
+          body: { type: 'ball', color: 'gold', theta: i * 0.5, height: 0.4 },
+        });
+        expect(res.status).toBe(201);
+      }
+
+      // Pause the photo upload right after writing bytes to disk, before DB insert.
+      pauseFirstWrite = true;
+      const form = new FormData();
+      form.set('type', 'photo');
+      form.set('color', 'red');
+      form.set('theta', '1.2');
+      form.set('height', '0.5');
+      form.set('radius', '1.0');
+      form.set('anonymous', 'true');
+      form.set('photo', new File([new Uint8Array(VALID_PNG)], 'race.png', { type: 'image/png' }));
+
+      const photoPromise = app.request('/api/ornaments', {
+        method: 'POST',
+        headers: { cookie: jar.header() },
+        body: form,
+      });
+
+      await firstWriteDone;
+      // While the photo upload is paused post-write, another ornament consumes the 3rd slot.
+      const winner = await reqJson(app, '/api/ornaments', {
+        method: 'POST',
+        jar,
+        body: { type: 'star', color: 'silver', theta: 2.0, height: 0.5 },
+      });
+      expect(winner.status).toBe(201);
+
+      releaseFirstWriteResolve?.();
+      const loser = await photoPromise;
+      expect(loser.status).toBe(403);
+      expect(await loser.json()).toMatchObject({ code: ERROR_CODES.FORBIDDEN });
+
+      // Total ornaments = 1 seeded system + 3 device ornaments = 4, and no orphan photo on disk.
+      expect(store.ornaments.count()).toBe(4);
+      const diskFiles = fs.existsSync(config.photosDir) ? fs.readdirSync(config.photosDir) : [];
+      expect(diskFiles).toEqual([]);
+    } finally {
+      sseHub.closeAll();
+      db.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('uses dynamic quiz.passScore in ornaments error message', async () => {
+    const h = createHarness();
+    try {
+      const store = createAppStore(
+        h.db,
+        parseConfig({
+          NODE_ENV: 'test',
+          DATA_DIR: h.tmpDir,
+          QUIZ_FILE: QUIZ_FILE_PATH,
+        }),
+      );
+      store.settings.setQuizConfig({
+        passScore: 3,
+        questions: QUIZ_EXAMPLE.questions.slice(0, 4).map((q) => ({
+          id: q.id,
+          text: `问题 ${q.id}`,
+          options: q.options.map((o) => ({ id: o.id, text: `选项 ${o.id}` })),
+          answer: q.answer,
+        })),
+      });
+
+      const res = await reqJson(h.app, '/api/ornaments', {
+        method: 'POST',
+        body: { type: 'ball', color: 'red', theta: 0.2, height: 0.4 },
+      });
+      expect(res.status).toBe(403);
+      const body = (await res.json()) as { error: string; code: string };
+      expect(body.code).toBe(ERROR_CODES.QUIZ_REQUIRED);
+      expect(body.error).toContain('答对 3 道以上');
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it('allows 12 consecutive valid cabin unlocks and resets failure count on success', async () => {
+    const h = createHarness({ TRUST_PROXY: '0' });
+    try {
+      for (let i = 0; i < 12; i++) {
+        const res = await reqJson(h.app, '/api/cabin/letters', {
+          method: 'POST',
+          body: { password: '122500' },
+        });
+        expect(res.status).toBe(200);
+      }
+
+      // 9 wrong attempts, then 1 right attempt clears failures, so another 10 wrong attempts still return 401.
+      for (let i = 0; i < 9; i++) {
+        expect(
+          (
+            await reqJson(h.app, '/api/cabin/letters', {
+              method: 'POST',
+              body: { password: '000000' },
+            })
+          ).status,
+        ).toBe(401);
+      }
+      expect(
+        (
+          await reqJson(h.app, '/api/cabin/letters', {
+            method: 'POST',
+            body: { password: '122500' },
+          })
+        ).status,
+      ).toBe(200);
+      for (let i = 0; i < 10; i++) {
+        expect(
+          (
+            await reqJson(h.app, '/api/cabin/letters', {
+              method: 'POST',
+              body: { password: '000000' },
+            })
+          ).status,
+        ).toBe(401);
+      }
+      expect(
+        (
+          await reqJson(h.app, '/api/cabin/letters', {
+            method: 'POST',
+            body: { password: '000000' },
+          })
+        ).status,
+      ).toBe(429);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it('enforces SSE per-IP and global connection limits and frees slots on cancel', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xtree-sse-cap-'));
+    const config = parseConfig({
+      NODE_ENV: 'test',
+      DATA_DIR: tmpDir,
+      QUIZ_FILE: QUIZ_FILE_PATH,
+      TRUST_PROXY: '1',
+    });
+    const db = openDatabase(config.dbPath);
+    migrateDatabase(db);
+    const sseHub = createSseHub({ heartbeatMs: 0, maxClientsPerIp: 2, maxClientsGlobal: 3 });
+    const app = createApp({ db, config, sseHub });
+
+    const openStream = (ip: string) =>
+      app.request('/api/events', { headers: { 'x-forwarded-for': ip } });
+
+    try {
+      const r1 = await openStream('198.51.100.1');
+      const r2 = await openStream('198.51.100.1');
+      expect(r1.status).toBe(200);
+      expect(r2.status).toBe(200);
+      expect(sseHub.size).toBe(2);
+
+      // 3rd from same IP rejected with 429.
+      const ipLimited = await openStream('198.51.100.1');
+      expect(ipLimited.status).toBe(429);
+      expect(ipLimited.headers.get('cache-control')).toBe('no-store');
+      expect(await ipLimited.json()).toMatchObject({ code: ERROR_CODES.RATE_LIMITED });
+
+      // Another IP takes the 3rd global slot.
+      const r3 = await openStream('198.51.100.2');
+      expect(r3.status).toBe(200);
+      expect(sseHub.size).toBe(3);
+
+      // Global limit rejects a 4th connection from a brand new IP.
+      const globalLimited = await openStream('198.51.100.3');
+      expect(globalLimited.status).toBe(429);
+      expect(await globalLimited.json()).toMatchObject({ code: ERROR_CODES.RATE_LIMITED });
+
+      // Canceling one stream frees both the IP slot and global slot.
+      await r1.body?.cancel();
+      expect(sseHub.size).toBe(2);
+      const r4 = await openStream('198.51.100.1');
+      expect(r4.status).toBe(200);
+      expect(sseHub.size).toBe(3);
+
+      sseHub.closeAll();
+      expect(sseHub.size).toBe(0);
+    } finally {
+      sseHub.closeAll();
+      db.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('blocks cross-site and disallowed Origin requests on all public write endpoints', async () => {
+    const h = createHarness();
+    try {
+      const endpoints: Array<{ url: string; body: unknown }> = [
+        { url: '/api/ornaments', body: { type: 'ball', color: 'red', theta: 0.2, height: 0.3 } },
+        { url: '/api/letters', body: { text: 'hello' } },
+        { url: '/api/quiz/submit', body: { answers: {} } },
+        { url: '/api/cabin/letters', body: { password: '122500' } },
+      ];
+
+      for (const ep of endpoints) {
+        const crossSite = await reqJson(h.app, ep.url, {
+          method: 'POST',
+          headers: { 'sec-fetch-site': 'cross-site' },
+          body: ep.body,
+        });
+        expect(crossSite.status).toBe(403);
+        expect(await crossSite.json()).toMatchObject({ code: ERROR_CODES.FORBIDDEN });
+
+        const evilOrigin = await reqJson(h.app, ep.url, {
+          method: 'POST',
+          headers: { origin: 'https://evil.example' },
+          body: ep.body,
+        });
+        expect(evilOrigin.status).toBe(403);
+        expect(await evilOrigin.json()).toMatchObject({ code: ERROR_CODES.FORBIDDEN });
+      }
+    } finally {
+      h.cleanup();
     }
   });
 });

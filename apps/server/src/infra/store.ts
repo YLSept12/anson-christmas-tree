@@ -46,6 +46,8 @@ export interface LetterRecord {
   createdAt: string;
 }
 
+export type InsertOrnamentWithQuotaResult = 'ok' | 'device_limit' | 'total_limit';
+
 export interface AppStore {
   ensureSeeded(): void;
   readonly ornaments: {
@@ -54,6 +56,10 @@ export interface AppStore {
     countByDeviceHash(deviceHash: string): number;
     findById(id: string): OrnamentRecord | null;
     insert(record: OrnamentRecord): void;
+    insertWithQuotaCheck(
+      record: OrnamentRecord,
+      limits: { readonly maxPerDevice: number; readonly maxTotal: number },
+    ): InsertOrnamentWithQuotaResult;
     deleteById(id: string): OrnamentRecord | null;
   };
   readonly letters: {
@@ -282,6 +288,50 @@ export function createAppStore(dbHandle: DatabaseHandle, config: ServerConfig): 
             createdAt: record.createdAt,
           })
           .run();
+      },
+      insertWithQuotaCheck(
+        record: OrnamentRecord,
+        limits: { readonly maxPerDevice: number; readonly maxTotal: number },
+      ): InsertOrnamentWithQuotaResult {
+        return db.transaction(
+          (tx) => {
+            const mine =
+              tx
+                .select({ total: count() })
+                .from(ornaments)
+                .where(eq(ornaments.deviceHash, record.deviceHash))
+                .get()?.total ?? 0;
+            if (mine >= limits.maxPerDevice) {
+              return 'device_limit';
+            }
+
+            const total = tx.select({ total: count() }).from(ornaments).get()?.total ?? 0;
+            if (total >= limits.maxTotal) {
+              return 'total_limit';
+            }
+
+            tx.insert(ornaments)
+              .values({
+                id: record.id,
+                deviceHash: record.deviceHash,
+                type: record.type,
+                color: record.color,
+                name: record.name,
+                anonymous: record.anonymous,
+                height: record.height,
+                angle: record.theta,
+                radius: record.radius,
+                score: record.score,
+                system: record.system,
+                blessing: record.blessing,
+                photoFile: record.photoFile,
+                createdAt: record.createdAt,
+              })
+              .run();
+            return 'ok';
+          },
+          { behavior: 'immediate' },
+        );
       },
       deleteById(id: string): OrnamentRecord | null {
         const existing = db.select().from(ornaments).where(eq(ornaments.id, id)).get();

@@ -1,8 +1,14 @@
 import type { AdminOrnament, CabinLetter } from '@anson-tree/shared';
 
+const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
+const LEADING_INVISIBLE_RE = /^(?:\s|\u200B|\u200C|\u200D|\uFEFF)+/;
+
 export function csvEscape(value: unknown): string {
-  const str = value == null ? '' : String(value);
-  return /[",\r\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+  const raw = value == null ? '' : String(value);
+  const trimmedStart = raw.replace(LEADING_INVISIBLE_RE, '');
+  const safe =
+    FORMULA_PREFIX_RE.test(raw) || FORMULA_PREFIX_RE.test(trimmedStart) ? `'${raw}` : raw;
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
 export function formatExportCsv(

@@ -3,10 +3,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { formatMigrationSummary, runMigrateFromV1 } from '../src/cli/migrate-from-v1.js';
+import { parseConfig } from '../src/config.js';
 import { hashDeviceId, sha256Hex } from '../src/domain/crypto.js';
 import { migrateDatabase, openDatabase } from '../src/infra/db.js';
 import { letters, ornaments, settings } from '../src/infra/schema.js';
-import { SETTINGS_KEYS } from '../src/infra/store.js';
+import { SETTINGS_KEYS, createAppStore } from '../src/infra/store.js';
 
 const tempDirs: string[] = [];
 
@@ -293,6 +294,166 @@ describe('migrate-from-v1 CLI', () => {
       expect(keys).toContain(SETTINGS_KEYS.DEVICE_SECRET);
     } finally {
       dbHandle.close();
+    }
+  });
+
+  it('warns on seeded defaults and supports --overwrite-settings without losing data', () => {
+    const fromDataDir = makeTempDir('xtree-v1-ow-data-');
+    const fromConfigDir = makeTempDir('xtree-v1-ow-config-');
+    const toDataDir = makeTempDir('xtree-v2-ow-data-');
+    const quizExamplePath = path.resolve(process.cwd(), 'config', 'quiz.example.json');
+
+    const realQuizSecret = 'real-v1-quiz-secret-must-overwrite-default';
+    const realCabinHash = sha256Hex('888999');
+    const realQuiz = {
+      passScore: 1,
+      questions: [
+        {
+          id: 'real-q1',
+          text: '真实题库问题',
+          options: [
+            { id: 'a', text: '答案A' },
+            { id: 'b', text: '答案B' },
+          ],
+          answer: 'b',
+        },
+      ],
+    };
+
+    fs.writeFileSync(path.join(fromDataDir, '.quiz-secret'), `${realQuizSecret}\n`, 'utf8');
+    fs.writeFileSync(path.join(fromConfigDir, 'quiz.json'), JSON.stringify(realQuiz), 'utf8');
+    fs.writeFileSync(
+      path.join(fromConfigDir, 'cabin.json'),
+      JSON.stringify({ passwordHash: realCabinHash }),
+      'utf8',
+    );
+    fs.writeFileSync(path.join(fromDataDir, 'ornaments.json'), JSON.stringify([]), 'utf8');
+    fs.writeFileSync(path.join(fromDataDir, 'letters.json'), JSON.stringify([]), 'utf8');
+
+    // Simulate booting v2 before migration: ensureSeeded() populates example quiz & random secrets.
+    const cfg = parseConfig({
+      NODE_ENV: 'test',
+      DATA_DIR: toDataDir,
+      QUIZ_FILE: quizExamplePath,
+      QUIZ_EXAMPLE_FILE: quizExamplePath,
+    });
+    const seedDb = openDatabase(cfg.dbPath);
+    let seededDeviceSecret = '';
+    let seededQuizSecret = '';
+    try {
+      migrateDatabase(seedDb);
+      const store = createAppStore(seedDb, cfg);
+      store.ensureSeeded();
+      seededDeviceSecret = store.settings.getDeviceSecret();
+      seededQuizSecret = store.settings.getQuizSecret();
+      store.ornaments.insert({
+        id: 'existing-orn',
+        deviceHash: 'existing-hash',
+        type: 'ball',
+        color: 'red',
+        name: '已有挂饰',
+        anonymous: false,
+        height: 0.4,
+        theta: 1.0,
+        radius: 1.0,
+        score: 7,
+        system: false,
+        blessing: null,
+        photoFile: null,
+        createdAt: '2026-12-20T00:00:00.000Z',
+      });
+      store.letters.insert({
+        id: 'existing-let',
+        deviceHash: 'existing-hash',
+        text: '已有信件不能被覆盖删除',
+        name: '旧友',
+        anonymous: false,
+        createdAt: '2026-12-20T00:00:00.000Z',
+      });
+    } finally {
+      seedDb.close();
+    }
+
+    // Default mode preserves existing settings and emits a clear --overwrite-settings hint.
+    const drySummary = runMigrateFromV1({ fromDataDir, fromConfigDir, toDataDir });
+    expect(drySummary.settings).toEqual({
+      deviceSecret: 'reused_existing',
+      quizSecret: 'skipped_existing',
+      quizConfig: 'skipped_existing',
+      cabinPasswordHash: 'migrated',
+    });
+    const dryText = formatMigrationSummary(drySummary);
+    expect(dryText).toContain('--overwrite-settings');
+    expect(dryText).not.toContain(realQuizSecret);
+    expect(dryText).not.toContain(realCabinHash);
+
+    const checkDb1 = openDatabase(drySummary.dbPath);
+    try {
+      const store = createAppStore(checkDb1, cfg);
+      expect(store.settings.getQuizSecret()).toBe(seededQuizSecret);
+      expect(store.settings.getQuizConfig().questions[0]?.id).not.toBe('real-q1');
+    } finally {
+      checkDb1.close();
+    }
+
+    // Overwrite mode replaces quiz_config, quiz_secret, and cabin_password_hash while preserving data.
+    const nextCabinHash = sha256Hex('777666');
+    fs.writeFileSync(
+      path.join(fromConfigDir, 'cabin.json'),
+      JSON.stringify({ passwordHash: nextCabinHash }),
+      'utf8',
+    );
+    const owSummary = runMigrateFromV1({
+      fromDataDir,
+      fromConfigDir,
+      toDataDir,
+      overwriteSettings: true,
+    });
+    expect(owSummary.settings).toEqual({
+      deviceSecret: 'reused_existing',
+      quizSecret: 'migrated',
+      quizConfig: 'migrated',
+      cabinPasswordHash: 'migrated',
+    });
+    expect(formatMigrationSummary(owSummary)).not.toContain('--overwrite-settings');
+
+    const checkDb2 = openDatabase(owSummary.dbPath);
+    try {
+      const store = createAppStore(checkDb2, cfg);
+      expect(store.settings.getDeviceSecret()).toBe(seededDeviceSecret);
+      expect(store.settings.getQuizSecret()).toBe(realQuizSecret);
+      expect(store.settings.getQuizConfig()).toEqual(realQuiz);
+      expect(store.settings.getCabinPasswordHash()).toBe(nextCabinHash);
+      expect(store.ornaments.findById('existing-orn')?.name).toBe('已有挂饰');
+      expect(store.letters.list().some((l) => l.id === 'existing-let')).toBe(true);
+    } finally {
+      checkDb2.close();
+    }
+
+    // Missing/invalid source files must not clobber valid settings even with overwriteSettings=true.
+    fs.unlinkSync(path.join(fromDataDir, '.quiz-secret'));
+    fs.writeFileSync(path.join(fromConfigDir, 'quiz.json'), '{bad json', 'utf8');
+    fs.writeFileSync(path.join(fromConfigDir, 'cabin.json'), '{"passwordHash":"bad"}', 'utf8');
+    const badOwSummary = runMigrateFromV1({
+      fromDataDir,
+      fromConfigDir,
+      toDataDir,
+      overwriteSettings: true,
+    });
+    expect(badOwSummary.settings).toEqual({
+      deviceSecret: 'reused_existing',
+      quizSecret: 'missing',
+      quizConfig: 'skipped_invalid',
+      cabinPasswordHash: 'skipped_invalid',
+    });
+    const checkDb3 = openDatabase(badOwSummary.dbPath);
+    try {
+      const store = createAppStore(checkDb3, cfg);
+      expect(store.settings.getQuizSecret()).toBe(realQuizSecret);
+      expect(store.settings.getQuizConfig()).toEqual(realQuiz);
+      expect(store.settings.getCabinPasswordHash()).toBe(nextCabinHash);
+    } finally {
+      checkDb3.close();
     }
   });
 });

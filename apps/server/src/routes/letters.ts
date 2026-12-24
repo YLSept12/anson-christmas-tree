@@ -13,6 +13,7 @@ import type { ServerConfig } from '../config.js';
 import { cleanLetter, hasSensitive, parseAttribution } from '../domain/text.js';
 import { readJsonBodyLimited } from '../http/body.js';
 import { getClientIp } from '../http/client-ip.js';
+import { csrfGuard } from '../http/csrf.js';
 import { resolveVisitor } from '../http/visitor-cookie.js';
 import type { RateLimiter } from '../infra/limiter.js';
 import type { SseHub } from '../infra/sse.js';
@@ -41,7 +42,7 @@ export function createLettersRoute({
     return c.json(payload, 200);
   });
 
-  router.post('/api/letters', async (c) => {
+  router.post('/api/letters', csrfGuard(config), async (c) => {
     c.header('Cache-Control', 'no-store');
     if (postLimiter.isLimited(getClientIp(c, config))) {
       return c.json({ error: '太快啦，稍等一会儿再寄信吧。', code: ERROR_CODES.RATE_LIMITED }, 429);

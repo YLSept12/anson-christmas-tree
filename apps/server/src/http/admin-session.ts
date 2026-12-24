@@ -20,6 +20,7 @@ export function issueAdminSession(
   const expiresAt = new Date(nowMs + ADMIN_SESSION_MAX_AGE_SECONDS * 1000).toISOString();
   const userAgent = c.req.header('user-agent')?.slice(0, 256) ?? null;
 
+  adminStore.purgeExpiredSessions(createdAt);
   adminStore.createSession({
     rawToken,
     createdAt,

@@ -6,7 +6,13 @@ import { type ChallengeStore, createChallengeStore } from './infra/challenges.js
 import type { DatabaseHandle } from './infra/db.js';
 import { type RateLimiter, createRateLimiter } from './infra/limiter.js';
 import { type PhotoStorage, createPhotoStorage } from './infra/photos.js';
-import { DEFAULT_SSE_HEARTBEAT_MS, type SseHub, createSseHub } from './infra/sse.js';
+import {
+  DEFAULT_SSE_HEARTBEAT_MS,
+  DEFAULT_SSE_MAX_CLIENTS_GLOBAL,
+  DEFAULT_SSE_MAX_CLIENTS_PER_IP,
+  type SseHub,
+  createSseHub,
+} from './infra/sse.js';
 import { type AppStore, createAppStore } from './infra/store.js';
 import { type WebAuthnService, createSimpleWebAuthnService } from './infra/webauthn.js';
 import { createAdminRoute } from './routes/admin.js';
@@ -57,7 +63,13 @@ export function createApp(deps: AppDependencies): Hono {
   const challengeStore = deps.challengeStore ?? createChallengeStore(now);
   const webAuthn = deps.webAuthn ?? createSimpleWebAuthnService();
   const photoStorage = deps.photoStorage ?? createPhotoStorage(deps.config.photosDir);
-  const sseHub = deps.sseHub ?? createSseHub(DEFAULT_SSE_HEARTBEAT_MS);
+  const sseHub =
+    deps.sseHub ??
+    createSseHub({
+      heartbeatMs: DEFAULT_SSE_HEARTBEAT_MS,
+      maxClientsPerIp: DEFAULT_SSE_MAX_CLIENTS_PER_IP,
+      maxClientsGlobal: DEFAULT_SSE_MAX_CLIENTS_GLOBAL,
+    });
   const postLimiter =
     deps.postLimiter ?? createRateLimiter({ windowMs: IP_WINDOW_MS, max: IP_MAX_POSTS, now });
   const quizLimiter =
@@ -89,7 +101,7 @@ export function createApp(deps: AppDependencies): Hono {
   app.route('/', createPhotosRoute(photoStorage));
   app.route('/', createLettersRoute({ store, config: deps.config, sseHub, postLimiter, now }));
   app.route('/', createCabinRoute({ store, config: deps.config, cabinLimiter }));
-  app.route('/', createEventsRoute(sseHub));
+  app.route('/', createEventsRoute({ sseHub, config: deps.config }));
   app.route(
     '/',
     createAuthRoute({
