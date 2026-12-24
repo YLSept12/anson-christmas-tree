@@ -8,8 +8,13 @@ export interface ChallengeEntry<T> {
   readonly expiresAt: number;
 }
 
+export interface ChallengeStoreOptions {
+  readonly maxChallenges?: number;
+}
+
 export interface ChallengeStore {
   issue<T>(kind: ChallengeKind, value: T, ttlMs?: number): string;
+  peek<T>(kind: ChallengeKind, id: string): T | null;
   consume<T>(kind: ChallengeKind, id: string): T | null;
   clear(): void;
 }
@@ -17,7 +22,11 @@ export interface ChallengeStore {
 export const DEFAULT_CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const MAX_CHALLENGES = 1000;
 
-export function createChallengeStore(now: () => number = () => Date.now()): ChallengeStore {
+export function createChallengeStore(
+  now: () => number = () => Date.now(),
+  options: ChallengeStoreOptions = {},
+): ChallengeStore {
+  const maxChallenges = Math.max(1, options.maxChallenges ?? MAX_CHALLENGES);
   const entries = new Map<string, ChallengeEntry<unknown>>();
 
   function pruneExpired(currentMs: number): void {
@@ -31,22 +40,37 @@ export function createChallengeStore(now: () => number = () => Date.now()): Chal
   return {
     issue<T>(kind: ChallengeKind, value: T, ttlMs = DEFAULT_CHALLENGE_TTL_MS): string {
       const currentMs = now();
-      if (entries.size >= MAX_CHALLENGES) {
+      if (entries.size >= maxChallenges) {
         pruneExpired(currentMs);
-        if (entries.size >= MAX_CHALLENGES) {
-          entries.clear();
+        while (entries.size >= maxChallenges) {
+          const oldestKey = entries.keys().next().value;
+          if (oldestKey === undefined) break;
+          entries.delete(oldestKey);
         }
       }
       const id = crypto.randomBytes(24).toString('base64url');
       entries.set(id, { kind, value, expiresAt: currentMs + ttlMs });
       return id;
     },
+    peek<T>(kind: ChallengeKind, id: string): T | null {
+      const entry = entries.get(id);
+      if (!entry) return null;
+      if (entry.expiresAt <= now()) {
+        entries.delete(id);
+        return null;
+      }
+      if (entry.kind !== kind) return null;
+      return entry.value as T;
+    },
     consume<T>(kind: ChallengeKind, id: string): T | null {
       const entry = entries.get(id);
       if (!entry) return null;
-      entries.delete(id);
+      if (entry.expiresAt <= now()) {
+        entries.delete(id);
+        return null;
+      }
       if (entry.kind !== kind) return null;
-      if (entry.expiresAt <= now()) return null;
+      entries.delete(id);
       return entry.value as T;
     },
     clear(): void {

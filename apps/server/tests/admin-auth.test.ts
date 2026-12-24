@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   ADMIN_SESSION_COOKIE_NAME,
+  ERROR_CODES,
   adminCabinResponseSchema,
   adminExportJsonSchema,
   adminLettersResponseSchema,
@@ -720,6 +721,121 @@ describe('Admin authentication suite + CSRF + admin:reset', () => {
         reopened.sseHub.closeAll();
         reopened.db.close();
       }
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it('keeps setupToken valid after wrong TOTP, blocks brute-force, handles malformed passkey id, and purges expired sessions on login', async () => {
+    const h = createHarness();
+    try {
+      const begin = adminSetupBeginResponseSchema.parse(
+        await (await reqJson(h.app, '/api/auth/setup/begin', { method: 'POST' })).json(),
+      );
+      const validCode = generateTotpCode(begin.totpSecret, h.now());
+      const wrongCode = validCode === '000000' ? '111111' : '000000';
+      const masterPassword = 'SetupRetryPassword!2026';
+
+      // Wrong TOTP fails with 400 but preserves setupToken for retry.
+      const wrongRes = await reqJson(h.app, '/api/auth/setup/complete', {
+        method: 'POST',
+        body: { setupToken: begin.setupToken, password: masterPassword, totpCode: wrongCode },
+      });
+      expect(wrongRes.status).toBe(400);
+
+      // Retrying with the exact same setupToken and correct TOTP succeeds.
+      const adminJar = new CookieJar();
+      const okRes = await reqJson(h.app, '/api/auth/setup/complete', {
+        method: 'POST',
+        jar: adminJar,
+        body: { setupToken: begin.setupToken, password: masterPassword, totpCode: validCode },
+      });
+      expect(okRes.status).toBe(201);
+
+      // Reusing the same setupToken after completion is rejected.
+      const reuseRes = await reqJson(h.app, '/api/auth/setup/complete', {
+        method: 'POST',
+        body: { setupToken: begin.setupToken, password: masterPassword, totpCode: validCode },
+      });
+      expect(reuseRes.status).toBe(409);
+
+      // Malformed percent-encoding in DELETE /api/auth/passkeys/:id returns 400 instead of 500.
+      const badDelete = await reqJson(h.app, '/api/auth/passkeys/%E0%A4%A', {
+        method: 'DELETE',
+        jar: adminJar,
+      });
+      expect(badDelete.status).toBe(400);
+      expect(await badDelete.json()).toMatchObject({ code: ERROR_CODES.BAD_REQUEST });
+
+      // Seed expired and active sessions, then verify login purges only expired sessions.
+      const adminStore = createAdminStore(h.db);
+      const nowIso = new Date(h.now()).toISOString();
+      const pastIso = new Date(h.now() - 60_000).toISOString();
+      const futureIso = new Date(h.now() + 60 * 60_000).toISOString();
+      adminStore.createSession({
+        rawToken: 'expired-token-1',
+        createdAt: pastIso,
+        expiresAt: pastIso,
+        userAgent: 'expired-agent',
+      });
+      adminStore.createSession({
+        rawToken: 'expired-token-2',
+        createdAt: pastIso,
+        expiresAt: nowIso,
+        userAgent: 'expired-agent-2',
+      });
+      adminStore.createSession({
+        rawToken: 'active-token-keep',
+        createdAt: nowIso,
+        expiresAt: futureIso,
+        userAgent: 'active-agent',
+      });
+
+      h.advance(31_000);
+      const nextCode = generateTotpCode(begin.totpSecret, h.now());
+      const loginRes = await reqJson(h.app, '/api/auth/login', {
+        method: 'POST',
+        body: { password: masterPassword, totpCode: nextCode },
+      });
+      expect(loginRes.status).toBe(200);
+
+      expect(adminStore.purgeExpiredSessions(new Date(h.now()).toISOString())).toBe(0);
+      expect(
+        adminStore.findValidSession('active-token-keep', new Date(h.now()).toISOString()),
+      ).not.toBeNull();
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it('rate-limits repeated wrong TOTP guesses during setup/complete', async () => {
+    const h = createHarness();
+    try {
+      const begin = adminSetupBeginResponseSchema.parse(
+        await (await reqJson(h.app, '/api/auth/setup/begin', { method: 'POST' })).json(),
+      );
+      const validCode = generateTotpCode(begin.totpSecret, h.now());
+      const wrongCode = validCode === '000000' ? '111111' : '000000';
+      for (let i = 0; i < 5; i++) {
+        const res = await reqJson(h.app, '/api/auth/setup/complete', {
+          method: 'POST',
+          body: {
+            setupToken: begin.setupToken,
+            password: 'StrongPassword!123',
+            totpCode: wrongCode,
+          },
+        });
+        expect(res.status).toBe(400);
+      }
+      const blocked = await reqJson(h.app, '/api/auth/setup/complete', {
+        method: 'POST',
+        body: {
+          setupToken: begin.setupToken,
+          password: 'StrongPassword!123',
+          totpCode: validCode,
+        },
+      });
+      expect(blocked.status).toBe(429);
     } finally {
       h.cleanup();
     }

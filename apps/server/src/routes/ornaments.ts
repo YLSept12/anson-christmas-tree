@@ -24,6 +24,7 @@ import { parseAttribution } from '../domain/text.js';
 import { computeOrnamentsEtag, toPublicOrnament } from '../domain/views.js';
 import { readBodyLimited, readJsonBodyLimited } from '../http/body.js';
 import { getClientIp } from '../http/client-ip.js';
+import { csrfGuard } from '../http/csrf.js';
 import { readQuizCookie, resolveVisitor } from '../http/visitor-cookie.js';
 import type { RateLimiter } from '../infra/limiter.js';
 import type { PhotoStorage } from '../infra/photos.js';
@@ -205,7 +206,7 @@ export function createOrnamentsRoute({
     );
   });
 
-  router.post('/api/ornaments', async (c) => {
+  router.post('/api/ornaments', csrfGuard(config), async (c) => {
     c.header('Cache-Control', 'no-store');
     if (postLimiter.isLimited(getClientIp(c, config))) {
       return c.json({ error: '太快啦，稍等一会儿再挂吧。', code: ERROR_CODES.RATE_LIMITED }, 429);
@@ -236,7 +237,7 @@ export function createOrnamentsRoute({
     if (!tier) {
       return c.json(
         {
-          error: '先答对关于树主人的问题（答对 5 道以上）才能装饰哦。',
+          error: `先答对关于树主人的问题（答对 ${quiz.passScore} 道以上）才能装饰哦。`,
           code: ERROR_CODES.QUIZ_REQUIRED,
         },
         403,
@@ -340,13 +341,33 @@ export function createOrnamentsRoute({
       createdAt: new Date(now()).toISOString(),
     };
 
+    let insertResult: 'ok' | 'device_limit' | 'total_limit';
     try {
-      store.ornaments.insert(record);
+      insertResult = store.ornaments.insertWithQuotaCheck(record, {
+        maxPerDevice: MAX_PER_DEVICE,
+        maxTotal: MAX_TOTAL,
+      });
     } catch (err) {
       if (photoFile) {
         await photoStorage.remove(photoFile).catch(() => {});
       }
       throw err;
+    }
+
+    if (insertResult !== 'ok') {
+      if (photoFile) {
+        await photoStorage.remove(photoFile).catch(() => {});
+      }
+      if (insertResult === 'device_limit') {
+        return c.json(
+          {
+            error: `每个人最多挂 ${MAX_PER_DEVICE} 个装饰，你的已经挂满啦。`,
+            code: ERROR_CODES.FORBIDDEN,
+          },
+          403,
+        );
+      }
+      return c.json({ error: '这棵树已经挂满啦，谢谢大家！', code: ERROR_CODES.FORBIDDEN }, 403);
     }
 
     const publicOrnament = toPublicOrnament(record);

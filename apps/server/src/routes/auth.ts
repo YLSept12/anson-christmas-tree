@@ -106,6 +106,14 @@ export function createAuthRoute(deps: AuthRouteDeps): Hono {
       return c.json({ error: '管理员已完成初始化。', code: ERROR_CODES.CONFLICT }, 409);
     }
 
+    const ip = getClientIp(c, config);
+    if (loginLimiter.isBlocked(ip)) {
+      return c.json(
+        { error: '验证失败次数过多，请稍后再试。', code: ERROR_CODES.RATE_LIMITED },
+        429,
+      );
+    }
+
     const raw = await readJsonBodyLimited(c, MAX_JSON_BODY_BYTES);
     if (!raw.ok) {
       return c.json(
@@ -128,7 +136,7 @@ export function createAuthRoute(deps: AuthRouteDeps): Hono {
       );
     }
 
-    const pending = challengeStore.consume<{ totpSecret: string }>('setup', parsed.data.setupToken);
+    const pending = challengeStore.peek<{ totpSecret: string }>('setup', parsed.data.setupToken);
     if (!pending) {
       return c.json(
         { error: '初始化会话已过期或无效，请重新开始。', code: ERROR_CODES.BAD_REQUEST },
@@ -142,7 +150,23 @@ export function createAuthRoute(deps: AuthRouteDeps): Hono {
       window: 1,
     });
     if (!totpCheck.valid) {
+      loginLimiter.isLimited(ip);
       return c.json({ error: '6 位动态验证码不正确。', code: ERROR_CODES.BAD_REQUEST }, 400);
+    }
+
+    const consumed = challengeStore.consume<{ totpSecret: string }>(
+      'setup',
+      parsed.data.setupToken,
+    );
+    if (!consumed) {
+      return c.json(
+        { error: '初始化会话已过期或无效，请重新开始。', code: ERROR_CODES.BAD_REQUEST },
+        400,
+      );
+    }
+
+    if (adminStore.getCredentials()?.initialized) {
+      return c.json({ error: '管理员已完成初始化。', code: ERROR_CODES.CONFLICT }, 409);
     }
 
     const recoveryCodes = generateRecoveryCodes();
@@ -151,12 +175,13 @@ export function createAuthRoute(deps: AuthRouteDeps): Hono {
 
     adminStore.completeSetup({
       passwordHash,
-      totpSecret: pending.totpSecret,
+      totpSecret: consumed.totpSecret,
       totpLastStep: totpCheck.step,
       recoveryCodeHashes,
       nowIso: new Date(nowMs).toISOString(),
     });
 
+    loginLimiter.clear(ip);
     issueAdminSession(c, adminStore, config, nowMs);
     const payload: AdminSetupCompleteResponse = { ok: true, recoveryCodes };
     return c.json(payload, 201);
@@ -247,7 +272,12 @@ export function createAuthRoute(deps: AuthRouteDeps): Hono {
 
   router.delete('/api/auth/passkeys/:id', guard, (c) => {
     c.header('Cache-Control', 'no-store');
-    const id = decodeURIComponent(c.req.param('id') ?? '');
+    let id: string;
+    try {
+      id = decodeURIComponent(c.req.param('id') ?? '');
+    } catch {
+      return c.json({ error: 'Invalid passkey id', code: ERROR_CODES.BAD_REQUEST }, 400);
+    }
     if (!id || !adminStore.deletePasskey(id)) {
       return c.json({ error: '未找到该通行密钥。', code: ERROR_CODES.NOT_FOUND }, 404);
     }

@@ -32,6 +32,7 @@ export interface MigrateFromV1Options {
   readonly fromConfigDir?: string;
   readonly toDataDir: string;
   readonly deviceSecret?: string;
+  readonly overwriteSettings?: boolean;
   readonly now?: () => Date;
 }
 
@@ -215,6 +216,7 @@ export function runMigrateFromV1(options: MigrateFromV1Options): MigrateFromV1Su
   const fromDataDir = path.resolve(options.fromDataDir);
   const fromConfigDir = options.fromConfigDir ? path.resolve(options.fromConfigDir) : undefined;
   const toDataDir = path.resolve(options.toDataDir);
+  const overwriteSettings = options.overwriteSettings === true;
   const dbPath = path.join(toDataDir, 'xtree.db');
   const nowIso = (options.now?.() ?? new Date()).toISOString();
 
@@ -302,43 +304,41 @@ export function runMigrateFromV1(options: MigrateFromV1Options): MigrateFromV1Su
         deviceSecretStatus = 'migrated';
       }
 
-      if (legacyQuizSecret) {
+      const writeSetting = (key: string, valueJson: string): SettingMigrationStatus => {
+        if (overwriteSettings) {
+          tx.insert(settings)
+            .values({ key, valueJson, updatedAt: nowIso })
+            .onConflictDoUpdate({
+              target: settings.key,
+              set: { valueJson, updatedAt: nowIso },
+            })
+            .run();
+          return 'migrated';
+        }
         const res = tx
           .insert(settings)
-          .values({
-            key: SETTINGS_KEYS.QUIZ_SECRET,
-            valueJson: JSON.stringify(legacyQuizSecret),
-            updatedAt: nowIso,
-          })
+          .values({ key, valueJson, updatedAt: nowIso })
           .onConflictDoNothing()
           .run();
-        quizSecretStatus = res.changes > 0 ? 'migrated' : 'skipped_existing';
+        return res.changes > 0 ? 'migrated' : 'skipped_existing';
+      };
+
+      if (legacyQuizSecret) {
+        quizSecretStatus = writeSetting(
+          SETTINGS_KEYS.QUIZ_SECRET,
+          JSON.stringify(legacyQuizSecret),
+        );
       }
 
       if (validatedQuizJson !== null) {
-        const res = tx
-          .insert(settings)
-          .values({
-            key: SETTINGS_KEYS.QUIZ_CONFIG,
-            valueJson: validatedQuizJson,
-            updatedAt: nowIso,
-          })
-          .onConflictDoNothing()
-          .run();
-        quizConfigStatus = res.changes > 0 ? 'migrated' : 'skipped_existing';
+        quizConfigStatus = writeSetting(SETTINGS_KEYS.QUIZ_CONFIG, validatedQuizJson);
       }
 
       if (validatedCabinHash !== null) {
-        const res = tx
-          .insert(settings)
-          .values({
-            key: SETTINGS_KEYS.CABIN_PASSWORD_HASH,
-            valueJson: JSON.stringify(validatedCabinHash),
-            updatedAt: nowIso,
-          })
-          .onConflictDoNothing()
-          .run();
-        cabinHashStatus = res.changes > 0 ? 'migrated' : 'skipped_existing';
+        cabinHashStatus = writeSetting(
+          SETTINGS_KEYS.CABIN_PASSWORD_HASH,
+          JSON.stringify(validatedCabinHash),
+        );
       }
 
       for (const raw of rawOrnaments) {
@@ -431,13 +431,22 @@ export function runMigrateFromV1(options: MigrateFromV1Options): MigrateFromV1Su
 }
 
 export function formatMigrationSummary(summary: MigrateFromV1Summary): string {
-  return [
+  const lines = [
     `Migration from v1 complete (${summary.dbPath}):`,
     `  ornaments: ${summary.ornaments.inserted} inserted, ${summary.ornaments.skippedExisting} skipped (existing), ${summary.ornaments.skippedInvalid} skipped (invalid) / ${summary.ornaments.total} total`,
     `  letters:   ${summary.letters.inserted} inserted, ${summary.letters.skippedExisting} skipped (existing), ${summary.letters.skippedInvalid} skipped (invalid) / ${summary.letters.total} total`,
     `  photos:    ${summary.photos.copied} copied, ${summary.photos.skippedExisting} skipped (existing), ${summary.photos.skippedInvalid} skipped (invalid) / ${summary.photos.total} total`,
     `  settings:  device_secret=${summary.settings.deviceSecret}, quiz_secret=${summary.settings.quizSecret}, quiz_config=${summary.settings.quizConfig}, cabin_password_hash=${summary.settings.cabinPasswordHash}`,
-  ].join('\n');
+  ];
+  if (
+    summary.settings.quizConfig === 'skipped_existing' ||
+    summary.settings.quizSecret === 'skipped_existing'
+  ) {
+    lines.push(
+      '  hint:      existing quiz_config/quiz_secret were preserved; pass --overwrite-settings to replace seeded defaults with v1 values',
+    );
+  }
+  return lines.join('\n');
 }
 
 function readArgValue(args: string[], flag: string): string | undefined {
@@ -464,10 +473,11 @@ if (isDirectExecution) {
   const fromConfigDir = readArgValue(args, '--from-config') ?? process.env.FROM_CONFIG_DIR;
   const toDataDir =
     readArgValue(args, '--to-data') ?? process.env.DATA_DIR ?? path.join(process.cwd(), 'data');
+  const overwriteSettings = args.includes('--overwrite-settings');
 
   if (!fromDataDir) {
     console.error(
-      'Usage: migrate-from-v1 --from-data <v1-data-dir> [--from-config <v1-config-dir>] [--to-data <v2-data-dir>]',
+      'Usage: migrate-from-v1 --from-data <v1-data-dir> [--from-config <v1-config-dir>] [--to-data <v2-data-dir>] [--overwrite-settings]',
     );
     process.exit(1);
   }
@@ -476,6 +486,7 @@ if (isDirectExecution) {
     fromDataDir,
     ...(fromConfigDir ? { fromConfigDir } : {}),
     toDataDir,
+    overwriteSettings,
   });
   console.log(formatMigrationSummary(summary));
 }

@@ -41,8 +41,10 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
             hits.set(k, remaining);
           }
         }
-        if (hits.size > maxKeys) {
-          hits.clear();
+        while (hits.size > maxKeys) {
+          const oldestKey = hits.keys().next().value;
+          if (oldestKey === undefined) break;
+          hits.delete(oldestKey);
         }
       }
 

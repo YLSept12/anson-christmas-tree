@@ -12,6 +12,7 @@ import { signQuizToken } from '../domain/crypto.js';
 import { shuffle } from '../domain/text.js';
 import { readJsonBodyLimited } from '../http/body.js';
 import { getClientIp } from '../http/client-ip.js';
+import { csrfGuard } from '../http/csrf.js';
 import { resolveVisitor, setQuizCookie } from '../http/visitor-cookie.js';
 import type { RateLimiter } from '../infra/limiter.js';
 import type { AppStore } from '../infra/store.js';
@@ -41,7 +42,7 @@ export function createQuizRoute({ store, config, quizLimiter, now }: QuizRouteDe
     return c.json(payload, 200);
   });
 
-  router.post('/api/quiz/submit', async (c) => {
+  router.post('/api/quiz/submit', csrfGuard(config), async (c) => {
     c.header('Cache-Control', 'no-store');
     const body = await readJsonBodyLimited(c, MAX_JSON_BODY_BYTES);
     if (!body.ok) {

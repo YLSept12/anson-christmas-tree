@@ -120,6 +120,7 @@ npm run assets:optimize              # 使用 Meshopt 压缩 runtime GLB 资产�
      --from-data /v1-data --from-config /v1-config --to-data /data
    ```
    脚本在单个 SQLite 事务内导入 `ornaments.json`、`letters.json`、`.quiz-secret`、`quiz.json` 与 `cabin.json`（仅接受 64 位 SHA-256 哈希），对旧 `deviceId` 单向 HMAC 哈希落库，并按文件名白名单原子复制 `photos/`。
+   若服务已先启动并自动写入示例题库与默认密钥，可追加 `--overwrite-settings` 覆盖 `quiz_config`、`quiz_secret` 与 `cabin_password_hash`（保留既有装饰、信件与 `device_secret`）。
 5. **每晚热备份与恢复演练**：
    [docker/backup.sh](docker/backup.sh) 通过 `sqlite3 .backup` 生成 SQLite WAL 一致性快照并打包 `/data/photos/`，默认保留 14 天，可选通过 `RCLONE_REMOTE` 同步至对象存储。脚本顶部附完整的 crontab 示例与恢复演练步骤。
 

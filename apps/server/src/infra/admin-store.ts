@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { AdminPasskeyInfo } from '@anson-tree/shared';
-import { and, asc, count, eq, isNull } from 'drizzle-orm';
+import { and, asc, count, eq, isNull, lte } from 'drizzle-orm';
 import { sha256Hex } from '../domain/crypto.js';
 import type { DatabaseHandle } from './db.js';
 import { adminCredentials, adminPasskeys, adminRecoveryCodes, adminSessions } from './schema.js';
@@ -291,18 +291,8 @@ export function createAdminStore(dbHandle: DatabaseHandle): AdminStore {
       db.delete(adminSessions).run();
     },
     purgeExpiredSessions(nowIso: string): number {
-      const all = db
-        .select({ id: adminSessions.id, expiresAt: adminSessions.expiresAt })
-        .from(adminSessions)
-        .all();
-      let deleted = 0;
-      for (const row of all) {
-        if (row.expiresAt <= nowIso) {
-          db.delete(adminSessions).where(eq(adminSessions.id, row.id)).run();
-          deleted++;
-        }
-      }
-      return deleted;
+      const res = db.delete(adminSessions).where(lte(adminSessions.expiresAt, nowIso)).run();
+      return res.changes;
     },
     resetAdminAuth(): AdminResetSummary {
       return db.transaction((tx) => {
