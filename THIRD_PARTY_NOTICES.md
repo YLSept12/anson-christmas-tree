@@ -23,7 +23,7 @@ dedications.
 
 ## Build & Asset Tooling (Development Only)
 
-- **Vite**, **Vitest**, **TypeScript**, **Tailwind CSS**, **Biome**, **Playwright**,
+- **Vite**, **Vitest**, **TypeScript**, **Biome**, **Playwright**,
   and **@gltf-transform** (`core`, `extensions`, `functions`) under their respective
   MIT / Apache-2.0 licenses.
 

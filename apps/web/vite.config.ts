@@ -1,10 +1,9 @@
 import { resolve } from 'node:path';
 import preact from '@preact/preset-vite';
-import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
-  plugins: [preact(), tailwindcss()],
+  plugins: [preact()],
   build: {
     outDir: 'dist',
     emptyOutDir: true,
@@ -12,6 +11,25 @@ export default defineConfig({
       input: {
         main: resolve(import.meta.dirname, 'index.html'),
         admin: resolve(import.meta.dirname, 'admin.html'),
+      },
+      output: {
+        manualChunks(id) {
+          const normalized = id.replace(/\\/g, '/');
+          if (
+            normalized.includes('/node_modules/three/') &&
+            !normalized.includes('/examples/jsm/loaders/GLTFLoader') &&
+            !normalized.includes('/examples/jsm/libs/meshopt_decoder')
+          ) {
+            return 'three';
+          }
+          if (
+            normalized.includes('/node_modules/preact/') ||
+            normalized.includes('/node_modules/@preact/signals')
+          ) {
+            return 'preact';
+          }
+          return undefined;
+        },
       },
     },
   },

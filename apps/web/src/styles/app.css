@@ -1,33 +1,5 @@
+@import "./fonts-en.css";
 @import "./fonts.css";
-@import "tailwindcss";
-
-@theme {
-  --color-night-900: #060a1c;
-  --color-night-800: #0b1026;
-  --color-night-700: #121a38;
-  --color-night-600: #1b2550;
-
-  --color-gold-200: #ffe9b8;
-  --color-gold-300: #ffd98a;
-  --color-gold-400: #f3d48b;
-  --color-gold-500: #e3b34e;
-  --color-gold-600: #b8862f;
-
-  --color-cream-100: #fdf6e7;
-  --color-cream-200: #f7ead2;
-  --color-cream-300: #e6ddc8;
-
-  --color-snow: #eef3ff;
-  --color-mist: #c9d1ec;
-  --color-slate: #9aa3c0;
-  --color-berry: #c42b37;
-  --color-pine: #2e7d4f;
-  --color-ink: #3a2a08;
-
-  --font-cn: "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
-  --font-en-display: "Great Vibes", "Cormorant Garamond", cursive;
-  --font-en-serif: "Cormorant Garamond", "Noto Serif SC", Georgia, "Times New Roman", serif;
-}
 
 :root {
   --night-900: #060a1c;
@@ -137,16 +109,72 @@
   --night-800: #1a0e30;
 }
 
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
+}
+
+html {
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p,
+figure,
+blockquote,
+fieldset {
+  margin: 0;
+}
+
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 button,
 input,
 textarea,
 select {
-  font-family: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
+
+button {
+  margin: 0;
+  padding: 0;
+  background-color: transparent;
+}
+
+img,
+svg,
+canvas {
+  display: block;
+}
+
+::placeholder {
+  color: var(--slate);
+  opacity: 0.7;
 }
 
 html,
@@ -268,7 +296,7 @@ body::after {
   min-height: 44px;
   padding: 12px 22px;
   font-size: var(--fs-md);
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: 0.04em;
   transition:
     transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1),
@@ -518,7 +546,7 @@ body::after {
   margin-top: 3px;
   letter-spacing: 0.04em;
   color: rgba(232, 238, 255, 0.92);
-  font-weight: 300;
+  font-weight: 400;
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.7);
   white-space: nowrap;
   pointer-events: auto;
@@ -530,7 +558,7 @@ body::after {
   font-size: 13.5px;
   color: var(--gold-300);
   font-variant-numeric: tabular-nums;
-  font-weight: 500;
+  font-weight: 600;
   margin: 0 1px;
 }
 
@@ -547,7 +575,7 @@ body::after {
   height: 44px;
   font-size: 17px;
   padding: 0 12px;
-  font-weight: 500;
+  font-weight: 600;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -599,7 +627,7 @@ body::after {
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
   white-space: nowrap;
   pointer-events: none;
-  font-weight: 300;
+  font-weight: 400;
   transition: opacity 0.35s ease, transform 0.35s ease;
 }
 
@@ -647,7 +675,7 @@ body.toasting #hint {
 .stat b {
   color: var(--cream-100);
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -965,7 +993,7 @@ body.toasting #hint {
   min-height: 44px;
   padding: 9px 14px;
   font-size: var(--fs-md);
-  font-weight: 500;
+  font-weight: 600;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -1028,7 +1056,7 @@ body.toasting #hint {
   color: var(--mist);
   margin: 2px 0 14px;
   text-align: center;
-  font-weight: 300;
+  font-weight: 400;
 }
 
 .place-hint.ready {
@@ -1056,13 +1084,13 @@ body.toasting #hint {
   font-size: var(--fs-sm);
   color: var(--mist);
   margin-bottom: 7px;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .field span em {
   font-style: normal;
   opacity: 0.7;
-  font-weight: 300;
+  font-weight: 400;
 }
 
 .field textarea,
@@ -1103,7 +1131,7 @@ body.toasting #hint {
 .toggle-label {
   font-size: var(--fs-md);
   color: var(--cream-300);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .segmented {
@@ -1124,7 +1152,7 @@ body.toasting #hint {
   min-width: 48px;
   padding: 7px 14px;
   border-radius: var(--r-pill);
-  font-weight: 500;
+  font-weight: 600;
   transition: background-color var(--dur-1) ease, color var(--dur-1) ease;
 }
 
@@ -1138,7 +1166,7 @@ body.toasting #hint {
   line-height: 1.6;
   color: var(--slate);
   margin: 0 0 14px;
-  font-weight: 300;
+  font-weight: 400;
 }
 
 .form-error {
@@ -1181,7 +1209,7 @@ body.toasting #hint {
 .arrange-title {
   margin: 0 0 4px;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: 0.12em;
   color: var(--mist);
 }
@@ -1271,7 +1299,7 @@ body.toasting #hint {
 .theme-card .theme-sub {
   font-size: 10px;
   color: var(--mist);
-  font-weight: 300;
+  font-weight: 400;
   line-height: 1.15;
   white-space: nowrap;
   overflow: hidden;
@@ -1341,7 +1369,7 @@ body.toasting #hint {
   margin: 0 0 12px;
   font-size: var(--fs-sm);
   color: var(--mist);
-  font-weight: 300;
+  font-weight: 400;
 }
 
 .egg-list {
@@ -1375,7 +1403,7 @@ body.toasting #hint {
 .egg-row b {
   display: block;
   font-size: var(--fs-md);
-  font-weight: 500;
+  font-weight: 600;
   color: var(--slate);
 }
 
@@ -1383,7 +1411,7 @@ body.toasting #hint {
   display: block;
   font-size: var(--fs-xs);
   color: var(--slate);
-  font-weight: 300;
+  font-weight: 400;
   margin-top: 2px;
 }
 
@@ -1437,7 +1465,7 @@ body.toasting #hint {
   font-size: var(--fs-xs);
   color: var(--slate);
   margin: 9px 0 4px;
-  font-weight: 300;
+  font-weight: 400;
   letter-spacing: 0.06em;
 }
 
@@ -1492,7 +1520,7 @@ body.toasting #hint {
   border-color: var(--gold-400);
   background: rgba(var(--accent-rgb), 0.18);
   color: var(--gold-200);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .quiz-option.picked::before {
@@ -1608,7 +1636,7 @@ body.toasting #hint {
   background: rgba(255, 255, 255, 0.07);
   color: var(--gold-200);
   font-size: var(--fs-xs);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 #decoratePanel .chip-row {
@@ -1712,7 +1740,7 @@ body.toasting #hint {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-weight: 300;
+  font-weight: 400;
 }
 
 #decoratePanel .place-hint {
@@ -1801,7 +1829,7 @@ body.toasting #hint {
   min-width: 44px;
   font-size: 20px;
   font-family: var(--font-num);
-  font-weight: 500;
+  font-weight: 600;
   font-variant-numeric: lining-nums tabular-nums;
   display: flex;
   align-items: center;
@@ -1963,7 +1991,7 @@ body.toasting #hint {
   color: #e8cf9f;
   margin: 0 0 14px;
   text-align: center;
-  font-weight: 300;
+  font-weight: 400;
   flex: 0 0 auto;
 }
 
@@ -2007,7 +2035,7 @@ body.toasting #hint {
 }
 
 .envelope-from {
-  font-weight: 500;
+  font-weight: 600;
   font-size: var(--fs-md);
   display: flex;
   align-items: center;
@@ -2024,7 +2052,7 @@ body.toasting #hint {
   font-size: var(--fs-xs);
   color: #96742f;
   white-space: nowrap;
-  font-weight: 300;
+  font-weight: 400;
 }
 
 .envelope-preview {
@@ -2049,7 +2077,7 @@ body.toasting #hint {
   margin-top: 8px;
   font-size: var(--fs-xs);
   color: #b08a45;
-  font-weight: 300;
+  font-weight: 400;
 }
 
 .cabin-leave {
@@ -2164,7 +2192,7 @@ body.toasting #hint {
   background: linear-gradient(180deg, #f6d893, #dfae4e);
   color: var(--ink);
   font-size: var(--fs-sm);
-  font-weight: 500;
+  font-weight: 600;
   border-radius: var(--r-pill);
   padding: 5px 14px;
   margin: 0 0 10px;
@@ -2174,7 +2202,7 @@ body.toasting #hint {
   font-size: var(--fs-sm);
   color: #8a6d35;
   margin: 0 0 18px;
-  font-weight: 300;
+  font-weight: 400;
 }
 
 .card-photo-mode .card-author {
@@ -2186,7 +2214,7 @@ body.toasting #hint {
   color: #a07c3a;
   margin: -8px 0 18px;
   line-height: 1.7;
-  font-weight: 300;
+  font-weight: 400;
 }
 
 .card-photo-mode .card-meta {

@@ -1,4 +1,4 @@
-@import "./fonts.css";
+@import "./fonts-en.css";
 
 :root {
   --night-900: #060a1c;
@@ -21,7 +21,7 @@
   --ink: #3a2a08;
   --glass: linear-gradient(180deg, rgba(24, 32, 66, 0.86), rgba(12, 17, 40, 0.92));
   --glass-border: rgba(243, 212, 139, 0.3);
-  --font-cn: "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
+  --font-cn: "Songti SC", "STSong", "Noto Serif CJK SC", "PingFang SC", "Microsoft YaHei", serif;
   --font-en-display: "Great Vibes", "Cormorant Garamond", cursive;
   --font-mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
   --fs-xs: 11.5px;
