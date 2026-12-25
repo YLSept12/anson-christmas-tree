@@ -1,10 +1,8 @@
-// Lightweight cached loader for local bundled geometry exported by
-// tools/blender/*.py (both JSON bundles and compact GLB packs). Always fails
-// soft (returns null) so procedural fallbacks remain intact and scene.ready
-// is never blocked.
+// Lightweight cached loader for local GLB packs exported by tools/blender/*.py.
+// Always fails soft (returns null) so procedural fallbacks remain intact and
+// scene.ready is never blocked.
 import * as THREE from 'three';
 
-const _bundleCache = new Map();
 const _glbCache = new Map();
 let _gltfLoaderPromise = null;
 
@@ -169,61 +167,6 @@ export function loadGLB(url) {
   })();
   _glbCache.set(url, promise);
   return promise;
-}
-
-/**
- * Fetch and cache a JSON mesh bundle from the same origin.
- * Returns null on network, HTTP, or schema errors without throwing.
- */
-export function loadAssetBundle(url) {
-  if (!url) return Promise.resolve(null);
-  if (_bundleCache.has(url)) return _bundleCache.get(url);
-  const promise = (async () => {
-    try {
-      const res = await fetch(url, { credentials: 'same-origin' });
-      if (!res || !res.ok) return null;
-      const json = await res.json();
-      if (!json || typeof json !== 'object' || !json.assets || typeof json.assets !== 'object') {
-        return null;
-      }
-      return json;
-    } catch {
-      return null;
-    }
-  })();
-  _bundleCache.set(url, promise);
-  return promise;
-}
-
-/**
- * Build an indexed THREE.BufferGeometry from a compact bundle part:
- *   { name, material, pos, norm?, uv?, col?, idx }
- */
-export function buildGeometry(part) {
-  if (!part || !Array.isArray(part.pos) || !Array.isArray(part.idx) || part.pos.length < 9 || part.idx.length < 3) {
-    return null;
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(part.pos, 3));
-  if (Array.isArray(part.norm) && part.norm.length === part.pos.length) {
-    geo.setAttribute('normal', new THREE.Float32BufferAttribute(part.norm, 3));
-  }
-  const vertCount = part.pos.length / 3;
-  if (Array.isArray(part.uv) && part.uv.length === vertCount * 2) {
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(part.uv, 2));
-  }
-  if (Array.isArray(part.col) && part.col.length === part.pos.length) {
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(part.col, 3));
-  }
-  if (vertCount > 65535) {
-    geo.setIndex(new THREE.Uint32BufferAttribute(part.idx, 1));
-  } else {
-    geo.setIndex(new THREE.Uint16BufferAttribute(part.idx, 1));
-  }
-  if (!geo.getAttribute('normal')) geo.computeVertexNormals();
-  geo.computeBoundingBox();
-  geo.computeBoundingSphere();
-  return geo;
 }
 
 /** Dispose all BufferGeometries inside a group or array of meshes. */

@@ -10,7 +10,7 @@ import { buildTreeTrim } from './treeTrim.js';
 import { createTreeLights } from './treeLights.js';
 import { physical } from './pbr.js';
 import { glowSprite } from './textures.js';
-import { loadAssetBundle, loadGLB, buildGeometry, disposeObjectGeometries } from './meshLoader.js';
+import { loadGLB, disposeObjectGeometries } from './meshLoader.js';
 import { ASSET_URLS } from '../../assets.js';
 import { registerEnvMaterial } from './pbr.js';
 
@@ -18,7 +18,7 @@ export { TREE, surfacePoint, foliageRadius, boughRadius };
 
 // --------------------------------------------------------------- topper star
 // True double-sided 3D faceted 8-point star used as an immediate fallback
-// before public/assets/t7-meshes.json finishes loading.
+// before apps/web/public/assets/t7-sculpted.glb finishes loading.
 function makeFallbackStarGeometry() {
   const pos = [];
   const N = 8;
@@ -199,11 +199,15 @@ function buildStar(ctx, group) {
   ctx.starAssetLoaded = false;
 
   // Asynchronously upgrade to the Blender-sculpted 3D Bethlehem topper.
-  loadAssetBundle(ASSET_URLS.t7Meshes).then((bundle) => {
-    const asset = bundle && bundle.assets && bundle.assets.topperStar;
-    if (!asset || !Array.isArray(asset.parts) || !asset.parts.length) return;
-    if (ctx.disposed || !ctx.starVisual) return;
+  loadGLB(ASSET_URLS.t7Sculpted).then((gltf) => {
+    if (!gltf || !gltf.scene || ctx.disposed || !ctx.starVisual) return;
 
+    const starParts = [
+      { name: 'star-body', material: 'gold' },
+      { name: 'star-filigree', material: 'filigree' },
+      { name: 'star-crystal', material: 'crystal' },
+      { name: 'star-coil', material: 'coil' },
+    ];
     const partMats = {
       gold: starMat,
       filigree: filigreeMat,
@@ -215,9 +219,11 @@ function buildStar(ctx, group) {
     let nextCrystal = null;
     let nextCoil = null;
 
-    for (const part of asset.parts) {
-      const geo = buildGeometry(part);
-      if (!geo) continue;
+    for (const part of starParts) {
+      const src = gltf.scene.getObjectByName(part.name);
+      if (!src || !src.isMesh || !src.geometry) continue;
+      // Clone geometry so scene.dispose() never mutates the shared _glbCache scene.
+      const geo = src.geometry.clone();
       const hasCol = !!geo.getAttribute('color');
       let mat = partMats[part.material] || starMat;
       if (part.material === 'gold' && hasCol) mat = sculptedStarMat;

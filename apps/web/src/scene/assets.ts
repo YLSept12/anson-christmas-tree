@@ -3,7 +3,7 @@
  * All assets are self-hosted (zero external network requests).
  */
 export const ASSET_URLS = {
-  t7Meshes: '/assets/t7-meshes.json',
+  t7Sculpted: '/assets/t7-sculpted.glb',
   clearingProps: '/assets/clearing-props.glb',
   sleigh: '/assets/sleigh.glb',
 } as const;

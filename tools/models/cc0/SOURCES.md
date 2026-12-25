@@ -1,6 +1,6 @@
 # CC0 1.0 Source Models (`tools/models/cc0/`)
 
-All raw high-poly binaries in this directory are ignored by `.gitignore` and are NOT shipped to the browser. Only the decimated, texture-compressed, assembled runtime assets (`public/assets/sleigh.glb`, `public/assets/clearing-props.glb`) are hosted locally (zero external runtime requests).
+All raw high-poly binaries in this directory are ignored by `.gitignore` and are NOT shipped to the browser. Only the decimated, texture-compressed, assembled runtime assets (`apps/web/public/assets/sleigh.glb`, `apps/web/public/assets/clearing-props.glb`) are hosted locally (zero external runtime requests). The procedural sculpted topper star, cabin snow, and icicle bundle (`apps/web/public/assets/t7-sculpted.glb`) is generated directly by `tools/blender/build_t7_assets.py` without external CC0 models.
 
 | Local Filename (gitignored) | Model Name | Source URL | License | Original Format & Tris | Usage |
 |---|---|---|---|---|---|
@@ -11,9 +11,11 @@ All raw high-poly binaries in this directory are ignored by `.gitignore` and are
 
 Note: `realistic-christmas-wreath-light.glb` and `realistic-christmas-presents-light.glb` were evaluated offline during T9 prototyping and excluded from `clearing-props.glb` due to excessive non-manifold topology blocking clean mobile decimation; the wreath and three gift boxes are sculpted procedurally in `tools/blender/build_t9_props.py`.
 
-Rebuild optimized runtime bundles:
+Rebuild and Meshopt-compress runtime bundles:
 
 ```bash
+"C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b --python-exit-code 1 --python tools/blender/build_t7_assets.py
 "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b --python-exit-code 1 --python tools/blender/build_t8_sleigh.py
 "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b --python-exit-code 1 --python tools/blender/build_t9_props.py
+npm run assets:optimize
 ```
