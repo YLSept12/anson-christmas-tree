@@ -9,7 +9,7 @@ Performs decimation (preserving UVs & smooth normals), texture downsampling +
 JPEG compression (512x512, quality ~76), clean coordinate alignment (+Y up,
 +X forward flight direction in exported glTF / Three.js space), and exports a
 single compact local runtime bundle:
-  public/assets/sleigh.glb  (target <= 650 KB)
+  apps/web/public/assets/sleigh.glb  (target <= 650 KB)
 
 Exported named nodes for Three.js (sleigh.js):
   - SleighRoot       (decimated sleigh + seated Santa + brass prow lantern anchor)
@@ -35,7 +35,7 @@ def repo_root():
 
 ROOT = repo_root()
 SRC_DIR = os.path.join(ROOT, "tools", "models", "cc0")
-OUT_GLB = os.path.join(ROOT, "public", "assets", "sleigh.glb")
+OUT_GLB = os.path.join(ROOT, "apps", "web", "public", "assets", "sleigh.glb")
 
 SLEIGH_SRC = os.path.join(SRC_DIR, "realistic-santa-sleigh-light.glb")
 SANTA_SRC = os.path.join(SRC_DIR, "santa-claus-light.glb")
@@ -373,7 +373,7 @@ def main():
     deer.location = (0.0, 0.0, 0.0)
 
     os.makedirs(os.path.dirname(OUT_GLB), exist_ok=True)
-    print("5. Exporting public/assets/sleigh.glb ...")
+    print("5. Exporting apps/web/public/assets/sleigh.glb ...")
     bpy.ops.export_scene.gltf(
         filepath=OUT_GLB,
         export_format="GLB",

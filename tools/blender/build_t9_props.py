@@ -4,7 +4,7 @@ Combines the verified CC0 1.0 realistic snowman (from tools/models/cc0/) with
 precision-sculpted hard-surface architecture, layered 3D evergreen wreath,
 three editorial wrapped gift boxes, and an articulated vintage plush teddy bear
 into a single compact local GLB bundle:
-  public/assets/clearing-props.glb  (hard limit <= 500 KB, <= 18k rendered tris)
+  apps/web/public/assets/clearing-props.glb  (hard limit <= 500 KB, <= 18k rendered tris)
 
 Exported named root nodes (Three.js +Y up, +Z front):
   - SnowmanBody        (CC0 realistic snowman, UV-welded & decimated)
@@ -52,7 +52,7 @@ def repo_root():
 
 ROOT = repo_root()
 SRC_DIR = os.path.join(ROOT, "tools", "models", "cc0")
-OUT_GLB = os.path.join(ROOT, "public", "assets", "clearing-props.glb")
+OUT_GLB = os.path.join(ROOT, "apps", "web", "public", "assets", "clearing-props.glb")
 SNOWMAN_SRC = os.path.join(SRC_DIR, "realistic-snowman-light.glb")
 
 SNOWMAN_TRIS = 1980

@@ -26,7 +26,16 @@ import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const ASSETS_DIR = path.join(ROOT, 'apps', 'web', 'public', 'assets');
-const TARGET_FILES = ['clearing-props.glb', 'sleigh.glb'];
+const TARGET_FILES = ['clearing-props.glb', 'sleigh.glb', 't7-sculpted.glb'];
+const T7_COLOR0_NODES = [
+  'star-body',
+  'star-crystal',
+  'main-roof-snow',
+  'porch-snow',
+  'chimney-snow',
+  'sill-snow',
+  'cabin-icicles',
+];
 const FORCE = process.argv.includes('--force');
 
 function roundVec(vec) {
@@ -60,11 +69,11 @@ function snapshotDocument(doc) {
   return { nodes, materials, textures, meshes, extensionsUsed };
 }
 
-function getReindeerColor0Stats(doc) {
+function getNodeColor0Stats(doc, nodeName) {
   const node = doc
     .getRoot()
     .listNodes()
-    .find((n) => n.getName() === 'ReindeerMaster');
+    .find((n) => n.getName() === nodeName);
   if (!node) return null;
   const mesh = node.getMesh();
   if (!mesh) return null;
@@ -93,6 +102,50 @@ function getReindeerColor0Stats(doc) {
     min: min.map((v) => Number(v.toFixed(4))),
     max: max.map((v) => Number(v.toFixed(4))),
   };
+}
+
+function getReindeerColor0Stats(doc) {
+  return getNodeColor0Stats(doc, 'ReindeerMaster');
+}
+
+function assertLinearFloatColor0(stats, label) {
+  if (!stats?.present) {
+    throw new Error(`${label}: COLOR_0 attribute is missing`);
+  }
+  if (stats.elementSize !== 3 || stats.componentType !== 5126 || stats.normalized !== false) {
+    throw new Error(
+      `${label}: expected linear float32 VEC3 COLOR_0, got ${JSON.stringify(stats)}`,
+    );
+  }
+  for (let c = 0; c < 3; c++) {
+    if (stats.min[c] < 0 || stats.max[c] > 1) {
+      throw new Error(`${label}: COLOR_0 out of [0, 1] linear range: ${JSON.stringify(stats)}`);
+    }
+  }
+}
+
+function verifyT7Color0(doc, baselineMap = null) {
+  const results = {};
+  for (const name of T7_COLOR0_NODES) {
+    const stats = getNodeColor0Stats(doc, name);
+    assertLinearFloatColor0(stats, `t7-sculpted.glb/${name}`);
+    if (baselineMap) {
+      const prev = baselineMap[name];
+      if (
+        !prev ||
+        prev.count !== stats.count ||
+        prev.componentType !== stats.componentType ||
+        JSON.stringify(prev.min) !== JSON.stringify(stats.min) ||
+        JSON.stringify(prev.max) !== JSON.stringify(stats.max)
+      ) {
+        throw new Error(
+          `t7-sculpted.glb/${name}: COLOR_0 changed (${JSON.stringify(prev)} -> ${JSON.stringify(stats)})`,
+        );
+      }
+    }
+    results[name] = stats;
+  }
+  return results;
 }
 
 function assertSnapshotMatch(file, before, after) {
@@ -170,11 +223,17 @@ async function main() {
           throw new Error('sleigh.glb: ReindeerMaster COLOR_0 attribute is missing');
         }
         console.log(`       ReindeerMaster COLOR_0 verified: ${JSON.stringify(stats)}`);
+      } else if (filename === 't7-sculpted.glb') {
+        const t7Stats = verifyT7Color0(doc);
+        console.log(
+          `       t7-sculpted COLOR_0 verified (${Object.keys(t7Stats).length} linear float32 parts); cabin-icicles: ${JSON.stringify(t7Stats['cabin-icicles'])}`,
+        );
       }
       continue;
     }
 
     const beforeColor0 = filename === 'sleigh.glb' ? getReindeerColor0Stats(doc) : null;
+    const beforeT7Color0 = filename === 't7-sculpted.glb' ? verifyT7Color0(doc) : null;
 
     await doc.transform(reorder({ encoder: MeshoptEncoder, target: 'size' }));
     doc
@@ -203,6 +262,14 @@ async function main() {
       }
       console.log(`       ReindeerMaster COLOR_0 before: ${JSON.stringify(beforeColor0)}`);
       console.log(`       ReindeerMaster COLOR_0 after:  ${JSON.stringify(afterColor0)}`);
+    } else if (filename === 't7-sculpted.glb') {
+      const afterT7Color0 = verifyT7Color0(verifyDoc, beforeT7Color0);
+      console.log(
+        `       t7-sculpted COLOR_0 exact match (${Object.keys(afterT7Color0).length} linear float32 parts)`,
+      );
+      console.log(
+        `       cabin-icicles COLOR_0 after: ${JSON.stringify(afterT7Color0['cabin-icicles'])}`,
+      );
     }
 
     const tmpPath = `${filePath}.tmp`;

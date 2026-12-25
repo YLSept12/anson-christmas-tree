@@ -1,23 +1,25 @@
 """Headless Blender 5.2 builder for E:\\Christmas T7 sculpted 3D assets.
 
-Builds and exports a single compact JSON geometry bundle:
-  public/assets/t7-meshes.json
+Builds and exports a single compact glTF 2.0 binary bundle:
+  apps/web/public/assets/t7-sculpted.glb
 
 Usage (from repository root):
-  "C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe" -b --python tools/blender/build_t7_assets.py
+  "C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe" -b --python-exit-code 1 --python tools/blender/build_t7_assets.py
+  npm run assets:optimize
 
 Coordinate convention:
   Authoring helpers use Three.js coordinates directly (+Y up, +Z toward viewer).
   Before creating Blender meshes, vertices are mapped via (x, y, z) -> (x, -z, y)
   (a proper +90 deg rotation around X, det = +1, preserving triangle winding).
   On export, coordinates and normals are mapped back via (bx, by, bz) -> (bx, bz, -by)
-  and rounded to 4 decimal places to keep the bundle compact.
+  and packed directly into glTF 2.0 (+Y up, +Z front) with raw linear float32 COLOR_0
+  attributes (no sRGB conversion) so vertex-color shaders stay bit-accurate.
 """
 
-import gzip
 import json
 import math
 import os
+import struct
 import sys
 
 import bpy
@@ -34,7 +36,7 @@ def repo_root():
     return os.path.abspath(os.path.join(here, "..", ".."))
 
 
-OUT_PATH = os.path.join(repo_root(), "public", "assets", "t7-meshes.json")
+OUT_PATH = os.path.join(repo_root(), "apps", "web", "public", "assets", "t7-sculpted.glb")
 
 
 def t2b(x, y, z):
@@ -559,7 +561,7 @@ def build_star_coil():
 # Asset 2: Sculpted Realistic Snow for Log Cabin
 # ---------------------------------------------------------------------------
 
-# Exact cabin local-space dimensions matching public/js/scene/cabin.js
+# Exact cabin local-space dimensions matching apps/web/src/scene/legacy/scene/cabin.js
 CAB_W = 3.9
 CAB_D = 3.1
 CAB_WALL_H = 2.2
@@ -1189,6 +1191,193 @@ def build_cabin_icicles(front_eave, porch_eave):
     )
 
 
+def _vec_min_max(values, stride):
+    lo = [float("inf")] * stride
+    hi = [float("-inf")] * stride
+    for i in range(0, len(values), stride):
+        for c in range(stride):
+            v = values[i + c]
+            if v < lo[c]:
+                lo[c] = v
+            if v > hi[c]:
+                hi[c] = v
+    return lo, hi
+
+
+def pack_glb(groups):
+    """Pack Three.js-space parts into a standards-compliant glTF 2.0 binary (GLB).
+
+    Writes POSITION/NORMAL/TEXCOORD_0/COLOR_0 as raw IEEE-754 float32 (keeping
+    COLOR_0 strictly linear with zero sRGB gamma conversion) and indices as
+    UNSIGNED_SHORT (or UNSIGNED_INT if vertex count exceeds 65535).
+    """
+    FLOAT = 5126
+    UNSIGNED_SHORT = 5123
+    UNSIGNED_INT = 5125
+    ARRAY_BUFFER = 34962
+    ELEMENT_ARRAY_BUFFER = 34963
+
+    bin_buf = bytearray()
+    buffer_views = []
+    accessors = []
+    materials = []
+    mat_index_map = {}
+    meshes = []
+    nodes = []
+
+    def add_bv(raw_bytes, target):
+        rem = len(bin_buf) % 4
+        if rem:
+            bin_buf.extend(b"\x00" * (4 - rem))
+        offset = len(bin_buf)
+        bin_buf.extend(raw_bytes)
+        bv = {
+            "buffer": 0,
+            "byteOffset": offset,
+            "byteLength": len(raw_bytes),
+            "target": target,
+        }
+        idx = len(buffer_views)
+        buffer_views.append(bv)
+        return idx
+
+    def add_accessor(raw_bytes, target, comp_type, count, acc_type, min_vals=None, max_vals=None):
+        bv_idx = add_bv(raw_bytes, target)
+        acc = {
+            "bufferView": bv_idx,
+            "componentType": comp_type,
+            "count": count,
+            "type": acc_type,
+        }
+        if min_vals is not None and max_vals is not None:
+            acc["min"] = min_vals
+            acc["max"] = max_vals
+        idx = len(accessors)
+        accessors.append(acc)
+        return idx
+
+    def get_material_index(mat_name):
+        if mat_name not in mat_index_map:
+            mat_index_map[mat_name] = len(materials)
+            materials.append({
+                "name": mat_name,
+                "pbrMetallicRoughness": {
+                    "metallicFactor": 0.0,
+                    "roughnessFactor": 1.0,
+                },
+            })
+        return mat_index_map[mat_name]
+
+    root_nodes = []
+    for group_name, parts in groups:
+        child_indices = []
+        for part in parts:
+            pos = part["pos"]
+            norm = part["norm"]
+            uv = part["uv"]
+            col = part.get("col")
+            indices = part["idx"]
+
+            vert_count = len(pos) // 3
+            if len(pos) != vert_count * 3 or len(norm) != vert_count * 3 or len(uv) != vert_count * 2:
+                raise ValueError(f"{part['name']}: inconsistent attribute lengths")
+            if col is not None and len(col) != vert_count * 3:
+                raise ValueError(f"{part['name']}: inconsistent COLOR_0 length")
+            if len(indices) % 3 != 0:
+                raise ValueError(f"{part['name']}: triangle index count not divisible by 3")
+
+            pos_min, pos_max = _vec_min_max(pos, 3)
+            attrs = {
+                "POSITION": add_accessor(
+                    struct.pack(f"<{len(pos)}f", *pos),
+                    ARRAY_BUFFER, FLOAT, vert_count, "VEC3", pos_min, pos_max,
+                ),
+                "NORMAL": add_accessor(
+                    struct.pack(f"<{len(norm)}f", *norm),
+                    ARRAY_BUFFER, FLOAT, vert_count, "VEC3",
+                ),
+                "TEXCOORD_0": add_accessor(
+                    struct.pack(f"<{len(uv)}f", *uv),
+                    ARRAY_BUFFER, FLOAT, vert_count, "VEC2",
+                ),
+            }
+            if col is not None:
+                col_min, col_max = _vec_min_max(col, 3)
+                attrs["COLOR_0"] = add_accessor(
+                    struct.pack(f"<{len(col)}f", *col),
+                    ARRAY_BUFFER, FLOAT, vert_count, "VEC3", col_min, col_max,
+                )
+
+            max_idx = max(indices) if indices else 0
+            if vert_count > 65535 or max_idx > 65535:
+                idx_bytes = struct.pack(f"<{len(indices)}I", *indices)
+                idx_type = UNSIGNED_INT
+            else:
+                idx_bytes = struct.pack(f"<{len(indices)}H", *indices)
+                idx_type = UNSIGNED_SHORT
+
+            idx_acc = add_accessor(
+                idx_bytes, ELEMENT_ARRAY_BUFFER, idx_type, len(indices), "SCALAR",
+            )
+            mat_idx = get_material_index(part["material"])
+
+            mesh_idx = len(meshes)
+            meshes.append({
+                "name": part["name"],
+                "primitives": [{
+                    "attributes": attrs,
+                    "indices": idx_acc,
+                    "material": mat_idx,
+                    "mode": 4,
+                }],
+            })
+
+            node_idx = len(nodes)
+            nodes.append({
+                "name": part["name"],
+                "mesh": mesh_idx,
+                "extras": {"material": part["material"]},
+            })
+            child_indices.append(node_idx)
+
+        group_idx = len(nodes)
+        nodes.append({
+            "name": group_name,
+            "children": child_indices,
+        })
+        root_nodes.append(group_idx)
+
+    rem = len(bin_buf) % 4
+    if rem:
+        bin_buf.extend(b"\x00" * (4 - rem))
+
+    gltf = {
+        "asset": {
+            "version": "2.0",
+            "generator": "build_t7_assets.py (Blender 5.2)",
+        },
+        "scene": 0,
+        "scenes": [{"name": "T7Sculpted", "nodes": root_nodes}],
+        "nodes": nodes,
+        "materials": materials,
+        "meshes": meshes,
+        "accessors": accessors,
+        "bufferViews": buffer_views,
+        "buffers": [{"byteLength": len(bin_buf)}],
+    }
+
+    json_bytes = bytearray(json.dumps(gltf, separators=(",", ":"), ensure_ascii=True).encode("utf-8"))
+    jrem = len(json_bytes) % 4
+    if jrem:
+        json_bytes.extend(b" " * (4 - jrem))
+
+    total_len = 12 + 8 + len(json_bytes) + 8 + len(bin_buf)
+    header = struct.pack("<III", 0x46546C67, 2, total_len)
+    json_hdr = struct.pack("<II", len(json_bytes), 0x4E4F534A)
+    bin_hdr = struct.pack("<II", len(bin_buf), 0x004E4942)
+    return header + json_hdr + bytes(json_bytes) + bin_hdr + bytes(bin_buf)
+
+
 def main():
     clear_scene()
 
@@ -1203,38 +1392,32 @@ def main():
     sill_snow = build_sill_snow()
     cabin_icicles = build_cabin_icicles(front_eave, porch_eave)
 
-    bundle = {
-        "version": 1,
-        "assets": {
-            "topperStar": {
-                "parts": [star_body, star_filigree, star_crystal, star_coil],
-            },
-            "cabinSnow": {
-                "parts": [roof_snow, porch_snow, chimney_snow, sill_snow, cabin_icicles],
-                "meta": {
-                    "frontEave": front_eave,
-                    "frontPorchEave": porch_eave,
-                },
-            },
-        },
-    }
+    groups = [
+        ("topperStar", [star_body, star_filigree, star_crystal, star_coil]),
+        ("cabinSnow", [roof_snow, porch_snow, chimney_snow, sill_snow, cabin_icicles]),
+    ]
 
     os.makedirs(os.path.dirname(OUT_PATH), exist_ok=True)
-    raw = json.dumps(bundle, separators=(",", ":")).encode("utf-8")
+    glb = pack_glb(groups)
     with open(OUT_PATH, "wb") as f:
-        f.write(raw)
-    gz = gzip.compress(raw, compresslevel=9)
+        f.write(glb)
 
-    print("=== T7 Asset Bundle Built ===")
+    print("=== T7 Sculpted GLB Built (uncompressed) ===")
     print(f"Output: {OUT_PATH}")
-    print(f"Raw:    {len(raw) / 1024:.1f} KB")
-    print(f"Gzip-9: {len(gz) / 1024:.1f} KB")
-    for asset_name, asset in bundle["assets"].items():
-        print(f"  Asset: {asset_name}")
-        for p in asset["parts"]:
+    print(f"Raw:    {len(glb) / 1024:.2f} KB ({len(glb)} bytes)")
+    for group_name, parts in groups:
+        print(f"  Group: {group_name}")
+        for p in parts:
             verts = len(p["pos"]) // 3
             tris = len(p["idx"]) // 3
-            print(f"    - {p['name']:<16} mat={p['material']:<10} verts={verts:<5} tris={tris}")
+            col = p.get("col")
+            if col is not None:
+                cmin = min(col)
+                cmax = max(col)
+                col_info = f"COLOR_0=[{cmin:.3f},{cmax:.3f}]"
+            else:
+                col_info = "COLOR_0=none"
+            print(f"    - {p['name']:<16} mat={p['material']:<10} verts={verts:<5} tris={tris:<5} {col_info}")
 
 
 if __name__ == "__main__":

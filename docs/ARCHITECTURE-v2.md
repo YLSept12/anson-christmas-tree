@@ -18,16 +18,16 @@ v2 在**完整保留 v1 全部功能、3D 画面、13 个彩蛋、4 套主题与
 |---|---|---|
 | 仓库形态 | 单仓库 npm workspaces：`apps/server` + `apps/web` + `packages/shared` | 单体进程、Docker Compose 启动，不上微服务/K8s |
 | 语言 | TypeScript `strict` | `packages/shared` 放 Zod schema、挂饰类型/颜色、高度档位算法、字数上限——前后端唯一契约 |
-| 前端构建 | Vite | 内容哈希文件名、代码分割、长期强缓存，彻底移除手工 `?v=` 查询参数 |
+| 前端构建 | Vite | 内容哈希文件名、代码分割（独立 `three` / `preact` 长缓存 chunk 与按需懒加载 `GLTFLoader` / `meshopt_decoder`）、长期强缓存，彻底移除手工 `?v=` 查询参数 |
 | UI | Preact + Signals | 仅包裹 DOM 面板/抽屉/弹窗与管理台；WebGL `<canvas>`、指针手势、渲染循环一律位于 Preact 之外 |
-| 样式 | Tailwind CSS v4 | 使用 `@theme` 承载 CSS 设计变量，完整迁移现有 4 套冬夜主题 |
-| 3D 引擎 | 原生 Three.js（npm 引入，不换 R3F） | 子系统统一 `{ build, update, dispose }`，资产统一注册表，`apps/web` 业务层只碰窄 facade；现有 27 个场景模块搬运加类型，不重写 |
-| 音频 | 原生 WebAudio 程序化合成 | 保留原 BGM、隐藏八音盒与交互音效，补齐统一音量总线与生命周期管理 |
-| 资产管线 | Blender Python 脚本（资产即代码）+ 经核验 CC0 模型 | `gltf-transform` **Meshopt** 压缩几何；**不做 KTX2**（当前贴图仅占 8–11%，后续增大再上 WebP）；Meshopt WASM 随产物自托管（CSP 显式允许 `'wasm-unsafe-eval'`）；中文字体使用 `cn-font-split` 做 `unicode-range` 分片自托管（兼顾首屏体积与任意用户输入汉字） |
-| 后端框架 | Node 24 LTS + Hono + Zod | 照片上传改为 `multipart/form-data`；延续既有二进制魔数校验（JPEG/PNG/WebP）、HMAC 令牌、常量时间比较、严格 CSP 与分级限流 |
-| 数据存储 | SQLite（WAL）+ `better-sqlite3` + Drizzle | schema 即类型 + 编号迁移；封装 `db` 仓储接口（待 `node:sqlite` 稳定后可零痛切换）；照片文件仍存 `DATA_DIR/photos/`；题库与小屋密码哈希等可编辑配置落入 `DATA_DIR`（SQLite `settings` 表） |
-| 实时同步 | SSE 推送增量事件（`/api/events`） | 25s 心跳、断线重连与 `visibilitychange` 回前台拉全量快照、`SIGTERM` 主动关闭连接；GET 保留 `ETag`；SSE 异常自动降级 15s 轮询；Caddy 对 SSE 路由关闭压缩缓冲并设 `flush_interval -1` |
-| 管理员认证 | **Passkey 主力** + **密码 + TOTP 兜底** + **8 个一次性恢复码** | 首次启动向导完成初始化；支持绑定手机 + 电脑多把 Passkey；微信内置浏览器等不支持 WebAuthn 环境自动折叠 Passkey、直出密码 + TOTP；密码哈希优先采用 Argon2id（或 Node 24 原生 `crypto.scrypt` 以减少 native 编译依赖，最终以阶段 2 实现为准）；TOTP 6 位码严格限流；session 使用 `HttpOnly + Secure + SameSite=Strict` Cookie 并校验 `Origin`/`Sec-Fetch-Site`；服务端提供 `admin:reset` CLI 命令作 SSH 终极兜底 |
+| 样式 | 原生 CSS 变量（SSOT） | `app.css` 的 `:root` 与 `[data-theme="..."]` 作为 4 套冬夜主题唯一来源（已移除未使用的 Tailwind 依赖）；`admin.css` 仅载入轻量英文字体、免去阻塞中文字体 CSS |
+| 3D 引擎 | 原生 Three.js（npm 引入，不换 R3F） | 资产统一注册表（`apps/web/src/scene/assets.ts`），`apps/web` 业务层只碰窄 `SceneFacade`；现有 28 个场景与挂饰模块搬运并统一生命周期清理，不推倒重写 |
+| 音频 | 原生 WebAudio 程序化合成 | 保留原 BGM、隐藏八音盒与交互音效，补齐统一音量总线、后台切回防暴音与生命周期管理 |
+| 资产管线 | Blender 5.2 无头脚本（资产即代码）+ 经核验 CC0 模型 | 全部 3 个运行时 3D 包（`t7-sculpted.glb`、`clearing-props.glb`、`sleigh.glb`）统一经 `gltf-transform` **Meshopt**（`FILTER` 模式）无损压缩；**不做 KTX2**；Meshopt WASM 随产物自托管（CSP 显式允许 `'wasm-unsafe-eval'`）；中英文字体采用 Fontsource `unicode-range` 分片自托管（`Noto Serif SC` 400/600 两档字重 + 英文字体独立 `fonts-en.css`） |
+| 后端框架 | Node 24 LTS + Hono + Zod | 照片上传改为 `multipart/form-data`；延续既有二进制魔数校验（JPEG/PNG/WebP）、HMAC 令牌、常量时间比较、严格 CSP、写接口 CSRF 校验、CSV 公式注入防护与分级限流 |
+| 数据存储 | SQLite（WAL）+ `better-sqlite3` + Drizzle | schema 即类型 + 编号迁移；封装 `db` 仓储接口（待 `node:sqlite` 稳定后可零痛切换）；挂饰配额采用 `IMMEDIATE` 事务原子检查写入；照片文件仍存 `DATA_DIR/photos/`；题库与小屋密码哈希等可编辑配置落入 `DATA_DIR`（SQLite `settings` 表） |
+| 实时同步 | SSE 推送增量事件（`/api/events`） | 25s 心跳、单 IP（6）/ 全局（200）并发连接上限、断线重连与 `visibilitychange` 回前台拉全量快照、`SIGTERM` 主动关闭连接；GET 保留 `ETag`；SSE 异常自动降级 15s 轮询；Caddy 对 SSE 路由关闭压缩缓冲并设 `flush_interval -1` |
+| 管理员认证 | **Passkey 主力** + **密码 + TOTP 兜底** + **8 个一次性恢复码** | 首次启动向导完成初始化（错码保留 `setupToken` 并受限流保护）；支持绑定手机 + 电脑多把 Passkey；微信内置浏览器等不支持 WebAuthn 环境自动折叠 Passkey、直出密码 + TOTP；密码哈希采用 Node 24 原生 `crypto.scrypt`；TOTP 6 位码防重放并严格限流；session 使用 `HttpOnly + Secure + SameSite=Strict` Cookie、登录自动清理过期会话并校验 `Origin`/`Sec-Fetch-Site`；服务端提供 `admin:reset` CLI 命令作 SSH 终极兜底 |
 | 访客身份 | 服务端签发 `HttpOnly` 设备 Cookie | 设 `SameSite=Lax`（兼容微信聊天跳转首跳携带 Cookie）；装饰/信件配额与答题通过令牌绑定其上，替代客户端自造 `deviceId`；通过轻量接口回显 `{ canDecorate, maxTier, remainingQuota }`，绝不向前端暴露原始 `deviceId` |
 | 质量与测试 | Vitest + Playwright + Biome + `tsc --noEmit` | Vitest 覆盖领域单测与 Hono `app.request()` 路由集成；Playwright 覆盖 `360×640 / 390×844 / 430×932 / 1280×800` 截图基线与移动触控仿真 |
 | CI/CD | GitHub Actions | `typecheck → Biome → Vitest → Playwright → 构建镜像推 GHCR`；生产服务器仅执行 `docker compose pull && docker compose up -d` |
@@ -69,7 +69,7 @@ anson-christmas-tree/
 │           ├── core/           # api 客户端、SSE 同步、signals store、storage
 │           ├── ui/             # 面板/抽屉管理器（sheets）、toast、数字键盘等基础组件
 │           ├── features/       # quiz / decorate / letter / cabin / arrange / eggs / card / photo-save
-│           └── scene/          # Three.js 场景 facade + 27 个子系统模块（从 v1 迁入）
+│           └── scene/          # Three.js 场景 facade + 28 个场景与挂饰模块（从 v1 迁入）
 ├── tools/                      # Blender 5.2 无头资产脚本与 CC0 源清单（SOURCES.md）
 ├── docker/
 │   ├── Dockerfile              # 多阶段构建（node:24-slim）

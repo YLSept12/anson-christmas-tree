@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { glowSprite, windowTexture, snowTexture, cabinLogTextures, logEndTexture, stoneMasonryTextures, roofShingleTextures } from './textures.js';
 import { LAYOUT } from './layout.js';
 import { GeoBucket, standard, physical, registerEnvMaterial } from './pbr.js';
-import { loadAssetBundle, loadGLB, buildGeometry, disposeObjectGeometries } from './meshLoader.js';
+import { loadGLB, disposeObjectGeometries } from './meshLoader.js';
 import { ASSET_URLS } from '../../assets.js';
 
 // Subtle stripe-free powdery snow tangent-normal map for close-up roof drifts.
@@ -65,7 +65,7 @@ function powderSnowNormalTexture() {
 }
 
 function makeIcicleGeometry() {
-  // Slender procedural fallback profile used only if t7-meshes.json fails to load.
+  // Slender procedural fallback profile used only if t7-sculpted.glb fails to load.
   const pts = [
     new THREE.Vector2(0.0, 1.0),
     new THREE.Vector2(0.019, 0.96),
@@ -173,22 +173,6 @@ function createIceMaterial({ useVertexColor = false } = {}) {
       }
     `,
   });
-}
-
-function sampleEaveCurve(points, u) {
-  const n = points.length;
-  if (!n) return null;
-  if (n === 1) return points[0];
-  const f = THREE.MathUtils.clamp(u, 0, 1) * (n - 1);
-  const i0 = Math.min(n - 2, Math.floor(f));
-  const i1 = i0 + 1;
-  const t = f - i0;
-  const a = points[i0], b = points[i1];
-  return [
-    a[0] + (b[0] - a[0]) * t,
-    a[1] + (b[1] - a[1]) * t,
-    a[2] + (b[2] - a[2]) * t,
-  ];
 }
 
 function populateIcicles(mesh, count, seedStart, sampler, minLen, maxLen, widthMin, widthMax, clusterFreq, skipXAbs = 0) {
@@ -360,7 +344,7 @@ export function buildCabin(ctx) {
   }
 
   // Slender transparent Fresnel ice crystal icicles (procedural fallback swapped
-  // for Blender-sculpted irregular clusters when t7-meshes.json finishes loading).
+  // for Blender-sculpted irregular clusters when t7-sculpted.glb finishes loading).
   const iceFallbackMat = createIceMaterial({ useVertexColor: false });
   const iceSculptedMat = createIceMaterial({ useVertexColor: true });
   const icicleGeo = makeIcicleGeometry();
@@ -579,21 +563,27 @@ export function buildCabin(ctx) {
     ctx.smoke.push({ sprite: s, phase: i / smokeCount });
   }
 
-  // Asynchronously swap procedural cabin snow for the Blender-sculpted snow bundle
-  // and snap icicles to the exact scalloped eave overhang contours.
+  // Asynchronously swap procedural cabin snow and icicles for the Blender-sculpted GLB.
   ctx.cabinSnowAssetLoaded = false;
-  loadAssetBundle(ASSET_URLS.t7Meshes).then((bundle) => {
-    const asset = bundle && bundle.assets && bundle.assets.cabinSnow;
-    if (!asset || !Array.isArray(asset.parts) || !asset.parts.length) return;
-    if (ctx.disposed || !ctx.cabin) return;
+  loadGLB(ASSET_URLS.t7Sculpted).then((gltf) => {
+    if (!gltf || !gltf.scene || ctx.disposed || !ctx.cabin) return;
 
+    const snowParts = [
+      { name: 'main-roof-snow', material: 'roofSnow' },
+      { name: 'porch-snow', material: 'snow' },
+      { name: 'chimney-snow', material: 'snow' },
+      { name: 'sill-snow', material: 'snow' },
+      { name: 'cabin-icicles', material: 'ice' },
+    ];
     const snowGroup = new THREE.Group();
     snowGroup.name = 'cabin-snow-sculpted';
     let built = 0;
     let hasSculptedIcicles = false;
-    for (const part of asset.parts) {
-      const geo = buildGeometry(part);
-      if (!geo) continue;
+    for (const part of snowParts) {
+      const src = gltf.scene.getObjectByName(part.name);
+      if (!src || !src.isMesh || !src.geometry) continue;
+      // Clone geometry so scene.dispose() never mutates the shared _glbCache scene.
+      const geo = src.geometry.clone();
       const hasCol = !!geo.getAttribute('color');
       let mat;
       if (part.material === 'ice') {
@@ -630,22 +620,6 @@ export function buildCabin(ctx) {
       cabin.remove(porchIcicles);
       icicleGeo.dispose();
       iceFallbackMat.dispose();
-    } else {
-      const meta = asset.meta || {};
-      if (Array.isArray(meta.frontEave) && meta.frontEave.length >= 2) {
-        populateIcicles(
-          icicles, icCount, 0x1c1c1e,
-          (u) => sampleEaveCurve(meta.frontEave, u),
-          0.06, 0.38, 0.72, 1.15, 4.6, 1.06,
-        );
-      }
-      if (Array.isArray(meta.frontPorchEave) && meta.frontPorchEave.length >= 2) {
-        populateIcicles(
-          porchIcicles, porchIcCount, 0x2c4f6e,
-          (u) => sampleEaveCurve(meta.frontPorchEave, u),
-          0.05, 0.25, 0.65, 1.05, 3.2,
-        );
-      }
     }
     ctx.cabinSnowAssetLoaded = true;
   });

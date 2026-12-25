@@ -30,7 +30,7 @@
 
 ## 架构概览（v2）
 
-- **单仓 npm workspaces**：`packages/shared`（Zod schema、挂饰枚举、高度分档唯一契约）+ `apps/server`（Node 24 + Hono + SQLite WAL / `better-sqlite3` + Drizzle）+ `apps/web`（Vite + Preact + Signals + Tailwind CSS v4 + 原生 Three.js）。
+- **单仓 npm workspaces**：`packages/shared`（Zod schema、挂饰枚举、高度分档唯一契约）+ `apps/server`（Node 24 + Hono + SQLite WAL / `better-sqlite3` + Drizzle）+ `apps/web`（Vite + Preact + Signals + 原生 CSS 变量 + 原生 Three.js）。
 - **严格边界**：后端 `routes → domain → infra` 单向依赖；前端不引用服务端源码；Preact 仅管理 DOM 面板与管理台，WebGL `<canvas>` 与渲染循环位于 Preact 之外，通过窄 Facade 通信。
 - **详细规范**：见 [docs/ARCHITECTURE-v2.md](docs/ARCHITECTURE-v2.md)。
 

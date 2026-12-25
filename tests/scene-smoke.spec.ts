@@ -188,13 +188,32 @@ for (const vp of VIEWPORTS) {
         { timeout: 45_000 },
       );
 
-      // Wait for primary 3D assets to finish downloading.
+      // Wait for primary 3D assets to finish downloading and mounting.
       await expect
-        .poll(() => assetResponses.get('/assets/t7-meshes.json'), { timeout: 20_000 })
+        .poll(() => assetResponses.get('/assets/t7-sculpted.glb'), { timeout: 20_000 })
         .toBe(200);
       await expect
         .poll(() => assetResponses.get('/assets/clearing-props.glb'), { timeout: 20_000 })
         .toBe(200);
+      await page.waitForFunction(
+        () => {
+          const w = window as unknown as {
+            __xtree?: {
+              scene?: {
+                inner?: {
+                  starAssetLoaded?: boolean;
+                  cabinSnowAssetLoaded?: boolean;
+                };
+              } | null;
+            };
+          };
+          return Boolean(
+            w.__xtree?.scene?.inner?.starAssetLoaded === true &&
+              w.__xtree?.scene?.inner?.cabinSnowAssetLoaded === true,
+          );
+        },
+        { timeout: 20_000 },
+      );
 
       // Lock the settled hero angle matching capture-v1-baseline.mjs.
       const snapshot = await page.evaluate(
@@ -380,8 +399,30 @@ test('Meshopt GLB assets load under strict CSP including lazy sleigh.glb', async
     }
 
     await expect
+      .poll(() => assetResponses.get('/assets/t7-sculpted.glb'), { timeout: 20_000 })
+      .toBe(200);
+    await expect
       .poll(() => assetResponses.get('/assets/clearing-props.glb'), { timeout: 20_000 })
       .toBe(200);
+    await page.waitForFunction(
+      () => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: {
+              inner?: {
+                starAssetLoaded?: boolean;
+                cabinSnowAssetLoaded?: boolean;
+              };
+            } | null;
+          };
+        };
+        return Boolean(
+          w.__xtree?.scene?.inner?.starAssetLoaded === true &&
+            w.__xtree?.scene?.inner?.cabinSnowAssetLoaded === true,
+        );
+      },
+      { timeout: 20_000 },
+    );
     expect(assetResponses.has('/assets/sleigh.glb')).toBe(false);
 
     await page.evaluate(
