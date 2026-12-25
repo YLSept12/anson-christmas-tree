@@ -31,27 +31,3 @@ export function ornamentTypeLabel(type: string): string {
 export function ornamentColorLabel(color: string): string {
   return ORNAMENT_COLOR_META.find((c) => c.key === color)?.label ?? color;
 }
-
-export async function copyToClipboard(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Fall through to legacy textarea copy
-  }
-  try {
-    const area = document.createElement('textarea');
-    area.value = text;
-    area.setAttribute('readonly', '');
-    area.className = 'sr-only-input';
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand('copy');
-    area.remove();
-    return ok;
-  } catch {
-    return false;
-  }
-}

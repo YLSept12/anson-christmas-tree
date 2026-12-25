@@ -156,6 +156,42 @@ async function waitSceneReady(page: Page, waitAssets = false): Promise<void> {
   );
 }
 
+async function lockOrbitView(page: Page, view: ViewCandidate): Promise<void> {
+  await page.evaluate(async (v) => {
+    const w = window as unknown as {
+      __xtree?: {
+        scene?: {
+          setAutoRotate: (on: boolean) => void;
+          orbit: {
+            azimuth: number;
+            tAz: number;
+            polar: number;
+            tPol: number;
+            dist: number;
+            tDist: number;
+          };
+        } | null;
+      };
+    };
+    const sc = w.__xtree?.scene;
+    if (!sc) return;
+    const apply = () => {
+      sc.setAutoRotate(false);
+      sc.orbit.azimuth = v.az;
+      sc.orbit.tAz = v.az;
+      sc.orbit.polar = v.pol;
+      sc.orbit.tPol = v.pol;
+      sc.orbit.dist = v.dist;
+      sc.orbit.tDist = v.dist;
+    };
+    for (let f = 0; f < 2; f++) {
+      apply();
+      await new Promise<void>((r) => requestAnimationFrame(() => r()));
+    }
+    apply();
+  }, view);
+}
+
 async function findPickPoint(
   page: Page,
   targetKinds: readonly string[],
@@ -168,7 +204,7 @@ async function findPickPoint(
     xMin?: number;
     xMax?: number;
   } = {},
-): Promise<{ x: number; y: number; hit: PickTarget }> {
+): Promise<{ x: number; y: number; hit: PickTarget; view: ViewCandidate }> {
   const result = await page.evaluate(
     async ({ kinds, candidates, scanOpts }) => {
       const w = window as unknown as {
@@ -189,33 +225,91 @@ async function findPickPoint(
       };
       const sc = w.__xtree?.scene;
       if (!sc) return null;
-      sc.setAutoRotate(false);
-      const step = scanOpts.step ?? 18;
-      const xMin = scanOpts.xMin ?? 20;
-      const xMax = scanOpts.xMax ?? window.innerWidth - 20;
-      const yMin = scanOpts.yMin ?? 76;
-      const yMax = scanOpts.yMax ?? window.innerHeight - 130;
-
-      for (const v of candidates) {
+      const lockView = (v: { az: number; pol: number; dist: number }) => {
+        sc.setAutoRotate(false);
         sc.orbit.azimuth = v.az;
         sc.orbit.tAz = v.az;
         sc.orbit.polar = v.pol;
         sc.orbit.tPol = v.pol;
         sc.orbit.dist = v.dist;
         sc.orbit.tDist = v.dist;
+      };
+      const step = scanOpts.step ?? 18;
+      const xMin = scanOpts.xMin ?? 20;
+      const xMax = scanOpts.xMax ?? window.innerWidth - 20;
+      const yMin = scanOpts.yMin ?? 76;
+      const yMax = scanOpts.yMax ?? window.innerHeight - 130;
+
+      const isCanvasHit = (px: number, py: number): { kind: string; id?: string } | null => {
+        const ndcY = 1 - (py / window.innerHeight) * 2;
+        if (scanOpts.minNdcY !== undefined && ndcY <= scanOpts.minNdcY) return null;
+        const el = document.elementFromPoint(px, py);
+        if (!el || el.tagName !== 'CANVAS') return null;
+        const hit = sc.pickClient(px, py);
+        return kinds.includes(hit.kind) ? hit : null;
+      };
+
+      for (const v of candidates) {
         for (let f = 0; f < 3; f++) {
+          lockView(v);
           await new Promise<void>((r) => requestAnimationFrame(() => r()));
         }
+        lockView(v);
         for (let y = yMin; y <= yMax; y += step) {
           const ndcY = 1 - (y / window.innerHeight) * 2;
           if (scanOpts.minNdcY !== undefined && ndcY <= scanOpts.minNdcY) continue;
           for (let x = xMin; x <= xMax; x += step) {
-            const el = document.elementFromPoint(x, y);
-            if (!el || el.tagName !== 'CANVAS') continue;
-            const hit = sc.pickClient(x, y);
-            if (kinds.includes(hit.kind)) {
-              return { x, y, hit: { kind: hit.kind, ...(hit.id ? { id: hit.id } : {}) } };
+            const firstHit = isCanvasHit(x, y);
+            if (!firstHit) continue;
+
+            const rxMin = Math.max(xMin, x - 24);
+            const rxMax = Math.min(xMax, x + 24);
+            const ryMin = Math.max(yMin, y - 24);
+            const ryMax = Math.min(yMax, y + 24);
+            const samples: Array<{ x: number; y: number; hit: { kind: string; id?: string } }> = [];
+            for (let ry = ryMin; ry <= ryMax; ry += 6) {
+              for (let rx = rxMin; rx <= rxMax; rx += 6) {
+                const localHit = isCanvasHit(rx, ry);
+                if (localHit) samples.push({ x: rx, y: ry, hit: localHit });
+              }
             }
+            if (samples.length === 0) {
+              samples.push({ x, y, hit: firstHit });
+            }
+
+            let sumX = 0;
+            let sumY = 0;
+            for (const s of samples) {
+              sumX += s.x;
+              sumY += s.y;
+            }
+            const cx = Math.round(sumX / samples.length);
+            const cy = Math.round(sumY / samples.length);
+
+            let best = samples[0] ?? { x, y, hit: firstHit };
+            const centroidHit = isCanvasHit(cx, cy);
+            if (centroidHit) {
+              best = { x: cx, y: cy, hit: centroidHit };
+            } else {
+              let bestDistSq = Number.POSITIVE_INFINITY;
+              for (const s of samples) {
+                const dx = s.x - cx;
+                const dy = s.y - cy;
+                const d2 = dx * dx + dy * dy;
+                if (d2 < bestDistSq) {
+                  bestDistSq = d2;
+                  best = s;
+                }
+              }
+            }
+
+            lockView(v);
+            return {
+              x: best.x,
+              y: best.y,
+              hit: { kind: best.hit.kind, ...(best.hit.id ? { id: best.hit.id } : {}) },
+              view: v,
+            };
           }
         }
       }
@@ -553,46 +647,113 @@ test('all 13 easter eggs via real interactions and 4 T11 snow micro-interactions
     ];
 
     // --- 4 T11 snow micro-interactions + snowman / gift / mascot smoke ---
-    const lampPt = await findPickPoint(page, ['streetlamp'], propViews, {
-      step: 14,
-      xMin: 680,
-      xMax: 1260,
-      yMin: 180,
-      yMax: 720,
+    // Record real rendered .toast-text mutations in-page so 2s auto-dismiss toasts
+    // are never missed on slow 2-vCPU CI frames between polling checks.
+    await page.evaluate(() => {
+      const w = window as unknown as {
+        __seenToasts?: string[];
+        __toastObserver?: MutationObserver;
+      };
+      const seen: string[] = [];
+      const record = () => {
+        const text = document.querySelector('#toast .toast-text')?.textContent?.trim();
+        if (text && seen[seen.length - 1] !== text) {
+          seen.push(text);
+        }
+      };
+      record();
+      const observer = new MutationObserver(record);
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+      });
+      w.__seenToasts = seen;
+      w.__toastObserver = observer;
     });
-    const expectedLampSequence = [
-      { mode: 1, text: '灯效 · 金色流光' },
-      { mode: 2, text: '灯效 · 复古彩灯' },
-      { mode: 0, text: '灯效 · 暖金星芒' },
-    ] as const;
-    for (const step of expectedLampSequence) {
-      await page.mouse.click(lampPt.x, lampPt.y);
+
+    try {
+      const lampPt = await findPickPoint(page, ['streetlamp'], propViews, {
+        step: 14,
+        xMin: 680,
+        xMax: 1260,
+        yMin: 180,
+        yMax: 720,
+      });
+      const expectedLampSequence = [
+        { mode: 1, text: '灯效 · 金色流光' },
+        { mode: 2, text: '灯效 · 复古彩灯' },
+        { mode: 0, text: '灯效 · 暖金星芒' },
+      ] as const;
+      for (const step of expectedLampSequence) {
+        await lockOrbitView(page, lampPt.view);
+        const beforeCount = await page.evaluate(
+          () => ((window as unknown as { __seenToasts?: string[] }).__seenToasts ?? []).length,
+        );
+        await page.mouse.click(lampPt.x, lampPt.y);
+        await expect
+          .poll(() =>
+            page.evaluate(() => {
+              const w = window as unknown as {
+                __xtree?: {
+                  scene?: { getDebugSnapshot?: () => { treeLightMode: number } } | null;
+                };
+              };
+              return w.__xtree?.scene?.getDebugSnapshot?.().treeLightMode;
+            }),
+          )
+          .toBe(step.mode);
+        await expect
+          .poll(() =>
+            page.evaluate(
+              ({ start, expected }) => {
+                const seen = (window as unknown as { __seenToasts?: string[] }).__seenToasts ?? [];
+                return seen.slice(start).some((text) => text.includes(expected));
+              },
+              { start: beforeCount, expected: step.text },
+            ),
+          )
+          .toBe(true);
+      }
+
+      const cocoaPt = await findPickPoint(
+        page,
+        ['cocoa'],
+        [
+          { az: 0.5, pol: 1.3, dist: 10.2 },
+          { az: 0.9, pol: 1.24, dist: 9.2 },
+          { az: 1.25, pol: 1.22, dist: 8.6 },
+          { az: 0.25, pol: 1.28, dist: 9.4 },
+        ],
+        { step: 10, xMin: 560, xMax: 1260, yMin: 260, yMax: 730 },
+      );
+      await lockOrbitView(page, cocoaPt.view);
+      const cocoaBeforeCount = await page.evaluate(
+        () => ((window as unknown as { __seenToasts?: string[] }).__seenToasts ?? []).length,
+      );
+      await page.mouse.click(cocoaPt.x, cocoaPt.y);
       await expect
         .poll(() =>
-          page.evaluate(() => {
-            const w = window as unknown as {
-              __xtree?: { scene?: { getDebugSnapshot?: () => { treeLightMode: number } } | null };
-            };
-            return w.__xtree?.scene?.getDebugSnapshot?.().treeLightMode;
-          }),
+          page.evaluate(
+            ({ start, expected }) => {
+              const seen = (window as unknown as { __seenToasts?: string[] }).__seenToasts ?? [];
+              return seen.slice(start).some((text) => text.includes(expected));
+            },
+            { start: cocoaBeforeCount, expected: '热可可还是温的' },
+          ),
         )
-        .toBe(step.mode);
-      await expect(page.locator('.toast-text')).toContainText(step.text);
+        .toBe(true);
+    } finally {
+      await page.evaluate(() => {
+        const w = window as unknown as {
+          __seenToasts?: string[];
+          __toastObserver?: MutationObserver;
+        };
+        w.__toastObserver?.disconnect();
+        w.__toastObserver = undefined;
+        w.__seenToasts = undefined;
+      });
     }
-
-    const cocoaPt = await findPickPoint(
-      page,
-      ['cocoa'],
-      [
-        { az: 0.5, pol: 1.3, dist: 10.2 },
-        { az: 0.9, pol: 1.24, dist: 9.2 },
-        { az: 1.25, pol: 1.22, dist: 8.6 },
-        { az: 0.25, pol: 1.28, dist: 9.4 },
-      ],
-      { step: 10, xMin: 560, xMax: 1260, yMin: 260, yMax: 730 },
-    );
-    await page.mouse.click(cocoaPt.x, cocoaPt.y);
-    await expect(page.locator('.toast-text')).toContainText('热可可还是温的');
 
     const robinPt = await findPickPoint(
       page,

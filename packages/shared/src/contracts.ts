@@ -52,8 +52,7 @@ export const DEVICE_COOKIE_MAX_AGE_SECONDS = 365 * 24 * 60 * 60;
 export const QUIZ_COOKIE_MAX_AGE_SECONDS = Math.floor(TOKEN_TTL_MS / 1000);
 export const ADMIN_SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
 
-export const RECOVERY_CODE_COUNT = 8;
-export const MIN_ADMIN_PASSWORD_LENGTH = 10;
+export const MIN_ADMIN_PASSWORD_LENGTH = 8;
 export const MAX_QUIZ_BODY_BYTES = 64 * 1024;
 
 export const PHOTO_FILE_RE = /^[0-9a-f-]{36}\.(jpg|png|webp)$/;
@@ -233,31 +232,19 @@ export interface AuthStatusResponse {
   initialized: boolean;
   authenticated: boolean;
   passkeyCount: number;
-  hasTotp: boolean;
 }
 
-export interface AdminSetupBeginResponse {
-  setupToken: string;
-  totpSecret: string;
-  otpauthUri: string;
-  issuer: string;
-  accountName: string;
-}
-
-export interface AdminSetupCompleteRequest {
-  setupToken: string;
+export interface AdminSetupRequest {
   password: string;
-  totpCode: string;
 }
 
-export interface AdminSetupCompleteResponse {
+export interface AdminSetupResponse {
   ok: true;
-  recoveryCodes: string[];
 }
 
-export type AdminLoginRequest =
-  | { password: string; totpCode: string; recoveryCode?: undefined }
-  | { password: string; recoveryCode: string; totpCode?: undefined };
+export interface AdminLoginRequest {
+  password: string;
+}
 
 export interface AdminPasskeyInfo {
   id: string;

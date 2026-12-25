@@ -36,11 +36,11 @@
 
 ## 管理员认证与题库配置
 
-首次启动后访问 `/admin` 会进入**初始化向导**，设置强密码（≥10 位）并绑定 TOTP 验证器，系统会生成 **8 个一次性恢复码**；登录后可绑定手机与电脑多把 **Passkey**。微信内置浏览器等不支持 WebAuthn 的环境会自动折叠 Passkey，直出密码 + TOTP 兜底表单。
+首次启动后访问 `/admin` 会进入**一步初始化向导**，设置主密码（≥8 位）即可直接进入管理台；登录后可绑定手机与电脑多把 **Passkey** 实现无密码一键登录。微信内置浏览器等不支持 WebAuthn 的环境会自动折叠 Passkey，直出主密码登录表单。
 
 题目与答案仅保存在服务器端的 SQLite `settings` 表（首次启动可从 `config/quiz.json` 或 `config/quiz.example.json` 播种，答案永远不会下发至访客浏览器）；小屋 6 位密码仅保存 SHA-256 哈希。登录 `/admin` 后可在「设置」页签可视化编辑题目、JSON 批量导入或修改小屋密码，即时生效无需重启。
 
-若遗失全部登录方式，可通过 SSH 执行终极重置命令（保留全部业务数据，仅清空管理员凭据/Passkey/恢复码/会话，重置后重开 `/admin` 重新初始化）：
+若遗失全部登录方式，可通过 SSH 执行终极重置命令（保留全部业务数据，仅清空管理员凭据/Passkey/会话，重置后重开 `/admin` 重新设置主密码）：
 
 ```bash
 # 本地 / 源码环境
@@ -108,7 +108,7 @@ npm run assets:optimize              # 使用 Meshopt 压缩 runtime GLB 资产�
    ```bash
    curl -fsS https://你的域名/api/health
    ```
-   打开 `https://你的域名/admin` 完成首次向导并妥善保存 8 个恢复码。
+   打开 `https://你的域名/admin` 完成首次初始化（设置 ≥8 位主密码），登录后按需绑定 Passkey。
 4. **从 v1 JSON 数据无损迁移（可选，幂等可重跑）**：
    ```bash
    # 本地 / 源码环境
@@ -143,9 +143,9 @@ npm run assets:optimize              # 使用 Meshopt 压缩 runtime GLB 资产�
 | 信箱与小屋 | `POST /api/letters` | 寄信（正文与署名仅管理员及小屋密码可见） |
 | 信箱与小屋 | `POST /api/cabin/letters` | 校验小屋 6 位密码并读取信件 |
 | 管理员认证 | `GET /api/auth/status` | 查询初始化与登录状态 |
-| 管理员认证 | `POST /api/auth/setup/*` | 首次初始化向导（密码 + TOTP + 恢复码） |
-| 管理员认证 | `POST /api/auth/passkey/*` | Passkey 注册与登录 |
-| 管理员认证 | `POST /api/auth/login` / `logout` | 密码 + TOTP / 恢复码兜底登录与退出 |
+| 管理员认证 | `POST /api/auth/setup` | 首次一步初始化（设置 ≥8 位主密码） |
+| 管理员认证 | `POST /api/auth/passkey/*` | Passkey 注册与一键登录 |
+| 管理员认证 | `POST /api/auth/login` / `logout` | 主密码登录与退出 |
 | 管理数据 | `GET / DELETE /api/admin/ornaments(/:id)` | 管理查看/删除装饰（删除相框联动清理磁盘相片） |
 | 管理数据 | `GET / DELETE /api/admin/letters(/:id)` | 管理查看/删除信件 |
 | 管理数据 | `GET / PUT /api/admin/quiz` | 管理查看与在线更新题库（免重启生效） |

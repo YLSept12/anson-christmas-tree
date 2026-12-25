@@ -8,6 +8,7 @@ import {
   MAX_PER_DEVICE,
   MAX_PHOTO_BYTES,
   MAX_TOTAL,
+  MIN_ADMIN_PASSWORD_LENGTH,
   ORNAMENT_COLORS,
   ORNAMENT_TYPES,
   SERVER_VERSION,
@@ -22,9 +23,8 @@ import {
   adminOrnamentsResponseSchema,
   adminPasskeyInfoSchema,
   adminQuizResponseSchema,
-  adminSetupBeginResponseSchema,
-  adminSetupCompleteRequestSchema,
-  adminSetupCompleteResponseSchema,
+  adminSetupRequestSchema,
+  adminSetupResponseSchema,
   authStatusResponseSchema,
   cabinLettersResponseSchema,
   cabinPinSchema,
@@ -59,6 +59,7 @@ describe('shared contracts', () => {
     expect(MAX_LETTERS_TOTAL).toBe(5000);
     expect(MAX_PHOTO_BYTES).toBe(256 * 1024);
     expect(TOKEN_TTL_MS).toBe(30 * 60 * 1000);
+    expect(MIN_ADMIN_PASSWORD_LENGTH).toBe(8);
   });
 });
 
@@ -353,49 +354,31 @@ describe('schemas', () => {
         initialized: true,
         authenticated: false,
         passkeyCount: 2,
-        hasTotp: true,
       }).success,
     ).toBe(true);
-
     expect(
-      adminSetupBeginResponseSchema.safeParse({
-        setupToken: 'tok-123',
-        totpSecret: 'JBSWY3DPEHPK3PXP',
-        otpauthUri: 'otpauth://totp/Anson:admin?secret=JBSWY3DPEHPK3PXP&issuer=Anson',
-        issuer: 'Anson',
-        accountName: 'admin',
-      }).success,
-    ).toBe(true);
-
-    expect(
-      adminSetupCompleteRequestSchema.safeParse({
-        setupToken: 'tok-123',
-        password: 'short',
-        totpCode: '123456',
+      authStatusResponseSchema.safeParse({
+        initialized: true,
+        authenticated: false,
+        passkeyCount: 2,
+        extra: true,
       }).success,
     ).toBe(false);
 
-    expect(
-      adminSetupCompleteResponseSchema.safeParse({
-        ok: true,
-        recoveryCodes: Array.from({ length: 8 }, (_, i) => `ABCD-EFG${i}`),
-      }).success,
-    ).toBe(true);
-
-    expect(adminLoginRequestSchema.safeParse({ password: 'pw', totpCode: '123456' }).success).toBe(
-      true,
+    expect(adminSetupRequestSchema.safeParse({ password: '1234567' }).success).toBe(false);
+    expect(adminSetupRequestSchema.safeParse({ password: '12345678' }).success).toBe(true);
+    expect(adminSetupRequestSchema.safeParse({ password: '12345678', extra: 'nope' }).success).toBe(
+      false,
     );
-    expect(
-      adminLoginRequestSchema.safeParse({ password: 'pw', recoveryCode: 'ABCD-EFGH' }).success,
-    ).toBe(true);
-    expect(adminLoginRequestSchema.safeParse({ password: 'pw' }).success).toBe(false);
-    expect(
-      adminLoginRequestSchema.safeParse({
-        password: 'pw',
-        totpCode: '123456',
-        recoveryCode: 'ABCD-EFGH',
-      }).success,
-    ).toBe(false);
+
+    expect(adminSetupResponseSchema.safeParse({ ok: true }).success).toBe(true);
+    expect(adminSetupResponseSchema.safeParse({ ok: true, extra: [] }).success).toBe(false);
+
+    expect(adminLoginRequestSchema.safeParse({ password: 'pw' }).success).toBe(true);
+    expect(adminLoginRequestSchema.safeParse({ password: '' }).success).toBe(false);
+    expect(adminLoginRequestSchema.safeParse({ password: 'pw', extra: '123456' }).success).toBe(
+      false,
+    );
 
     expect(
       adminPasskeyInfoSchema.safeParse({
