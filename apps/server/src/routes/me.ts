@@ -2,20 +2,24 @@ import { MAX_LETTERS_PER_DEVICE, MAX_PER_DEVICE, type VisitorMeResponse } from '
 import { Hono } from 'hono';
 import type { ServerConfig } from '../config.js';
 import { verifyQuizToken } from '../domain/crypto.js';
+import { isAdminAuthenticated } from '../http/admin-session.js';
 import { readQuizCookie, resolveVisitor } from '../http/visitor-cookie.js';
+import type { AdminStore } from '../infra/admin-store.js';
 import type { AppStore } from '../infra/store.js';
 
 export interface MeRouteDeps {
   readonly store: AppStore;
+  readonly adminStore: AdminStore;
   readonly config: ServerConfig;
   readonly now: () => number;
 }
 
-export function createMeRoute({ store, config, now }: MeRouteDeps): Hono {
+export function createMeRoute({ store, adminStore, config, now }: MeRouteDeps): Hono {
   const router = new Hono();
 
   router.get('/api/me', (c) => {
     c.header('Cache-Control', 'no-store');
+    const nowMs = now();
     const { deviceHash } = resolveVisitor(c, store, config);
     const quiz = store.settings.getQuizConfig();
     const quizToken = readQuizCookie(c);
@@ -25,10 +29,12 @@ export function createMeRoute({ store, config, now }: MeRouteDeps): Hono {
       deviceHash,
       quiz.questions.length,
       quiz.passScore,
-      now(),
+      nowMs,
     );
     const usedOrnaments = store.ornaments.countByDeviceHash(deviceHash);
     const usedLetters = store.letters.countByDeviceHash(deviceHash);
+    const isAdmin = isAdminAuthenticated(c, adminStore, nowMs);
+    const allowSimTime = !config.isProduction || isAdmin || config.allowSimTime;
 
     const remainingOrnaments = Math.max(0, MAX_PER_DEVICE - usedOrnaments);
     const remainingLetters = Math.max(0, MAX_LETTERS_PER_DEVICE - usedLetters);
@@ -40,6 +46,9 @@ export function createMeRoute({ store, config, now }: MeRouteDeps): Hono {
         ornaments: remainingOrnaments,
         letters: remainingLetters,
       },
+      serverNowMs: nowMs,
+      isAdmin,
+      allowSimTime,
     };
     return c.json(payload, 200);
   });

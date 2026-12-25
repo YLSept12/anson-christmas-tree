@@ -229,6 +229,10 @@ for (const vp of VIEWPORTS) {
       await page.locator('#enterBtn').click();
       await expect(page.locator('#topbar')).toBeVisible();
       await expect(page.locator('#actionBar')).toBeVisible();
+      await expect(page.locator('#countdown')).toHaveAttribute(
+        'data-phase',
+        /^(off_season|december_countdown|christmas_eve|christmas_day)$/,
+      );
 
       // T1 HUD cleanup: no 2D mascot, no #cabinBtn, exactly 2 bottom action buttons
       await expect(page.locator('#mascot')).toHaveCount(0);

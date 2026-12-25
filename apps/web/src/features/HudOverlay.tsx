@@ -1,6 +1,6 @@
 import { EGG_TOTAL } from '@anson-tree/shared';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { XMAS_TIMESTAMP } from '../core/constants.js';
+import { festivalClock } from '../core/clock.js';
 import {
   activeSheet,
   cleanMode,
@@ -32,41 +32,26 @@ interface HudOverlayProps {
   readonly onShakeEgg: (msg: string) => void;
 }
 
-interface CountdownParts {
-  readonly done: boolean;
-  readonly d: number;
-  readonly h: number;
-  readonly m: number;
-  readonly s: number;
-}
-
-function computeCountdown(): CountdownParts {
-  const diff = XMAS_TIMESTAMP - Date.now();
-  if (diff <= 0) {
-    return { done: true, d: 0, h: 0, m: 0, s: 0 };
-  }
-  return {
-    done: false,
-    d: Math.floor(diff / 86400000),
-    h: Math.floor(diff / 3600000) % 24,
-    m: Math.floor(diff / 60000) % 60,
-    s: Math.floor(diff / 1000) % 60,
-  };
-}
-
 export function HudOverlay({ onShakeEgg }: HudOverlayProps) {
-  const [countdown, setCountdown] = useState<CountdownParts>(computeCountdown);
+  const [offSeasonExpanded, setOffSeasonExpanded] = useState(false);
   const titleTapsRef = useRef(0);
   const titleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cdTapsRef = useRef(0);
   const cdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const preBurstExpandedRef = useRef(false);
   const musicTapsRef = useRef(0);
   const musicTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const clock = festivalClock.value;
+
   useEffect(() => {
-    const timer = setInterval(() => setCountdown(computeCountdown()), 1000);
+    if (clock.phase !== 'off_season') {
+      setOffSeasonExpanded(false);
+    }
+  }, [clock.phase]);
+
+  useEffect(() => {
     return () => {
-      clearInterval(timer);
       if (titleTimerRef.current) clearTimeout(titleTimerRef.current);
       if (cdTimerRef.current) clearTimeout(cdTimerRef.current);
       if (musicTimerRef.current) clearTimeout(musicTimerRef.current);
@@ -111,15 +96,27 @@ export function HudOverlay({ onShakeEgg }: HudOverlayProps) {
     }
   };
 
+  const isOffSeason = clock.phase === 'off_season';
+
   const handleCountdownTap = () => {
+    if (cdTapsRef.current === 0) {
+      preBurstExpandedRef.current = offSeasonExpanded;
+    }
     cdTapsRef.current += 1;
     if (cdTimerRef.current) clearTimeout(cdTimerRef.current);
     cdTimerRef.current = setTimeout(() => {
       cdTapsRef.current = 0;
-    }, 1800);
+    }, 1200);
     if (cdTapsRef.current >= 3) {
       cdTapsRef.current = 0;
+      if (isOffSeason) {
+        setOffSeasonExpanded(preBurstExpandedRef.current);
+      }
       onShakeEgg('雪崩啦！树上的雪都掉下来了');
+      return;
+    }
+    if (isOffSeason) {
+      setOffSeasonExpanded((prev) => !prev);
     }
   };
 
@@ -206,18 +203,51 @@ export function HudOverlay({ onShakeEgg }: HudOverlayProps) {
         </div>
         <div
           id="countdown"
-          class="countdown"
+          class={
+            isOffSeason
+              ? offSeasonExpanded
+                ? 'countdown is-expandable is-expanded'
+                : 'countdown is-expandable'
+              : 'countdown'
+          }
+          role={isOffSeason ? 'button' : undefined}
+          tabIndex={isOffSeason ? 0 : undefined}
+          aria-expanded={isOffSeason ? offSeasonExpanded : undefined}
+          aria-label={
+            isOffSeason ? (offSeasonExpanded ? '收起倒计时' : '展开完整倒计时') : undefined
+          }
+          data-phase={clock.phase}
           onClick={handleCountdownTap}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') handleCountdownTap();
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              handleCountdownTap();
+            }
           }}
         >
-          {countdown.done ? (
-            <b>圣诞快乐！</b>
+          {clock.phase === 'christmas_day' ? (
+            <b>圣诞快乐</b>
+          ) : clock.phase === 'christmas_eve' ? (
+            <>
+              平安夜 · 距零点还有 <b>{clock.remaining.hours}</b> 时 <b>{clock.remaining.minutes}</b>{' '}
+              分 <b>{clock.remaining.seconds}</b> 秒
+            </>
+          ) : clock.phase === 'december_countdown' ? (
+            <>
+              距圣诞还有 <b>{clock.remaining.days}</b> 天 <b>{clock.remaining.hours}</b> 时{' '}
+              <b>{clock.remaining.minutes}</b> 分 <b>{clock.remaining.seconds}</b> 秒
+            </>
+          ) : offSeasonExpanded ? (
+            <>
+              距 <b>{clock.targetYear}</b> 圣诞还有 <b>{clock.remaining.days}</b> 天{' '}
+              <b>{clock.remaining.hours}</b> 时 <b>{clock.remaining.minutes}</b> 分{' '}
+              <b>{clock.remaining.seconds}</b> 秒
+              <span class="countdown-caret" aria-hidden="true" />
+            </>
           ) : (
             <>
-              距圣诞还有 <b>{countdown.d}</b> 天 <b>{countdown.h}</b> 时 <b>{countdown.m}</b> 分{' '}
-              <b>{countdown.s}</b> 秒
+              距下一次亮灯还有 <b>{clock.remaining.days}</b> 天
+              <span class="countdown-caret" aria-hidden="true" />
             </>
           )}
         </div>

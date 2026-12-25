@@ -228,6 +228,9 @@ export const visitorMeResponseSchema = z.object({
     ornaments: z.number().int().min(0).max(MAX_PER_DEVICE),
     letters: z.number().int().min(0).max(MAX_LETTERS_PER_DEVICE),
   }),
+  serverNowMs: z.number().int().positive(),
+  isAdmin: z.boolean(),
+  allowSimTime: z.boolean(),
 });
 
 export const apiErrorResponseSchema = z.object({

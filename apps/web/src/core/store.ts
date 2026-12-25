@@ -18,7 +18,8 @@ import type {
 } from '../scene/types.js';
 import { applyThemeCss, themeById } from '../theme/themes.js';
 import { fetchMe, fetchOrnaments } from './api.js';
-import { EGG_KEYS, HINT_BROWSE, MASCOT_LINES, PHOTO_URL_RE, XMAS_TIMESTAMP } from './constants.js';
+import { getFestivalClock, syncClockFromServer } from './clock.js';
+import { EGG_KEYS, HINT_BROWSE, MASCOT_LINES, PHOTO_URL_RE } from './constants.js';
 import {
   loadBoxUnlocked,
   loadFoundEggs,
@@ -671,6 +672,7 @@ export async function refreshVisitorMe(signal?: AbortSignal): Promise<VisitorMeR
   try {
     const me = await fetchMe(signal);
     visitorMe.value = me;
+    syncClockFromServer(me.serverNowMs, me.allowSimTime);
     return me;
   } catch {
     return null;
@@ -742,10 +744,13 @@ export function triggerMascot(): boolean {
 
 // ---------- photo export ----------
 export function photoSubtitle(): string {
-  const diff = XMAS_TIMESTAMP - Date.now();
-  const days = Math.max(0, Math.floor(diff / 86400000));
+  const clock = getFestivalClock();
   const bits: string[] = [];
-  if (diff > 0) bits.push(`距圣诞还有 ${days} 天`);
+  if (clock.phase === 'christmas_day') {
+    bits.push('圣诞快乐');
+  } else {
+    bits.push(`距圣诞还有 ${clock.remaining.days} 天`);
+  }
   bits.push(`${ornamentCount.value} 个装饰`);
   return bits.join(' · ');
 }

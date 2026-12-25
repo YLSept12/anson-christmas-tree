@@ -185,6 +185,9 @@ describe('Core API v2 (quiz, ornaments, multipart photos, letters, cabin, SSE)',
         canDecorate: false,
         maxTier: null,
         remainingQuota: { ornaments: 3, letters: 10 },
+        serverNowMs: 1_766_476_800_000,
+        isAdmin: false,
+        allowSimTime: true,
       });
 
       const ornRes = await reqJson(h.app, '/api/ornaments');
@@ -785,6 +788,28 @@ describe('Core API v2 (quiz, ornaments, multipart photos, letters, cabin, SSE)',
       expect(body.error).toContain('答对 3 道以上');
     } finally {
       h.cleanup();
+    }
+  });
+
+  it('gates allowSimTime in production unless ALLOW_SIM_TIME is explicitly enabled', async () => {
+    const prod = createHarness({ NODE_ENV: 'production' });
+    const prodSim = createHarness({ NODE_ENV: 'production', ALLOW_SIM_TIME: '1' });
+    try {
+      const prodMe = visitorMeResponseSchema.parse(
+        await (await reqJson(prod.app, '/api/me')).json(),
+      );
+      expect(prodMe.isAdmin).toBe(false);
+      expect(prodMe.allowSimTime).toBe(false);
+      expect(prodMe.serverNowMs).toBe(1_766_476_800_000);
+
+      const simMe = visitorMeResponseSchema.parse(
+        await (await reqJson(prodSim.app, '/api/me')).json(),
+      );
+      expect(simMe.isAdmin).toBe(false);
+      expect(simMe.allowSimTime).toBe(true);
+    } finally {
+      prod.cleanup();
+      prodSim.cleanup();
     }
   });
 
