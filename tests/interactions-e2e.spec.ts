@@ -4,11 +4,45 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { type Locator, type Page, expect, test } from '@playwright/test';
+import { createShotDir } from './helpers/shots.js';
 
 const ROOT = process.cwd();
 const SERVER_ENTRY = path.join(ROOT, 'apps', 'server', 'dist', 'index.js');
 const WEB_DIST_DIR = path.join(ROOT, 'apps', 'web', 'dist');
 const QUIZ_EXAMPLE_PATH = path.join(ROOT, 'config', 'quiz.example.json');
+const ALL_EGG_KEYS = [
+  'star5',
+  'shake',
+  'merry',
+  'moon',
+  'santa',
+  'fastspin',
+  'candle',
+  'keyword',
+  'milestone25',
+  'musicbox',
+  'sign',
+  'zoom',
+  'aurora',
+] as const;
+
+interface QuizExampleConfig {
+  readonly questions: readonly {
+    readonly id: string;
+    readonly answer: string;
+  }[];
+}
+
+interface PickTarget {
+  readonly kind: string;
+  readonly id?: string;
+}
+
+interface ViewCandidate {
+  readonly az: number;
+  readonly pol: number;
+  readonly dist: number;
+}
 
 interface StartedServer {
   readonly baseUrl: string;
@@ -44,6 +78,7 @@ async function startV2Server(): Promise<StartedServer> {
       DATA_DIR: dataDir,
       WEB_DIST_DIR,
       QUIZ_FILE: QUIZ_EXAMPLE_PATH,
+      TRUST_PROXY: 'true',
       RP_ID: '127.0.0.1',
       RP_ORIGIN: `http://127.0.0.1:${port}`,
     },
@@ -96,16 +131,169 @@ async function startV2Server(): Promise<StartedServer> {
   };
 }
 
-async function waitSceneReady(page: Page): Promise<void> {
+async function waitSceneReady(page: Page, waitAssets = false): Promise<void> {
   await page.waitForFunction(
-    () => {
+    (needAssets: boolean) => {
       const w = window as unknown as {
-        __xtree?: { scene?: { ready?: boolean } | null };
+        __xtree?: {
+          scene?: {
+            ready?: boolean;
+            getDebugSnapshot?: () => {
+              starAssetLoaded?: boolean;
+              cabinSnowAssetLoaded?: boolean;
+            };
+          } | null;
+        };
       };
-      return w.__xtree?.scene?.ready === true;
+      const sc = w.__xtree?.scene;
+      if (sc?.ready !== true) return false;
+      if (!needAssets) return true;
+      const snap = sc.getDebugSnapshot?.();
+      return Boolean(snap?.starAssetLoaded && snap?.cabinSnowAssetLoaded);
     },
+    waitAssets,
     { timeout: 45_000 },
   );
+}
+
+async function findPickPoint(
+  page: Page,
+  targetKinds: readonly string[],
+  views: readonly ViewCandidate[],
+  opts: {
+    step?: number;
+    minNdcY?: number;
+    yMin?: number;
+    yMax?: number;
+    xMin?: number;
+    xMax?: number;
+  } = {},
+): Promise<{ x: number; y: number; hit: PickTarget }> {
+  const result = await page.evaluate(
+    async ({ kinds, candidates, scanOpts }) => {
+      const w = window as unknown as {
+        __xtree?: {
+          scene?: {
+            setAutoRotate: (on: boolean) => void;
+            orbit: {
+              azimuth: number;
+              tAz: number;
+              polar: number;
+              tPol: number;
+              dist: number;
+              tDist: number;
+            };
+            pickClient: (x: number, y: number) => { kind: string; id?: string };
+          } | null;
+        };
+      };
+      const sc = w.__xtree?.scene;
+      if (!sc) return null;
+      sc.setAutoRotate(false);
+      const step = scanOpts.step ?? 18;
+      const xMin = scanOpts.xMin ?? 20;
+      const xMax = scanOpts.xMax ?? window.innerWidth - 20;
+      const yMin = scanOpts.yMin ?? 76;
+      const yMax = scanOpts.yMax ?? window.innerHeight - 130;
+
+      for (const v of candidates) {
+        sc.orbit.azimuth = v.az;
+        sc.orbit.tAz = v.az;
+        sc.orbit.polar = v.pol;
+        sc.orbit.tPol = v.pol;
+        sc.orbit.dist = v.dist;
+        sc.orbit.tDist = v.dist;
+        for (let f = 0; f < 3; f++) {
+          await new Promise<void>((r) => requestAnimationFrame(() => r()));
+        }
+        for (let y = yMin; y <= yMax; y += step) {
+          const ndcY = 1 - (y / window.innerHeight) * 2;
+          if (scanOpts.minNdcY !== undefined && ndcY <= scanOpts.minNdcY) continue;
+          for (let x = xMin; x <= xMax; x += step) {
+            const el = document.elementFromPoint(x, y);
+            if (!el || el.tagName !== 'CANVAS') continue;
+            const hit = sc.pickClient(x, y);
+            if (kinds.includes(hit.kind)) {
+              return { x, y, hit: { kind: hit.kind, ...(hit.id ? { id: hit.id } : {}) } };
+            }
+          }
+        }
+      }
+      return null;
+    },
+    { kinds: [...targetKinds], candidates: [...views], scanOpts: opts },
+  );
+  if (!result) {
+    throw new Error(`Could not locate pick target [${targetKinds.join(', ')}] in canvas views`);
+  }
+  return result;
+}
+
+async function seedMilestoneOrnaments(baseUrl: string, countNeeded: number): Promise<void> {
+  const quizCfg = JSON.parse(fs.readFileSync(QUIZ_EXAMPLE_PATH, 'utf8')) as QuizExampleConfig;
+  const answers: Record<string, string> = {};
+  for (const q of quizCfg.questions) answers[q.id] = q.answer;
+
+  const types = ['ball', 'star', 'bell', 'snowflake', 'gift', 'candy'] as const;
+  const colors = ['red', 'gold', 'silver', 'blue', 'pink', 'green', 'purple', 'white'] as const;
+
+  let created = 0;
+  let visitorIdx = 0;
+  while (created < countNeeded) {
+    visitorIdx += 1;
+    const ip = `198.51.100.${visitorIdx}`;
+    const cookies = new Map<string, string>();
+    const saveCookies = (res: Response) => {
+      const list = res.headers.getSetCookie();
+      for (const entry of list) {
+        const pair = entry.split(';')[0] ?? '';
+        const eq = pair.indexOf('=');
+        if (eq > 0) cookies.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim());
+      }
+    };
+    const cookieHeader = () => [...cookies.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+
+    const quizRes = await fetch(`${baseUrl}/api/quiz/submit`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: baseUrl,
+        'X-Forwarded-For': ip,
+      },
+      body: JSON.stringify({ answers }),
+    });
+    if (!quizRes.ok) {
+      throw new Error(`milestone25 quiz submit failed for ${ip}: ${quizRes.status}`);
+    }
+    saveCookies(quizRes);
+
+    for (let slot = 0; slot < 3 && created < countNeeded; slot++) {
+      const theta = Number((((created * 2.39996) % (Math.PI * 2)) - Math.PI).toFixed(3));
+      const height = Number((0.18 + ((created * 0.13) % 0.68)).toFixed(3));
+      const ornRes = await fetch(`${baseUrl}/api/ornaments`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: baseUrl,
+          Cookie: cookieHeader(),
+          'X-Forwarded-For': ip,
+        },
+        body: JSON.stringify({
+          type: types[created % types.length],
+          color: colors[created % colors.length],
+          theta,
+          height,
+          radius: 1.05,
+          anonymous: true,
+        }),
+      });
+      if (!ornRes.ok) {
+        throw new Error(`milestone25 ornament post failed (${created}): ${ornRes.status}`);
+      }
+      saveCookies(ornRes);
+      created += 1;
+    }
+  }
 }
 
 async function rapidTap(page: Page, locator: Locator, times: number): Promise<void> {
@@ -121,8 +309,10 @@ async function rapidTap(page: Page, locator: Locator, times: number): Promise<vo
 }
 
 let server: StartedServer | null = null;
+let p03Shots: ReturnType<typeof createShotDir> | null = null;
 
 test.beforeAll(async () => {
+  p03Shots = createShotDir('v2-p03');
   server = await startV2Server();
 });
 
@@ -130,6 +320,10 @@ test.afterAll(async () => {
   if (server) {
     await server.stop();
     server = null;
+  }
+  if (p03Shots) {
+    p03Shots.cleanup();
+    p03Shots = null;
   }
 });
 
@@ -162,7 +356,10 @@ test('themes, snow, clean view, WeChat photo popup, and easter eggs', async ({ b
   });
 
   try {
-    await page.goto(active.baseUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+    await page.goto(`${active.baseUrl}/?quality=saver`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30_000,
+    });
     await waitSceneReady(page);
     await page.locator('#enterBtn').click();
     await expect(page.locator('#topbar')).toBeVisible();
@@ -306,6 +503,376 @@ test('themes, snow, clean view, WeChat photo popup, and easter eggs', async ({ b
   }
 });
 
+test('all 13 easter eggs via real interactions and 4 T11 snow micro-interactions', async ({
+  browser,
+}) => {
+  test.setTimeout(process.env.CI ? 240_000 : 150_000);
+  const active = server;
+  if (!active) throw new Error('Server missing');
+
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    deviceScaleFactor: 1,
+  });
+  const page = await context.newPage();
+
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const externalRequests: string[] = [];
+  const blobRequests: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('request', (req) => {
+    const url = req.url();
+    if (url.startsWith('blob:')) blobRequests.push(url);
+    else if (!url.startsWith(active.baseUrl) && !url.startsWith('data:'))
+      externalRequests.push(url);
+  });
+
+  try {
+    await page.goto(`${active.baseUrl}/?quality=saver`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30_000,
+    });
+    await waitSceneReady(page, true);
+    await page.locator('#enterBtn').click();
+    await expect(page.locator('#topbar')).toBeVisible();
+
+    const defaultViews: ViewCandidate[] = [{ az: 0.5, pol: 1.34, dist: 11.5 }];
+    const propViews: ViewCandidate[] = [
+      { az: 0.5, pol: 1.34, dist: 11.5 },
+      { az: 0.0, pol: 1.3, dist: 11.5 },
+      { az: 1.1, pol: 1.28, dist: 11.0 },
+      { az: -0.45, pol: 1.26, dist: 11.5 },
+      { az: -1.3, pol: 1.18, dist: 11.5 },
+      { az: 2.2, pol: 1.18, dist: 11.5 },
+      { az: 0.85, pol: 1.1, dist: 9.5 },
+      { az: 1.65, pol: 1.15, dist: 9.5 },
+    ];
+
+    // --- 4 T11 snow micro-interactions + snowman / gift / mascot smoke ---
+    const lampPt = await findPickPoint(page, ['streetlamp'], propViews, {
+      step: 14,
+      xMin: 680,
+      xMax: 1260,
+      yMin: 180,
+      yMax: 720,
+    });
+    const expectedLampSequence = [
+      { mode: 1, text: '灯效 · 金色流光' },
+      { mode: 2, text: '灯效 · 复古彩灯' },
+      { mode: 0, text: '灯效 · 暖金星芒' },
+    ] as const;
+    for (const step of expectedLampSequence) {
+      await page.mouse.click(lampPt.x, lampPt.y);
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const w = window as unknown as {
+              __xtree?: { scene?: { getDebugSnapshot?: () => { treeLightMode: number } } | null };
+            };
+            return w.__xtree?.scene?.getDebugSnapshot?.().treeLightMode;
+          }),
+        )
+        .toBe(step.mode);
+      await expect(page.locator('.toast-text')).toContainText(step.text);
+    }
+
+    const cocoaPt = await findPickPoint(
+      page,
+      ['cocoa'],
+      [
+        { az: 0.5, pol: 1.3, dist: 10.2 },
+        { az: 0.9, pol: 1.24, dist: 9.2 },
+        { az: 1.25, pol: 1.22, dist: 8.6 },
+        { az: 0.25, pol: 1.28, dist: 9.4 },
+      ],
+      { step: 10, xMin: 560, xMax: 1260, yMin: 260, yMax: 730 },
+    );
+    await page.mouse.click(cocoaPt.x, cocoaPt.y);
+    await expect(page.locator('.toast-text')).toContainText('热可可还是温的');
+
+    const robinPt = await findPickPoint(
+      page,
+      ['robin'],
+      [
+        { az: 0.5, pol: 1.3, dist: 10.2 },
+        { az: 0.9, pol: 1.24, dist: 9.2 },
+        { az: 1.25, pol: 1.22, dist: 8.6 },
+        { az: 0.25, pol: 1.28, dist: 9.4 },
+      ],
+      { step: 10, xMin: 560, xMax: 1260, yMin: 260, yMax: 730 },
+    );
+    await page.mouse.click(robinPt.x, robinPt.y);
+
+    const chimneyPt = await findPickPoint(
+      page,
+      ['chimney'],
+      [
+        { az: 0.5, pol: 1.28, dist: 11.5 },
+        { az: -0.35, pol: 1.22, dist: 11.5 },
+        { az: -1.1, pol: 1.15, dist: 11.5 },
+        { az: 2.35, pol: 1.15, dist: 11.5 },
+        { az: 0.9, pol: 1.05, dist: 11.5 },
+      ],
+      { step: 12, xMin: 40, xMax: 1240, yMin: 80, yMax: 700 },
+    );
+    await page.mouse.click(chimneyPt.x, chimneyPt.y);
+
+    const snowmanPt = await findPickPoint(page, ['snowman'], propViews, {
+      step: 14,
+      xMin: 200,
+      xMax: 1240,
+      yMin: 200,
+      yMax: 730,
+    });
+    await page.mouse.click(snowmanPt.x, snowmanPt.y);
+
+    const giftPt = await findPickPoint(page, ['gift'], defaultViews, {
+      step: 14,
+      xMin: 300,
+      xMax: 980,
+      yMin: 340,
+      yMax: 730,
+    });
+    await page.mouse.click(giftPt.x, giftPt.y);
+    // #mascot has a continuous idle bobbing animation, so skip Playwright stability wait.
+    await page.locator('#mascot').click({ force: true });
+
+    // --- Eggs 1-4: DOM / letter triggers ---
+    await rapidTap(page, page.locator('#topbar h1'), 5); // merry
+    await rapidTap(page, page.locator('#countdown'), 3); // shake
+    await rapidTap(page, page.locator('#musicBtn'), 5); // musicbox
+
+    await page.locator('#letterBtn').click();
+    await expect(page.locator('#letterPanel')).toBeVisible();
+    await page.locator('#letterInput').fill('祝大家圣诞快乐，平安健康！');
+    await page.locator('#letterSubmitBtn').click(); // keyword
+    await expect(page.locator('#eggCounter')).toHaveText('4/13', { timeout: 10_000 });
+
+    // --- Egg 5: star5 (5x tap topper star) ---
+    const starPt = await findPickPoint(page, ['star'], defaultViews, {
+      step: 10,
+      xMin: 480,
+      xMax: 800,
+      yMin: 70,
+      yMax: 320,
+    });
+    for (let i = 0; i < 5; i++) {
+      await page.mouse.click(starPt.x, starPt.y);
+      if (i < 4) await page.waitForTimeout(55);
+    }
+    await expect(page.locator('#eggCounter')).toHaveText('5/13');
+
+    // --- Egg 6: moon (tap -> meteor -> tap again during flight -> cardPopup) ---
+    const moonPt = await findPickPoint(
+      page,
+      ['moon'],
+      [
+        { az: 0.5, pol: 1.34, dist: 11.5 },
+        { az: 0.0, pol: 1.34, dist: 11.5 },
+        { az: -0.5, pol: 1.34, dist: 11.5 },
+        { az: 1.0, pol: 1.34, dist: 11.5 },
+      ],
+      { step: 14, xMin: 40, xMax: 1240, yMin: 60, yMax: 420 },
+    );
+    await page.mouse.click(moonPt.x, moonPt.y);
+    await page.waitForFunction(
+      () => {
+        const w = window as unknown as {
+          __xtree?: { scene?: { isShooting?: boolean } | null };
+        };
+        return w.__xtree?.scene?.isShooting === true;
+      },
+      { timeout: 10_000 },
+    );
+    await page.mouse.click(moonPt.x, moonPt.y);
+    await expect(page.locator('#cardPopup')).toBeVisible();
+    await page.locator('#cardClose').click();
+    await expect(page.locator('#cardPopup')).toBeHidden();
+    await expect(page.locator('#eggCounter')).toHaveText('6/13');
+
+    // --- Egg 7: sign (3x tap signpost -> cardPopup "— 木牌") ---
+    const signPt = await findPickPoint(page, ['sign'], propViews, {
+      step: 12,
+      xMin: 120,
+      xMax: 1220,
+      yMin: 220,
+      yMax: 730,
+    });
+    for (let i = 0; i < 3; i++) {
+      await page.mouse.click(signPt.x, signPt.y);
+      if (i < 2) await page.waitForTimeout(55);
+    }
+    await expect(page.locator('#cardPopup')).toBeVisible();
+    await expect(page.locator('#cardAuthor')).toContainText('— 木牌');
+    await page.locator('#cardClose').click();
+    await expect(page.locator('#cardPopup')).toBeHidden();
+    await expect(page.locator('#eggCounter')).toHaveText('7/13');
+
+    // --- Egg 8: aurora (double-click high sky ndcY > -0.1) ---
+    const skyPt = await findPickPoint(page, ['sky', 'none'], defaultViews, {
+      step: 24,
+      minNdcY: 0.2,
+      xMin: 860,
+      xMax: 1220,
+      yMin: 90,
+      yMax: 240,
+    });
+    await page.mouse.click(skyPt.x, skyPt.y);
+    await page.waitForTimeout(60);
+    await page.mouse.click(skyPt.x, skyPt.y);
+    await expect(page.locator('#eggCounter')).toHaveText('8/13');
+
+    // --- Egg 9: candle (real long-press >= 720ms on canvas) ---
+    await page.mouse.move(skyPt.x, skyPt.y);
+    await page.mouse.down();
+    await page.waitForTimeout(820);
+    await page.mouse.up();
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const w = window as unknown as {
+            __xtree?: { scene?: { candleMode?: boolean } | null };
+          };
+          return w.__xtree?.scene?.candleMode === true;
+        }),
+      )
+      .toBe(true);
+    await expect(page.locator('#eggCounter')).toHaveText('9/13');
+
+    // --- Egg 10: fastspin (large single-jump horizontal fling so slow frames keep |azVel| > 2.7) ---
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const forward = attempt % 2 === 0;
+      const startX = forward ? 1220 : 60;
+      const seedX = forward ? 1205 : 75;
+      const endX = forward ? 60 : 1220;
+      await page.mouse.move(startX, 320);
+      await page.mouse.down();
+      await page.mouse.move(seedX, 320);
+      await page.mouse.move(endX, 320);
+      await page.mouse.up();
+      const text = await page.locator('#eggCounter').textContent();
+      if (text?.trim() === '10/13') break;
+      await page.waitForTimeout(120);
+    }
+    await expect(page.locator('#eggCounter')).toHaveText('10/13');
+
+    // --- Egg 11: santa (launchSanta -> locate flying sleigh -> real click -> cardPopup) ---
+    await page.evaluate(async () => {
+      const w = window as unknown as {
+        __xtree?: {
+          scene?: {
+            setAutoRotate: (on: boolean) => void;
+            orbit: {
+              azimuth: number;
+              tAz: number;
+              polar: number;
+              tPol: number;
+              dist: number;
+              tDist: number;
+            };
+            launchSanta: () => void;
+          } | null;
+        };
+      };
+      const sc = w.__xtree?.scene;
+      if (!sc) throw new Error('scene missing');
+      sc.setAutoRotate(false);
+      sc.orbit.azimuth = 0;
+      sc.orbit.tAz = 0;
+      sc.orbit.polar = 1.34;
+      sc.orbit.tPol = 1.34;
+      sc.orbit.dist = 11.5;
+      sc.orbit.tDist = 11.5;
+      sc.launchSanta();
+      for (let f = 0; f < 3; f++) {
+        await new Promise<void>((r) => requestAnimationFrame(() => r()));
+      }
+    });
+
+    let santaClicked = false;
+    const santaDeadline = Date.now() + 20_000;
+    while (!santaClicked && Date.now() < santaDeadline) {
+      const pt = await page.evaluate(() => {
+        const w = window as unknown as {
+          __xtree?: { scene?: { pickClient: (x: number, y: number) => { kind: string } } | null };
+        };
+        const sc = w.__xtree?.scene;
+        if (!sc) return null;
+        for (let y = 76; y <= 340; y += 16) {
+          for (let x = 80; x <= 1200; x += 24) {
+            const el = document.elementFromPoint(x, y);
+            if (!el || el.tagName !== 'CANVAS') continue;
+            if (sc.pickClient(x, y).kind === 'santa') return { x, y };
+          }
+        }
+        return null;
+      });
+      if (pt) {
+        await page.mouse.click(pt.x, pt.y);
+        if (
+          await page
+            .locator('#cardPopup')
+            .isVisible()
+            .catch(() => false)
+        ) {
+          santaClicked = true;
+          break;
+        }
+      }
+      await page.waitForTimeout(160);
+    }
+    expect(santaClicked).toBe(true);
+    await expect(page.locator('#cardAuthor')).toContainText('圣诞老人');
+    await page.locator('#cardClose').click();
+    await expect(page.locator('#cardPopup')).toBeHidden();
+    await expect(page.locator('#eggCounter')).toHaveText('11/13');
+
+    // --- Egg 12: zoom (real wheel zoom-in until orbitDist <= 7.3) ---
+    await page.mouse.move(640, 380);
+    for (let i = 0; i < 60; i++) {
+      await page.mouse.wheel(0, -120);
+      const dist = await page.evaluate(() => {
+        const w = window as unknown as {
+          __xtree?: { scene?: { orbitDist?: number } | null };
+        };
+        return w.__xtree?.scene?.orbitDist ?? 99;
+      });
+      if (dist <= 7.3) break;
+      await page.waitForTimeout(15);
+    }
+    await expect(page.locator('#eggCounter')).toHaveText('12/13');
+
+    // --- Egg 13: milestone25 (8 virtual visitors x 3 ornaments = 24 + 1 system = 25 via SSE) ---
+    await seedMilestoneOrnaments(active.baseUrl, 24);
+    await expect(page.locator('#ornamentCount')).toHaveText('25', { timeout: 20_000 });
+    await expect(page.locator('#eggCounter')).toHaveText('13/13', { timeout: 10_000 });
+
+    // Final verification: egg list modal + localStorage keys
+    await page.locator('#eggPill').click();
+    await expect(page.locator('#eggPanel')).toBeVisible();
+    await expect(page.locator('#eggList .egg-row')).toHaveCount(13);
+    await expect(page.locator('#eggList .egg-row.got')).toHaveCount(13);
+
+    const storedEggs = await page.evaluate(
+      () => JSON.parse(localStorage.getItem('xtree-eggs') ?? '[]') as string[],
+    );
+    for (const key of ALL_EGG_KEYS) {
+      expect(storedEggs, `missing egg key ${key}`).toContain(key);
+    }
+
+    expect(blobRequests).toEqual([]);
+    expect(externalRequests).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
 async function sampleMeteorBounds(
   page: Page,
   az: number,
@@ -367,10 +934,7 @@ test('shooting star standard and top-down screenshots stay high in the sky', asy
   browser,
 }) => {
   const active = server;
-  if (!active) throw new Error('Server missing');
-
-  const shotsDir = path.join(ROOT, 'test-shots', 'v2-p03');
-  fs.mkdirSync(shotsDir, { recursive: true });
+  if (!active || !p03Shots) throw new Error('Server or shot dir missing');
 
   const context = await browser.newContext({
     viewport: { width: 1280, height: 800 },
@@ -407,7 +971,7 @@ test('shooting star standard and top-down screenshots stay high in the sky', asy
       const samples = await sampleMeteorBounds(page, c.azimuth, c.polar, false, 10);
       assertHighSkyBounds(samples, `${c.name} fromMoon=false`);
       await page.waitForTimeout(350);
-      await page.screenshot({ path: path.join(shotsDir, c.shot), fullPage: false });
+      await page.screenshot({ path: path.join(p03Shots.dir, c.shot), fullPage: false });
     }
 
     expect(externalRequests).toEqual([]);

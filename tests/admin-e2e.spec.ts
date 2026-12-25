@@ -5,9 +5,9 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
+import { createShotDir } from './helpers/shots.js';
 
 const ROOT = process.cwd();
-const SHOTS_DIR = path.join(ROOT, 'test-shots', 'v2-p3c');
 const SERVER_ENTRY = path.join(ROOT, 'apps', 'server', 'dist', 'index.js');
 const WEB_DIST_DIR = path.join(ROOT, 'apps', 'web', 'dist');
 const QUIZ_EXAMPLE_PATH = path.join(ROOT, 'config', 'quiz.example.json');
@@ -71,7 +71,8 @@ function getFreePort(): Promise<number> {
   });
 }
 
-async function startV2Server(): Promise<StartedServer> {
+async function startV2Server(options: { hostName?: string } = {}): Promise<StartedServer> {
+  const hostName = options.hostName ?? '127.0.0.1';
   const port = await getFreePort();
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xtree-v2-admin-e2e-'));
   const proc: ChildProcess = spawn(process.execPath, [SERVER_ENTRY], {
@@ -84,8 +85,8 @@ async function startV2Server(): Promise<StartedServer> {
       DATA_DIR: dataDir,
       WEB_DIST_DIR,
       QUIZ_FILE: QUIZ_EXAMPLE_PATH,
-      RP_ID: '127.0.0.1',
-      RP_ORIGIN: `http://127.0.0.1:${port}`,
+      RP_ID: hostName,
+      RP_ORIGIN: `http://${hostName}:${port}`,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -96,12 +97,12 @@ async function startV2Server(): Promise<StartedServer> {
     if (errLog.length > 4000) errLog = errLog.slice(-4000);
   });
 
-  const baseUrl = `http://127.0.0.1:${port}`;
+  const baseUrl = `http://${hostName}:${port}`;
   const deadline = Date.now() + 15_000;
   let ready = false;
   while (Date.now() < deadline) {
     try {
-      const res = await fetch(`${baseUrl}/api/health`);
+      const res = await fetch(`http://127.0.0.1:${port}/api/health`);
       if (res.ok) {
         ready = true;
         break;
@@ -137,9 +138,10 @@ async function startV2Server(): Promise<StartedServer> {
 }
 
 let server: StartedServer | null = null;
+let shotHandle: ReturnType<typeof createShotDir> | null = null;
 
 test.beforeAll(async () => {
-  fs.mkdirSync(SHOTS_DIR, { recursive: true });
+  shotHandle = createShotDir('v2-p3c');
   server = await startV2Server();
 });
 
@@ -148,13 +150,17 @@ test.afterAll(async () => {
     await server.stop();
     server = null;
   }
+  if (shotHandle) {
+    shotHandle.cleanup();
+    shotHandle = null;
+  }
 });
 
 test('admin setup, QR canvas, cabin/quiz sync, photo delete, logout, WeChat login & recovery code', async ({
   browser,
 }) => {
   const active = server;
-  if (!active) throw new Error('Server missing');
+  if (!active || !shotHandle) throw new Error('Server or shot dir missing');
 
   // Seed 1 visitor letter + 1 photo ornament via public APIs (cookie jar via browser context)
   const seedCtx = await browser.newContext();
@@ -291,7 +297,7 @@ test('admin setup, QR canvas, cabin/quiz sync, photo delete, logout, WeChat logi
     expect(layoutCheck.smallInputs).toEqual([]);
 
     await page.screenshot({
-      path: path.join(SHOTS_DIR, 'admin-setup-360x640.png'),
+      path: path.join(shotHandle.dir, 'admin-setup-360x640.png'),
       fullPage: true,
     });
 
@@ -331,7 +337,7 @@ test('admin setup, QR canvas, cabin/quiz sync, photo delete, logout, WeChat logi
     });
     expect(thumbOk).toBe(true);
     await page.screenshot({
-      path: path.join(SHOTS_DIR, 'admin-ornaments-360x640.png'),
+      path: path.join(shotHandle.dir, 'admin-ornaments-360x640.png'),
       fullPage: true,
     });
 
@@ -339,7 +345,7 @@ test('admin setup, QR canvas, cabin/quiz sync, photo delete, logout, WeChat logi
     await page.locator('#tabSettings').click();
     await expect(page.locator('#settingsPanel')).toBeVisible();
     await page.screenshot({
-      path: path.join(SHOTS_DIR, 'admin-settings-360x640.png'),
+      path: path.join(shotHandle.dir, 'admin-settings-360x640.png'),
       fullPage: true,
       clip: { x: 0, y: 0, width: 360, height: 920 },
     });
@@ -425,7 +431,7 @@ test('admin setup, QR canvas, cabin/quiz sync, photo delete, logout, WeChat logi
     await page.locator('#adminLogoutBtn').click();
     await expect(page.locator('#loginPanel')).toBeVisible();
     await page.screenshot({
-      path: path.join(SHOTS_DIR, 'admin-login-360x640.png'),
+      path: path.join(shotHandle.dir, 'admin-login-360x640.png'),
       fullPage: true,
     });
 
@@ -468,5 +474,92 @@ test('admin setup, QR canvas, cabin/quiz sync, photo delete, logout, WeChat logi
     }
   } finally {
     await context.close();
+  }
+});
+
+test('admin Passkey virtual authenticator register, passwordless login, and unbind', async ({
+  browser,
+}) => {
+  const passkeyServer = await startV2Server({ hostName: 'localhost' });
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+  });
+  const page = await context.newPage();
+
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const externalRequests: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('request', (req) => {
+    const url = req.url();
+    if (
+      !url.startsWith(passkeyServer.baseUrl) &&
+      !url.startsWith('data:') &&
+      !url.startsWith('blob:')
+    ) {
+      externalRequests.push(url);
+    }
+  });
+
+  try {
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('WebAuthn.enable');
+    await cdp.send('WebAuthn.addVirtualAuthenticator', {
+      options: {
+        protocol: 'ctap2',
+        transport: 'internal',
+        hasResidentKey: true,
+        hasUserVerification: true,
+        isUserVerified: true,
+      },
+    });
+
+    await page.goto(`${passkeyServer.baseUrl}/admin`, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('#setupPanel')).toBeVisible();
+    const secret = (await page.locator('#setupSecret').textContent())?.trim() ?? '';
+    const adminPassword = 'PasskeyStrongPassword!2026';
+    await page.locator('#setupPassword').fill(adminPassword);
+    await page.locator('#setupConfirmPassword').fill(adminPassword);
+    await page.locator('#setupTotp').fill(generateTotp(secret));
+    await page.locator('#setupSubmitBtn').click();
+
+    await expect(page.locator('#recoveryPanel')).toBeVisible();
+    await page.locator('#recoverySavedCheck').check();
+    await page.locator('#enterDashboardBtn').click();
+    await expect(page.locator('#adminDashboard')).toBeVisible();
+
+    // 1. Register virtual Passkey
+    await page.locator('#tabSettings').click();
+    await expect(page.locator('#passkeyCard')).toBeVisible();
+    await page.locator('#passkeyLabelInput').fill('E2E 虚拟设备');
+    await page.locator('#registerPasskeyBtn').click();
+    await expect(page.locator('#passkeyCard output')).toContainText('通行密钥已绑定');
+    await expect(page.locator('#passkeyCard .passkey-name')).toContainText('E2E 虚拟设备');
+    await expect(page.locator('#passkeyCard .status-badge')).toContainText('已绑定 1 台');
+
+    // 2. Log out and sign back in passwordlessly with Passkey
+    await page.locator('#adminLogoutBtn').click();
+    await expect(page.locator('#loginPanel')).toBeVisible();
+    await expect(page.locator('#passkeyLoginBtn')).toBeVisible();
+    await page.locator('#passkeyLoginBtn').click();
+    await expect(page.locator('#adminDashboard')).toBeVisible();
+
+    // 3. Unbind Passkey and verify login button disappears after logout
+    await page.locator('#tabSettings').click();
+    await page.locator('#passkeyCard .passkey-row button', { hasText: '解绑' }).click();
+    await expect(page.locator('#passkeyCard .status-badge')).toContainText('已绑定 0 台');
+    await page.locator('#adminLogoutBtn').click();
+    await expect(page.locator('#loginPanel')).toBeVisible();
+    await expect(page.locator('#passkeyLoginBtn')).toHaveCount(0);
+
+    expect(externalRequests).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await context.close();
+    await passkeyServer.stop();
   }
 });

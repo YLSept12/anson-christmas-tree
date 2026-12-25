@@ -4,11 +4,15 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
+import { comparePngStructure } from './helpers/png-diff.js';
+import { createShotDir } from './helpers/shots.js';
 
 const ROOT = process.cwd();
-const SHOTS_DIR = path.join(ROOT, 'test-shots', 'v2-p3a');
+const BASELINES_DIR = path.join(ROOT, 'tests', 'baselines', 'v1');
 const SERVER_ENTRY = path.join(ROOT, 'apps', 'server', 'dist', 'index.js');
 const WEB_DIST_DIR = path.join(ROOT, 'apps', 'web', 'dist');
+const FIRST_LOAD_MAX_REQUESTS = 60;
+const FIRST_LOAD_MAX_BYTES = Math.round(2.2 * 1024 * 1024);
 
 interface StartedServer {
   readonly baseUrl: string;
@@ -102,9 +106,12 @@ const VIEWPORTS = [
 ] as const;
 
 let server: StartedServer | null = null;
+let p3aShots: ReturnType<typeof createShotDir> | null = null;
+let p4Shots: ReturnType<typeof createShotDir> | null = null;
 
 test.beforeAll(async () => {
-  fs.mkdirSync(SHOTS_DIR, { recursive: true });
+  p3aShots = createShotDir('v2-p3a');
+  p4Shots = createShotDir('v2-p4');
   server = await startV2Server();
 });
 
@@ -113,13 +120,21 @@ test.afterAll(async () => {
     await server.stop();
     server = null;
   }
+  if (p3aShots) {
+    p3aShots.cleanup();
+    p3aShots = null;
+  }
+  if (p4Shots) {
+    p4Shots.cleanup();
+    p4Shots = null;
+  }
 });
 
 for (const vp of VIEWPORTS) {
   test(`v2 scene smoke & baseline shot (${vp.width}x${vp.height})`, async ({ browser }) => {
     const activeServer = server;
-    if (!activeServer) {
-      throw new Error('Server was not started');
+    if (!activeServer || !p3aShots) {
+      throw new Error('Server or shot dir was not initialized');
     }
 
     const context = await browser.newContext({
@@ -134,7 +149,11 @@ for (const vp of VIEWPORTS) {
     const pageErrors: string[] = [];
     const externalRequests: string[] = [];
     const blobRequests: string[] = [];
+    const failedRequests: string[] = [];
+    const errorStatuses: string[] = [];
     const assetResponses = new Map<string, number>();
+    const budgetPending: Promise<number>[] = [];
+    let firstLoadRequests = 0;
 
     page.on('console', (msg) => {
       if (msg.type() === 'error') {
@@ -153,15 +172,33 @@ for (const vp of VIEWPORTS) {
       }
     });
     page.on('requestfailed', (req) => {
+      failedRequests.push(`${req.url()} (${req.failure()?.errorText ?? 'unknown'})`);
       console.log(
         `[browser requestfailed] ${req.url()} (${req.failure()?.errorText ?? 'unknown'})`,
       );
     });
     page.on('response', (res) => {
+      const url = res.url();
       try {
-        const parsed = new URL(res.url());
+        const parsed = new URL(url);
         if (parsed.pathname.startsWith('/assets/')) {
           assetResponses.set(parsed.pathname, res.status());
+        }
+        const ct = res.headers()['content-type'] ?? '';
+        const isSse = parsed.pathname === '/api/events' || ct.includes('text/event-stream');
+        if (!url.startsWith('data:')) {
+          firstLoadRequests += 1;
+          if (res.status() >= 400) {
+            errorStatuses.push(`${res.status()} ${url}`);
+          }
+          if (!isSse) {
+            budgetPending.push(
+              res
+                .body()
+                .then((buf) => buf.byteLength)
+                .catch(() => Number.parseInt(res.headers()['content-length'] ?? '0', 10) || 0),
+            );
+          }
         }
       } catch {
         // ignore non-URL responses
@@ -279,8 +316,88 @@ for (const vp of VIEWPORTS) {
       // Verify lazy-loading invariant: sleigh.glb must NOT be fetched on first load.
       expect(assetResponses.has('/assets/sleigh.glb')).toBe(false);
 
-      const outPath = path.join(SHOTS_DIR, vp.file);
+      // Enforce mobile first-load network budget on 390x844 (before dismissing entry overlay)
+      if (vp.width === 390 && vp.height === 844) {
+        const firstLoadReqCount = firstLoadRequests;
+        const sizes = await Promise.all([...budgetPending]);
+        const firstLoadBytes = sizes.reduce((sum, n) => sum + n, 0);
+        console.log(
+          `[budget 390x844] requests=${firstLoadReqCount}/${FIRST_LOAD_MAX_REQUESTS}, bytes=${firstLoadBytes}/${FIRST_LOAD_MAX_BYTES} (${(firstLoadBytes / 1024 / 1024).toFixed(2)} MiB)`,
+        );
+        expect(firstLoadReqCount).toBeLessThanOrEqual(FIRST_LOAD_MAX_REQUESTS);
+        expect(firstLoadBytes).toBeLessThanOrEqual(FIRST_LOAD_MAX_BYTES);
+        expect(failedRequests).toEqual([]);
+        expect(errorStatuses).toEqual([]);
+      }
+
+      // Dismiss entry overlay so baseline shot matches tests/baselines/v1/main-*.png
+      const enterBtn = page.locator('#enterBtn');
+      if (await enterBtn.isVisible().catch(() => false)) {
+        await enterBtn.click();
+        await expect(page.locator('#topbar')).toBeVisible();
+        await page.waitForTimeout(350);
+        await page.evaluate(
+          () =>
+            new Promise<void>((resolve) => {
+              const w = window as unknown as {
+                __xtree?: {
+                  scene?: {
+                    autoRotate: boolean;
+                    orbit: {
+                      tAz: number;
+                      azimuth: number;
+                      polar: number;
+                      tPol: number;
+                      dist: number;
+                      tDist: number;
+                    };
+                    viewTargetY: number;
+                    tViewTargetY: number;
+                    entryProgress: number;
+                    entryStar: number;
+                    treeLightUniforms?: { uIgnite: { value: number } };
+                  };
+                };
+              };
+              const sc = w.__xtree?.scene;
+              if (sc) {
+                sc.autoRotate = false;
+                sc.orbit.tAz = 0.5;
+                sc.orbit.azimuth = 0.5;
+                sc.orbit.polar = sc.orbit.tPol;
+                sc.orbit.dist = sc.orbit.tDist;
+                sc.viewTargetY = sc.tViewTargetY;
+                if (sc.treeLightUniforms) sc.treeLightUniforms.uIgnite.value = 1;
+                sc.entryProgress = 1;
+                sc.entryStar = 1;
+              }
+              let frames = 0;
+              const step = () => {
+                frames += 1;
+                if (frames >= 6) resolve();
+                else requestAnimationFrame(step);
+              };
+              requestAnimationFrame(step);
+            }),
+        );
+      }
+
+      const outPath = path.join(p3aShots.dir, vp.file);
       await page.screenshot({ path: outPath, fullPage: false });
+
+      // Cross-platform structural baseline check (grid downsampled RGB MAE + luminance sanity)
+      const baselinePath = path.join(BASELINES_DIR, vp.file);
+      const diff = comparePngStructure(baselinePath, outPath, 48);
+      console.log(
+        `[visual ${vp.width}x${vp.height}] maeRgb=${diff.maeRgb.toFixed(2)} maxCell=${diff.maxCellDiff.toFixed(2)} dark=${diff.actualDarkRatio.toFixed(3)}(base=${diff.baselineDarkRatio.toFixed(3)}) bright=${diff.actualBrightRatio.toFixed(3)} warmGold=${diff.actualWarmGoldRatio.toFixed(3)}`,
+      );
+      expect(diff.width).toBe(vp.width);
+      expect(diff.height).toBe(vp.height);
+      expect(diff.maeRgb).toBeLessThanOrEqual(18);
+      expect(diff.actualDarkRatio).toBeLessThanOrEqual(0.9);
+      expect(Math.abs(diff.actualDarkRatio - diff.baselineDarkRatio)).toBeLessThanOrEqual(0.25);
+      expect(diff.actualBrightRatio).toBeLessThanOrEqual(0.35);
+      expect(diff.actualWarmGoldRatio).toBeGreaterThanOrEqual(0.005);
 
       // Trigger timed effects then dispose immediately to ensure timer guards hold cleanly.
       const disposedAfter = await page.evaluate(
@@ -319,15 +436,12 @@ for (const vp of VIEWPORTS) {
   });
 }
 
-const P4_SHOTS_DIR = path.join(ROOT, 'test-shots', 'v2-p4');
-
 test('Meshopt GLB assets load under strict CSP including lazy sleigh.glb', async ({ browser }) => {
   const activeServer = server;
-  if (!activeServer) {
-    throw new Error('Server was not started');
+  if (!activeServer || !p4Shots) {
+    throw new Error('Server or shot dir was not initialized');
   }
 
-  fs.mkdirSync(P4_SHOTS_DIR, { recursive: true });
   const context = await browser.newContext({
     viewport: { width: 1280, height: 800 },
     deviceScaleFactor: 1,
@@ -481,7 +595,7 @@ test('Meshopt GLB assets load under strict CSP including lazy sleigh.glb', async
     );
 
     await page.screenshot({
-      path: path.join(P4_SHOTS_DIR, 'meshopt-scene-1280x800.png'),
+      path: path.join(p4Shots.dir, 'meshopt-scene-1280x800.png'),
       fullPage: false,
     });
 
@@ -542,9 +656,137 @@ test('Meshopt GLB assets load under strict CSP including lazy sleigh.glb', async
     );
 
     await page.screenshot({
-      path: path.join(P4_SHOTS_DIR, 'meshopt-sleigh-1280x800.png'),
+      path: path.join(p4Shots.dir, 'meshopt-sleigh-1280x800.png'),
       fullPage: false,
     });
+
+    expect(blobRequests).toEqual([]);
+    expect(externalRequests).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test('quality tiers high/balanced/saver and remount after dispose', async ({ browser }) => {
+  const activeServer = server;
+  if (!activeServer) throw new Error('Server was not started');
+
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 1,
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const externalRequests: string[] = [];
+  const blobRequests: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('request', (req) => {
+    const url = req.url();
+    if (url.startsWith('blob:')) blobRequests.push(url);
+    else if (!url.startsWith(activeServer.baseUrl) && !url.startsWith('data:')) {
+      externalRequests.push(url);
+    }
+  });
+
+  try {
+    for (const tier of ['high', 'balanced', 'saver'] as const) {
+      await page.goto(`${activeServer.baseUrl}/?quality=${tier}`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 30_000,
+      });
+      await page.waitForFunction(
+        () => {
+          const w = window as unknown as {
+            __xtree?: {
+              scene?: {
+                getDebugSnapshot?: () => {
+                  ready: boolean;
+                  starAssetLoaded: boolean;
+                  cabinSnowAssetLoaded: boolean;
+                };
+              } | null;
+            };
+          };
+          const snap = w.__xtree?.scene?.getDebugSnapshot?.();
+          return Boolean(
+            snap?.ready === true &&
+              snap.starAssetLoaded === true &&
+              snap.cabinSnowAssetLoaded === true,
+          );
+        },
+        { timeout: 45_000 },
+      );
+
+      const appliedQuality = await page.evaluate(() => {
+        const w = window as unknown as {
+          __xtree?: { scene?: { getDebugSnapshot?: () => { quality: string } } | null };
+        };
+        return w.__xtree?.scene?.getDebugSnapshot?.().quality;
+      });
+      expect(appliedQuality).toBe(tier);
+    }
+
+    // Trigger timed effects + dispose, confirm timers stay silent, then reload cleanly
+    const disposed = await page.evaluate(
+      () =>
+        new Promise<boolean>((resolve) => {
+          const w = window as unknown as {
+            __xtree?: {
+              scene?: {
+                fireworks: () => void;
+                goldenRain: () => void;
+                dispose: () => void;
+                disposed: boolean;
+              } | null;
+            };
+          };
+          const sc = w.__xtree?.scene;
+          if (!sc) {
+            resolve(false);
+            return;
+          }
+          sc.fireworks();
+          sc.goldenRain();
+          sc.dispose();
+          setTimeout(() => resolve(sc.disposed), 420);
+        }),
+    );
+    expect(disposed).toBe(true);
+
+    await page.reload({ waitUntil: 'domcontentloaded', timeout: 30_000 });
+    await page.waitForFunction(
+      () => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: {
+              getDebugSnapshot?: () => {
+                ready: boolean;
+                disposed: boolean;
+                starAssetLoaded: boolean;
+                cabinSnowAssetLoaded: boolean;
+              };
+            } | null;
+          };
+        };
+        const snap = w.__xtree?.scene?.getDebugSnapshot?.();
+        return Boolean(
+          snap?.ready === true &&
+            snap.disposed === false &&
+            snap.starAssetLoaded === true &&
+            snap.cabinSnowAssetLoaded === true,
+        );
+      },
+      { timeout: 45_000 },
+    );
 
     expect(blobRequests).toEqual([]);
     expect(externalRequests).toEqual([]);
