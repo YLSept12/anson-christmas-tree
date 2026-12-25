@@ -10,14 +10,9 @@ interface AdminLoginProps {
   readonly onAuthenticated: () => void;
 }
 
-type FallbackMode = 'totp' | 'recovery';
-
 export function AdminLogin({ passkeyCount, onAuthenticated }: AdminLoginProps) {
   const canUsePasskey = supportsPasskeys() && passkeyCount > 0;
-  const [mode, setMode] = useState<FallbackMode>('totp');
   const [password, setPassword] = useState('');
-  const [totpCode, setTotpCode] = useState('');
-  const [recoveryCode, setRecoveryCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -33,7 +28,7 @@ export function AdminLogin({ passkeyCount, onAuthenticated }: AdminLoginProps) {
       if (err instanceof ApiError && err.status === 429) {
         setError('登录尝试次数过多，请稍后再试。');
       } else {
-        setError(err instanceof Error ? err.message : '通行密钥验证未完成，请使用密码登录。');
+        setError(err instanceof Error ? err.message : '通行密钥验证未完成，请使用主密码登录。');
       }
     } finally {
       setBusy(false);
@@ -48,29 +43,15 @@ export function AdminLogin({ passkeyCount, onAuthenticated }: AdminLoginProps) {
       return;
     }
 
-    const payload =
-      mode === 'totp'
-        ? { password, totpCode: totpCode.replace(/\D/g, '') }
-        : { password, recoveryCode: recoveryCode.trim() };
-
-    if (mode === 'totp' && payload.totpCode?.length !== 6) {
-      setError('请输入 6 位动态验证码。');
-      return;
-    }
-    if (mode === 'recovery' && !payload.recoveryCode) {
-      setError('请输入一次性恢复码。');
-      return;
-    }
-
     setBusy(true);
     try {
-      await loginAdmin(payload);
+      await loginAdmin(password);
       onAuthenticated();
     } catch (err) {
       if (err instanceof ApiError && err.status === 429) {
         setError('失败次数过多，账户已暂时限流，请稍后再试。');
       } else {
-        setError(err instanceof Error ? err.message : '密码或验证码不正确。');
+        setError(err instanceof Error ? err.message : '主密码不正确。');
       }
     } finally {
       setBusy(false);
@@ -98,36 +79,9 @@ export function AdminLogin({ passkeyCount, onAuthenticated }: AdminLoginProps) {
             <Icon name="key" />
             <span>使用通行密钥一键登录</span>
           </button>
-          <div class="auth-divider">或使用密码兜底</div>
+          <div class="auth-divider">或使用主密码登录</div>
         </>
       ) : null}
-
-      <div class="segmented" aria-label="验证方式">
-        <button
-          id="modeTotpBtn"
-          type="button"
-          class={mode === 'totp' ? 'seg active' : 'seg'}
-          aria-pressed={mode === 'totp'}
-          onClick={() => {
-            setMode('totp');
-            setError(null);
-          }}
-        >
-          6 位动态码
-        </button>
-        <button
-          id="modeRecoveryBtn"
-          type="button"
-          class={mode === 'recovery' ? 'seg active' : 'seg'}
-          aria-pressed={mode === 'recovery'}
-          onClick={() => {
-            setMode('recovery');
-            setError(null);
-          }}
-        >
-          一次性恢复码
-        </button>
-      </div>
 
       <form onSubmit={(e) => void handlePasswordLogin(e)}>
         <label class="field">
@@ -141,38 +95,6 @@ export function AdminLogin({ passkeyCount, onAuthenticated }: AdminLoginProps) {
             placeholder="输入管理员主密码"
           />
         </label>
-
-        {mode === 'totp' ? (
-          <label class="field" key="totp">
-            <span class="field-label">6 位动态码</span>
-            <input
-              id="loginTotp"
-              type="text"
-              inputMode="numeric"
-              maxLength={6}
-              autoComplete="one-time-code"
-              value={totpCode}
-              onInput={(e) =>
-                setTotpCode(
-                  (e.currentTarget as HTMLInputElement).value.replace(/\D/g, '').slice(0, 6),
-                )
-              }
-              placeholder="验证器 App 上的 6 位数字"
-            />
-          </label>
-        ) : (
-          <label class="field" key="recovery">
-            <span class="field-label">一次性恢复码</span>
-            <input
-              id="loginRecovery"
-              type="text"
-              autoComplete="off"
-              value={recoveryCode}
-              onInput={(e) => setRecoveryCode((e.currentTarget as HTMLInputElement).value)}
-              placeholder="输入未使用的恢复码"
-            />
-          </label>
-        )}
 
         <button
           id="loginSubmitBtn"

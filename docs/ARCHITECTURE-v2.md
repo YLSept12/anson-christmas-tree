@@ -27,7 +27,7 @@ v2 在**完整保留 v1 全部功能、3D 画面、13 个彩蛋、4 套主题与
 | 后端框架 | Node 24 LTS + Hono + Zod | 照片上传改为 `multipart/form-data`；延续既有二进制魔数校验（JPEG/PNG/WebP）、HMAC 令牌、常量时间比较、严格 CSP、写接口 CSRF 校验、CSV 公式注入防护与分级限流 |
 | 数据存储 | SQLite（WAL）+ `better-sqlite3` + Drizzle | schema 即类型 + 编号迁移；封装 `db` 仓储接口（待 `node:sqlite` 稳定后可零痛切换）；挂饰配额采用 `IMMEDIATE` 事务原子检查写入；照片文件仍存 `DATA_DIR/photos/`；题库与小屋密码哈希等可编辑配置落入 `DATA_DIR`（SQLite `settings` 表） |
 | 实时同步 | SSE 推送增量事件（`/api/events`） | 25s 心跳、单 IP（6）/ 全局（200）并发连接上限、断线重连与 `visibilitychange` 回前台拉全量快照、`SIGTERM` 主动关闭连接；GET 保留 `ETag`；SSE 异常自动降级 15s 轮询；Caddy 对 SSE 路由关闭压缩缓冲并设 `flush_interval -1` |
-| 管理员认证 | **Passkey 主力** + **密码 + TOTP 兜底** + **8 个一次性恢复码** | 首次启动向导完成初始化（错码保留 `setupToken` 并受限流保护）；支持绑定手机 + 电脑多把 Passkey；微信内置浏览器等不支持 WebAuthn 环境自动折叠 Passkey、直出密码 + TOTP；密码哈希采用 Node 24 原生 `crypto.scrypt`；TOTP 6 位码防重放并严格限流；session 使用 `HttpOnly + Secure + SameSite=Strict` Cookie、登录自动清理过期会话并校验 `Origin`/`Sec-Fetch-Site`；服务端提供 `admin:reset` CLI 命令作 SSH 终极兜底 |
+| 管理员认证 | **Passkey 主力** + **主密码兜底** + **SSH `admin:reset`** | 首次启动一步设置 ≥8 位主密码即可进入管理台；支持绑定手机 + 电脑多把 Passkey 无密码一键登录；微信内置浏览器等不支持 WebAuthn 环境自动折叠 Passkey、直出主密码表单；密码哈希采用 Node 24 原生 `crypto.scrypt` 并严格限流（5 次/15 分钟）；session 使用 `HttpOnly + Secure + SameSite=Strict` Cookie、登录自动清理过期会话并校验 `Origin`/`Sec-Fetch-Site`；服务端提供 `admin:reset` CLI 命令作 SSH 终极兜底 |
 | 访客身份 | 服务端签发 `HttpOnly` 设备 Cookie | 设 `SameSite=Lax`（兼容微信聊天跳转首跳携带 Cookie）；装饰/信件配额与答题通过令牌绑定其上，替代客户端自造 `deviceId`；通过轻量接口回显 `{ canDecorate, maxTier, remainingQuota }`，绝不向前端暴露原始 `deviceId` |
 | 质量与测试 | Vitest + Playwright + Biome + `tsc --noEmit` | Vitest 覆盖领域单测与 Hono `app.request()` 路由集成；Playwright 覆盖 `360×640 / 390×844 / 430×932 / 1280×800` 跨平台结构化视觉基线、首屏网络预算门禁、13/13 彩蛋、4 项微交互、CDP 虚拟 Passkey 与移动触控仿真 |
 | CI/CD | GitHub Actions | `typecheck → Biome → Vitest → Playwright（含浏览器缓存） → 构建镜像推 GHCR`；生产服务器仅执行 `docker compose pull && docker compose up -d` |
@@ -94,7 +94,7 @@ anson-christmas-tree/
 
 以下六条为不可破坏契约，任何阶段与 PR 必须满足：
 
-1. **隐私不变量**：题目正确答案、信件正文、信件署名、访客 `deviceId`、管理员密钥/哈希/恢复码永不出现在公开 API 响应或日志中；匿名数据不落库名字。
+1. **隐私不变量**：题目正确答案、信件正文、信件署名、访客 `deviceId`、管理员密码哈希与会话令牌永不出现在公开 API 响应或日志中；匿名数据不落库名字。
 2. **单写者不变量**：后端保持单实例进程运行，采用 SQLite WAL + 进程内 SSE 连接池、内存限流器与写事务，明确不横向扩容多实例。
 3. **运行时零外链不变量**：运行期页面 0 外部域名请求；Three.js、字体分片、Meshopt WASM 与 3D 模型全部自托管；严禁引入 CDN；CSP 保持 `default-src 'self'`，仅对 Meshopt 放行 `'wasm-unsafe-eval'`（严禁 `'unsafe-inline'` / `'unsafe-eval'`）。
 4. **契约唯一不变量**：挂饰类型/颜色、字数上限、照片大小上限、高度档位映射、请求/响应 schema 只在 `packages/shared` 定义一次。
@@ -113,7 +113,7 @@ anson-christmas-tree/
 | 装饰与相片 | `GET /api/ornaments`、`POST /api/ornaments`、`GET\|HEAD /api/photos/:file` | 公开列表支持 `ETag`；相片上传升级为 `multipart/form-data`（二进制魔数校验 + 原子落盘） |
 | 题库门槛 | `GET /api/quiz`、`POST /api/quiz/submit` | 永不下发答案；通过后绑定到 HttpOnly 设备 Cookie |
 | 信箱与小屋 | `GET /api/letters`、`POST /api/letters`、`POST /api/cabin/letters` | 公开 GET 仅返回计数；小屋接口校验 6 位密码哈希后返回信件 |
-| 管理员认证 | `GET /api/auth/status`、`POST /api/auth/setup`、`POST /api/auth/passkey/*`、`POST /api/auth/login`、`POST /api/auth/logout` | 首次向导、Passkey 注册/登录、密码 + TOTP 兜底、一次性恢复码、`HttpOnly` session Cookie |
+| 管理员认证 | `GET /api/auth/status`、`POST /api/auth/setup`、`POST /api/auth/passkey/*`、`POST /api/auth/login`、`POST /api/auth/logout` | 一步初始化、Passkey 注册/登录、主密码兜底、`HttpOnly` session Cookie |
 | 管理端数据 | `GET /api/admin/ornaments`、`DELETE /api/admin/ornaments/:id`、`GET /api/admin/letters`、`DELETE /api/admin/letters/:id`、`GET /api/admin/export`、`GET\|PUT /api/admin/quiz`、`GET\|PUT /api/admin/cabin` | 全量受管理员 session 保护；删除相片装饰同步清理磁盘文件；题库与小屋密码修改即时生效 |
 
 ### 5.2 SQLite 核心表结构（Drizzle Schema）
@@ -121,9 +121,8 @@ anson-christmas-tree/
 - `ornaments`：`id` (PK), `device_hash`, `type`, `color`, `name`, `anonymous`, `height`, `angle`, `photo_file`, `created_at`
 - `letters`：`id` (PK), `device_hash`, `content`, `name`, `anonymous`, `created_at`
 - `settings`：`key` (PK, 如 `quiz_config` / `cabin_password_hash` / `quiz_secret`), `value_json`, `updated_at`
-- `admin_credentials`：单管理员账号主记录（密码哈希、TOTP 加密/编码密钥、初始化状态）
+- `admin_credentials`：单管理员账号主记录（`scrypt` 密码哈希、初始化状态）
 - `admin_passkeys`：`credential_id` (PK), `public_key`, `counter`, `transports`, `label`, `created_at`
-- `admin_recovery_codes`：`id` (PK), `code_hash`, `used_at`
 - `admin_sessions`：`id` (PK, 哈希存储), `expires_at`, `created_at`, `user_agent`
 
 ---

@@ -9,7 +9,6 @@ import {
   ORNAMENT_TYPES,
   PHOTO_FILE_RE,
   RADIUS_DEFAULT,
-  RECOVERY_CODE_COUNT,
   STANDARD_ORNAMENT_TYPES,
 } from './contracts.js';
 
@@ -272,52 +271,26 @@ export const authStatusResponseSchema = z
     initialized: z.boolean(),
     authenticated: z.boolean(),
     passkeyCount: z.number().int().min(0),
-    hasTotp: z.boolean(),
   })
   .strict();
 
-export const adminSetupBeginResponseSchema = z
+export const adminSetupRequestSchema = z
   .object({
-    setupToken: z.string().min(1),
-    totpSecret: z.string().min(16),
-    otpauthUri: z.string().startsWith('otpauth://totp/'),
-    issuer: z.string().min(1),
-    accountName: z.string().min(1),
-  })
-  .strict();
-
-export const adminSetupCompleteRequestSchema = z
-  .object({
-    setupToken: z.string().min(1),
     password: z.string().min(MIN_ADMIN_PASSWORD_LENGTH).max(200),
-    totpCode: z.string().regex(/^\d{6}$/),
   })
   .strict();
 
-export const adminSetupCompleteResponseSchema = z
+export const adminSetupResponseSchema = z
   .object({
     ok: z.literal(true),
-    recoveryCodes: z.array(z.string().min(8)).length(RECOVERY_CODE_COUNT),
   })
   .strict();
 
 export const adminLoginRequestSchema = z
   .object({
     password: z.string().min(1).max(200),
-    totpCode: z.string().trim().min(1).max(16).optional(),
-    recoveryCode: z.string().trim().min(1).max(32).optional(),
   })
-  .strict()
-  .superRefine((data, ctx) => {
-    const hasTotp = typeof data.totpCode === 'string' && data.totpCode.length > 0;
-    const hasRecovery = typeof data.recoveryCode === 'string' && data.recoveryCode.length > 0;
-    if (hasTotp === hasRecovery) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'Provide exactly one of totpCode or recoveryCode',
-      });
-    }
-  });
+  .strict();
 
 export const adminPasskeyInfoSchema = z
   .object({

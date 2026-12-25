@@ -553,46 +553,111 @@ test('all 13 easter eggs via real interactions and 4 T11 snow micro-interactions
     ];
 
     // --- 4 T11 snow micro-interactions + snowman / gift / mascot smoke ---
-    const lampPt = await findPickPoint(page, ['streetlamp'], propViews, {
-      step: 14,
-      xMin: 680,
-      xMax: 1260,
-      yMin: 180,
-      yMax: 720,
+    // Record real rendered .toast-text mutations in-page so 2s auto-dismiss toasts
+    // are never missed on slow 2-vCPU CI frames between polling checks.
+    await page.evaluate(() => {
+      const w = window as unknown as {
+        __seenToasts?: string[];
+        __toastObserver?: MutationObserver;
+      };
+      const seen: string[] = [];
+      const record = () => {
+        const text = document.querySelector('#toast .toast-text')?.textContent?.trim();
+        if (text && seen[seen.length - 1] !== text) {
+          seen.push(text);
+        }
+      };
+      record();
+      const observer = new MutationObserver(record);
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+      });
+      w.__seenToasts = seen;
+      w.__toastObserver = observer;
     });
-    const expectedLampSequence = [
-      { mode: 1, text: '灯效 · 金色流光' },
-      { mode: 2, text: '灯效 · 复古彩灯' },
-      { mode: 0, text: '灯效 · 暖金星芒' },
-    ] as const;
-    for (const step of expectedLampSequence) {
-      await page.mouse.click(lampPt.x, lampPt.y);
+
+    try {
+      const lampPt = await findPickPoint(page, ['streetlamp'], propViews, {
+        step: 14,
+        xMin: 680,
+        xMax: 1260,
+        yMin: 180,
+        yMax: 720,
+      });
+      const expectedLampSequence = [
+        { mode: 1, text: '灯效 · 金色流光' },
+        { mode: 2, text: '灯效 · 复古彩灯' },
+        { mode: 0, text: '灯效 · 暖金星芒' },
+      ] as const;
+      for (const step of expectedLampSequence) {
+        const beforeCount = await page.evaluate(
+          () => ((window as unknown as { __seenToasts?: string[] }).__seenToasts ?? []).length,
+        );
+        await page.mouse.click(lampPt.x, lampPt.y);
+        await expect
+          .poll(() =>
+            page.evaluate(() => {
+              const w = window as unknown as {
+                __xtree?: {
+                  scene?: { getDebugSnapshot?: () => { treeLightMode: number } } | null;
+                };
+              };
+              return w.__xtree?.scene?.getDebugSnapshot?.().treeLightMode;
+            }),
+          )
+          .toBe(step.mode);
+        await expect
+          .poll(() =>
+            page.evaluate(
+              ({ start, expected }) => {
+                const seen = (window as unknown as { __seenToasts?: string[] }).__seenToasts ?? [];
+                return seen.slice(start).some((text) => text.includes(expected));
+              },
+              { start: beforeCount, expected: step.text },
+            ),
+          )
+          .toBe(true);
+      }
+
+      const cocoaPt = await findPickPoint(
+        page,
+        ['cocoa'],
+        [
+          { az: 0.5, pol: 1.3, dist: 10.2 },
+          { az: 0.9, pol: 1.24, dist: 9.2 },
+          { az: 1.25, pol: 1.22, dist: 8.6 },
+          { az: 0.25, pol: 1.28, dist: 9.4 },
+        ],
+        { step: 10, xMin: 560, xMax: 1260, yMin: 260, yMax: 730 },
+      );
+      const cocoaBeforeCount = await page.evaluate(
+        () => ((window as unknown as { __seenToasts?: string[] }).__seenToasts ?? []).length,
+      );
+      await page.mouse.click(cocoaPt.x, cocoaPt.y);
       await expect
         .poll(() =>
-          page.evaluate(() => {
-            const w = window as unknown as {
-              __xtree?: { scene?: { getDebugSnapshot?: () => { treeLightMode: number } } | null };
-            };
-            return w.__xtree?.scene?.getDebugSnapshot?.().treeLightMode;
-          }),
+          page.evaluate(
+            ({ start, expected }) => {
+              const seen = (window as unknown as { __seenToasts?: string[] }).__seenToasts ?? [];
+              return seen.slice(start).some((text) => text.includes(expected));
+            },
+            { start: cocoaBeforeCount, expected: '热可可还是温的' },
+          ),
         )
-        .toBe(step.mode);
-      await expect(page.locator('.toast-text')).toContainText(step.text);
+        .toBe(true);
+    } finally {
+      await page.evaluate(() => {
+        const w = window as unknown as {
+          __seenToasts?: string[];
+          __toastObserver?: MutationObserver;
+        };
+        w.__toastObserver?.disconnect();
+        w.__toastObserver = undefined;
+        w.__seenToasts = undefined;
+      });
     }
-
-    const cocoaPt = await findPickPoint(
-      page,
-      ['cocoa'],
-      [
-        { az: 0.5, pol: 1.3, dist: 10.2 },
-        { az: 0.9, pol: 1.24, dist: 9.2 },
-        { az: 1.25, pol: 1.22, dist: 8.6 },
-        { az: 0.25, pol: 1.28, dist: 9.4 },
-      ],
-      { step: 10, xMin: 560, xMax: 1260, yMin: 260, yMax: 730 },
-    );
-    await page.mouse.click(cocoaPt.x, cocoaPt.y);
-    await expect(page.locator('.toast-text')).toContainText('热可可还是温的');
 
     const robinPt = await findPickPoint(
       page,

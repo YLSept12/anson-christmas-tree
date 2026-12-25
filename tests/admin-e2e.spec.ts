@@ -1,5 +1,4 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -11,41 +10,6 @@ const ROOT = process.cwd();
 const SERVER_ENTRY = path.join(ROOT, 'apps', 'server', 'dist', 'index.js');
 const WEB_DIST_DIR = path.join(ROOT, 'apps', 'web', 'dist');
 const QUIZ_EXAMPLE_PATH = path.join(ROOT, 'config', 'quiz.example.json');
-
-const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-
-function decodeBase32(input: string): Buffer {
-  const clean = input.replace(/=+$/g, '').replace(/\s+/g, '').toUpperCase();
-  let bits = 0;
-  let value = 0;
-  const out: number[] = [];
-  for (const ch of clean) {
-    const idx = BASE32_ALPHABET.indexOf(ch);
-    if (idx < 0) continue;
-    value = (value << 5) | idx;
-    bits += 5;
-    if (bits >= 8) {
-      bits -= 8;
-      out.push((value >>> bits) & 0xff);
-    }
-  }
-  return Buffer.from(out);
-}
-
-function generateTotp(secretBase32: string, timestampMs = Date.now()): string {
-  const step = Math.floor(timestampMs / 30_000);
-  const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(step));
-  const key = decodeBase32(secretBase32);
-  const digest = crypto.createHmac('sha1', key).update(counter).digest();
-  const offset = (digest[digest.length - 1] ?? 0) & 0x0f;
-  const bin =
-    (((digest[offset] ?? 0) & 0x7f) << 24) |
-    (((digest[offset + 1] ?? 0) & 0xff) << 16) |
-    (((digest[offset + 2] ?? 0) & 0xff) << 8) |
-    ((digest[offset + 3] ?? 0) & 0xff);
-  return String(bin % 1_000_000).padStart(6, '0');
-}
 
 const TINY_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -156,7 +120,7 @@ test.afterAll(async () => {
   }
 });
 
-test('admin setup, QR canvas, cabin/quiz sync, photo delete, logout, WeChat login & recovery code', async ({
+test('admin one-step setup, cabin/quiz sync, photo delete, logout & WeChat password login', async ({
   browser,
 }) => {
   const active = server;
@@ -253,22 +217,8 @@ test('admin setup, QR canvas, cabin/quiz sync, photo delete, logout, WeChat logi
   try {
     await page.goto(`${active.baseUrl}/admin`, { waitUntil: 'domcontentloaded' });
     await expect(page.locator('#setupPanel')).toBeVisible();
-    await expect(page.locator('#setupSecret')).toBeVisible();
-
-    // Check QR canvas is rendered & non-empty
-    const qrCheck = await page.evaluate(() => {
-      const canvas = document.querySelector('.qr-canvas') as HTMLCanvasElement | null;
-      if (!canvas) return { ok: false, width: 0, height: 0, darkPixels: 0 };
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return { ok: false, width: canvas.width, height: canvas.height, darkPixels: 0 };
-      const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-      let darkPixels = 0;
-      for (let i = 0; i < data.length; i += 4) {
-        if ((data[i] ?? 255) < 80) darkPixels += 1;
-      }
-      return { ok: darkPixels > 50, width: canvas.width, height: canvas.height, darkPixels };
-    });
-    expect(qrCheck.ok).toBe(true);
+    await expect(page.locator('#setupPassword')).toBeVisible();
+    await expect(page.locator('#setupConfirmPassword')).toBeVisible();
 
     // Check mobile layout overflow, >=44px controls, >=16px inputs
     const layoutCheck = await page.evaluate(() => {
@@ -301,26 +251,17 @@ test('admin setup, QR canvas, cabin/quiz sync, photo delete, logout, WeChat logi
       fullPage: true,
     });
 
-    // Weak password rejected
-    const secret = (await page.locator('#setupSecret').textContent())?.trim() ?? '';
-    await page.locator('#setupPassword').fill('short');
-    await page.locator('#setupConfirmPassword').fill('short');
-    await page.locator('#setupTotp').fill(generateTotp(secret));
+    // Weak 7-char password rejected
+    await page.locator('#setupPassword').fill('1234567');
+    await page.locator('#setupConfirmPassword').fill('1234567');
     await page.locator('#setupSubmitBtn').click();
-    await expect(page.locator('#setupError')).toContainText('10 位');
+    await expect(page.locator('#setupError')).toContainText('8 位');
 
-    // Valid setup completes & displays 8 recovery codes
+    // Valid 8+ char password completes one-step setup and enters dashboard directly
     const adminPassword = 'WinterNightStrongPass!2026';
     await page.locator('#setupPassword').fill(adminPassword);
     await page.locator('#setupConfirmPassword').fill(adminPassword);
-    await page.locator('#setupTotp').fill(generateTotp(secret));
     await page.locator('#setupSubmitBtn').click();
-    await expect(page.locator('#recoveryPanel')).toBeVisible();
-    const recoveryCodes = await page.locator('#recoveryCodes .recovery-code').allTextContents();
-    expect(recoveryCodes).toHaveLength(8);
-
-    await page.locator('#recoverySavedCheck').check();
-    await page.locator('#enterDashboardBtn').click();
     await expect(page.locator('#adminDashboard')).toBeVisible();
 
     // Ornaments tab: verify photo thumbnail loaded cleanly
@@ -440,7 +381,7 @@ test('admin setup, QR canvas, cabin/quiz sync, photo delete, logout, WeChat logi
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
 
-    // WeChat UA context: passkey button must be hidden, recovery code works ONCE then fails
+    // WeChat UA context: passkey button must be hidden, wrong password fails, valid password logs in directly
     const wechatCtx = await browser.newContext({
       viewport: { width: 1280, height: 800 },
       userAgent:
@@ -452,23 +393,15 @@ test('admin setup, QR canvas, cabin/quiz sync, photo delete, logout, WeChat logi
       await expect(wcPage.locator('#loginPanel')).toBeVisible();
       await expect(wcPage.locator('#passkeyLoginBtn')).toHaveCount(0);
 
-      const oneTimeCode = recoveryCodes[0]?.trim() ?? '';
-      expect(oneTimeCode.length).toBeGreaterThanOrEqual(6);
-      await wcPage.locator('#modeRecoveryBtn').click();
-      await wcPage.locator('#loginPassword').fill(adminPassword);
-      await wcPage.locator('#loginRecovery').fill(oneTimeCode);
-      await expect(wcPage.locator('#loginRecovery')).toHaveValue(oneTimeCode);
-      await wcPage.locator('#loginSubmitBtn').click();
-      await expect(wcPage.locator('#adminDashboard')).toBeVisible();
-
-      // Log out and confirm the same recovery code cannot be reused
-      await wcPage.locator('#adminLogoutBtn').click();
-      await expect(wcPage.locator('#loginPanel')).toBeVisible();
-      await wcPage.locator('#modeRecoveryBtn').click();
-      await wcPage.locator('#loginPassword').fill(adminPassword);
-      await wcPage.locator('#loginRecovery').fill(oneTimeCode);
+      // Wrong password shows error
+      await wcPage.locator('#loginPassword').fill('WrongPassword!999');
       await wcPage.locator('#loginSubmitBtn').click();
       await expect(wcPage.locator('#loginError')).toBeVisible();
+
+      // Correct master password logs directly into dashboard
+      await wcPage.locator('#loginPassword').fill(adminPassword);
+      await wcPage.locator('#loginSubmitBtn').click();
+      await expect(wcPage.locator('#adminDashboard')).toBeVisible();
     } finally {
       await wechatCtx.close();
     }
@@ -519,16 +452,10 @@ test('admin Passkey virtual authenticator register, passwordless login, and unbi
 
     await page.goto(`${passkeyServer.baseUrl}/admin`, { waitUntil: 'domcontentloaded' });
     await expect(page.locator('#setupPanel')).toBeVisible();
-    const secret = (await page.locator('#setupSecret').textContent())?.trim() ?? '';
     const adminPassword = 'PasskeyStrongPassword!2026';
     await page.locator('#setupPassword').fill(adminPassword);
     await page.locator('#setupConfirmPassword').fill(adminPassword);
-    await page.locator('#setupTotp').fill(generateTotp(secret));
     await page.locator('#setupSubmitBtn').click();
-
-    await expect(page.locator('#recoveryPanel')).toBeVisible();
-    await page.locator('#recoverySavedCheck').check();
-    await page.locator('#enterDashboardBtn').click();
     await expect(page.locator('#adminDashboard')).toBeVisible();
 
     // 1. Register virtual Passkey

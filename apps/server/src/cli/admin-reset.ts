@@ -26,10 +26,9 @@ if (isDirectExecution) {
       `Admin auth reset complete (${config.dbPath}):`,
       `  credentials cleared: ${summary.credentialsDeleted}`,
       `  passkeys cleared:    ${summary.passkeysDeleted}`,
-      `  recovery cleared:    ${summary.recoveryCodesDeleted}`,
       `  sessions cleared:    ${summary.sessionsDeleted}`,
       'Business data (ornaments, letters, settings, photos) was preserved.',
-      'Re-open /admin to complete the first-run setup wizard.',
+      'Re-open /admin to set a new master password.',
     ].join('\n'),
   );
 }

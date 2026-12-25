@@ -19,7 +19,6 @@ dedications.
 - **Drizzle ORM**, © Drizzle Team, Apache License 2.0.
 - **Zod**, © Colin McDonnell, MIT License.
 - **@simplewebauthn/server** and **@simplewebauthn/browser**, © Matthew Miller, MIT License.
-- **uqr**, © Anthony Fu, MIT License.
 
 ## Build & Asset Tooling (Development Only)
 

@@ -322,7 +322,7 @@ export function SettingsTab({
             </button>
           </div>
         ) : (
-          <p class="msg msg-muted">当前浏览器不支持通行密钥，仍可使用密码 + 动态码登录。</p>
+          <p class="msg msg-muted">当前浏览器不支持通行密钥，仍可使用主密码登录。</p>
         )}
 
         {pkMsg ? (

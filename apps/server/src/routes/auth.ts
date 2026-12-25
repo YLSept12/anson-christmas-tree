@@ -1,24 +1,16 @@
 import {
-  type AdminSetupBeginResponse,
-  type AdminSetupCompleteResponse,
+  type AdminSetupResponse,
   type AuthStatusResponse,
   ERROR_CODES,
   MAX_JSON_BODY_BYTES,
+  MIN_ADMIN_PASSWORD_LENGTH,
   adminLoginRequestSchema,
-  adminSetupCompleteRequestSchema,
+  adminSetupRequestSchema,
 } from '@anson-tree/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { ServerConfig } from '../config.js';
 import { hashAdminPassword, verifyAdminPassword } from '../domain/password.js';
-import { generateRecoveryCodes, hashRecoveryCode } from '../domain/recovery.js';
-import {
-  DEFAULT_TOTP_ACCOUNT,
-  DEFAULT_TOTP_ISSUER,
-  buildOtpAuthUri,
-  generateTotpSecret,
-  verifyTotpCode,
-} from '../domain/totp.js';
 import {
   clearAdminSessionCookie,
   isAdminAuthenticated,
@@ -73,33 +65,11 @@ export function createAuthRoute(deps: AuthRouteDeps): Hono {
       initialized,
       authenticated: isAdminAuthenticated(c, adminStore, now()),
       passkeyCount: adminStore.countPasskeys(),
-      hasTotp: Boolean(initialized && creds?.totpSecret),
     };
     return c.json(payload, 200);
   });
 
-  router.post('/api/auth/setup/begin', (c) => {
-    c.header('Cache-Control', 'no-store');
-    const creds = adminStore.getCredentials();
-    if (creds?.initialized) {
-      return c.json({ error: '管理员已完成初始化。', code: ERROR_CODES.CONFLICT }, 409);
-    }
-
-    const totpSecret = generateTotpSecret();
-    const setupToken = challengeStore.issue('setup', { totpSecret });
-    const issuer = config.rpName || DEFAULT_TOTP_ISSUER;
-    const accountName = DEFAULT_TOTP_ACCOUNT;
-    const payload: AdminSetupBeginResponse = {
-      setupToken,
-      totpSecret,
-      otpauthUri: buildOtpAuthUri({ secret: totpSecret, issuer, accountName }),
-      issuer,
-      accountName,
-    };
-    return c.json(payload, 200);
-  });
-
-  router.post('/api/auth/setup/complete', async (c) => {
+  router.post('/api/auth/setup', async (c) => {
     c.header('Cache-Control', 'no-store');
     const creds = adminStore.getCredentials();
     if (creds?.initialized) {
@@ -125,42 +95,13 @@ export function createAuthRoute(deps: AuthRouteDeps): Hono {
       );
     }
 
-    const parsed = adminSetupCompleteRequestSchema.safeParse(raw.data);
+    const parsed = adminSetupRequestSchema.safeParse(raw.data);
     if (!parsed.success) {
       return c.json(
         {
-          error: '请提供有效的 setupToken、至少 10 位密码与 6 位验证码。',
+          error: `主密码至少需要 ${MIN_ADMIN_PASSWORD_LENGTH} 位。`,
           code: ERROR_CODES.VALIDATION_ERROR,
         },
-        400,
-      );
-    }
-
-    const pending = challengeStore.peek<{ totpSecret: string }>('setup', parsed.data.setupToken);
-    if (!pending) {
-      return c.json(
-        { error: '初始化会话已过期或无效，请重新开始。', code: ERROR_CODES.BAD_REQUEST },
-        400,
-      );
-    }
-
-    const nowMs = now();
-    const totpCheck = verifyTotpCode(pending.totpSecret, parsed.data.totpCode, {
-      nowMs,
-      window: 1,
-    });
-    if (!totpCheck.valid) {
-      loginLimiter.isLimited(ip);
-      return c.json({ error: '6 位动态验证码不正确。', code: ERROR_CODES.BAD_REQUEST }, 400);
-    }
-
-    const consumed = challengeStore.consume<{ totpSecret: string }>(
-      'setup',
-      parsed.data.setupToken,
-    );
-    if (!consumed) {
-      return c.json(
-        { error: '初始化会话已过期或无效，请重新开始。', code: ERROR_CODES.BAD_REQUEST },
         400,
       );
     }
@@ -169,21 +110,17 @@ export function createAuthRoute(deps: AuthRouteDeps): Hono {
       return c.json({ error: '管理员已完成初始化。', code: ERROR_CODES.CONFLICT }, 409);
     }
 
-    const recoveryCodes = generateRecoveryCodes();
-    const recoveryCodeHashes = recoveryCodes.map(hashRecoveryCode);
+    const nowMs = now();
     const passwordHash = hashAdminPassword(parsed.data.password);
 
     adminStore.completeSetup({
       passwordHash,
-      totpSecret: consumed.totpSecret,
-      totpLastStep: totpCheck.step,
-      recoveryCodeHashes,
       nowIso: new Date(nowMs).toISOString(),
     });
 
     loginLimiter.clear(ip);
     issueAdminSession(c, adminStore, config, nowMs);
-    const payload: AdminSetupCompleteResponse = { ok: true, recoveryCodes };
+    const payload: AdminSetupResponse = { ok: true };
     return c.json(payload, 201);
   });
 
@@ -216,43 +153,18 @@ export function createAuthRoute(deps: AuthRouteDeps): Hono {
     const parsed = adminLoginRequestSchema.safeParse(raw.data);
     if (!parsed.success) {
       loginLimiter.isLimited(ip);
-      return c.json({ error: '认证信息不正确。', code: ERROR_CODES.UNAUTHORIZED }, 401);
+      return c.json({ error: '主密码不正确。', code: ERROR_CODES.UNAUTHORIZED }, 401);
     }
 
     const passwordOk = verifyAdminPassword(parsed.data.password, creds.passwordHash);
     if (!passwordOk) {
       loginLimiter.isLimited(ip);
-      return c.json({ error: '认证信息不正确。', code: ERROR_CODES.UNAUTHORIZED }, 401);
-    }
-
-    const nowMs = now();
-    const nowIso = new Date(nowMs).toISOString();
-
-    if (parsed.data.totpCode) {
-      const totpCheck = verifyTotpCode(creds.totpSecret, parsed.data.totpCode, {
-        nowMs,
-        window: 1,
-        lastUsedStep: creds.totpLastStep,
-      });
-      if (!totpCheck.valid) {
-        loginLimiter.isLimited(ip);
-        return c.json({ error: '认证信息不正确。', code: ERROR_CODES.UNAUTHORIZED }, 401);
-      }
-      adminStore.updateTotpLastStep(totpCheck.step, nowIso);
-    } else if (parsed.data.recoveryCode) {
-      const consumed = adminStore.consumeRecoveryCode(
-        hashRecoveryCode(parsed.data.recoveryCode),
-        nowIso,
-      );
-      if (!consumed) {
-        loginLimiter.isLimited(ip);
-        return c.json({ error: '认证信息不正确。', code: ERROR_CODES.UNAUTHORIZED }, 401);
-      }
+      return c.json({ error: '主密码不正确。', code: ERROR_CODES.UNAUTHORIZED }, 401);
     }
 
     loginLimiter.clear(ip);
-    issueAdminSession(c, adminStore, config, nowMs);
-    return c.json({ ok: true, remainingRecoveryCodes: adminStore.countUnusedRecoveryCodes() }, 200);
+    issueAdminSession(c, adminStore, config, now());
+    return c.json({ ok: true }, 200);
   });
 
   router.post('/api/auth/logout', (c) => {

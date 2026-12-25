@@ -10,8 +10,7 @@ import {
   adminOrnamentsResponseSchema,
   adminPasskeyInfoSchema,
   adminQuizResponseSchema,
-  adminSetupBeginResponseSchema,
-  adminSetupCompleteResponseSchema,
+  adminSetupResponseSchema,
   authStatusResponseSchema,
 } from '@anson-tree/shared';
 import type { Hono } from 'hono';
@@ -20,7 +19,6 @@ import { createApp } from '../src/app.js';
 import { runAdminReset } from '../src/cli/admin-reset.js';
 import { parseConfig } from '../src/config.js';
 import { sha256Hex } from '../src/domain/crypto.js';
-import { generateTotpCode } from '../src/domain/totp.js';
 import { createAdminStore } from '../src/infra/admin-store.js';
 import { type DatabaseHandle, migrateDatabase, openDatabase } from '../src/infra/db.js';
 import { type SseHub, createSseHub } from '../src/infra/sse.js';
@@ -182,7 +180,7 @@ async function reqJson(
 }
 
 describe('Admin authentication suite + CSRF + admin:reset', () => {
-  it('completes setup wizard, enforces TOTP replay protection, recovery codes, rate limiting, Passkeys, CSRF, and reset CLI', async () => {
+  it('completes one-step setup, password login, rate limiting, Passkeys, CSRF, and reset CLI', async () => {
     const h = createHarness();
     try {
       // Unauthenticated checks
@@ -191,7 +189,6 @@ describe('Admin authentication suite + CSRF + admin:reset', () => {
         initialized: false,
         authenticated: false,
         passkeyCount: 0,
-        hasTotp: false,
       });
 
       for (const ep of [
@@ -208,56 +205,44 @@ describe('Admin authentication suite + CSRF + admin:reset', () => {
       // CSRF protection on state-changing auth/admin routes
       expect(
         (
-          await reqJson(h.app, '/api/auth/setup/begin', {
+          await reqJson(h.app, '/api/auth/setup', {
             method: 'POST',
             headers: { origin: 'https://evil.example' },
+            body: { password: 'Password8' },
           })
         ).status,
       ).toBe(403);
       expect(
         (
-          await reqJson(h.app, '/api/auth/setup/begin', {
+          await reqJson(h.app, '/api/auth/setup', {
             method: 'POST',
             headers: { 'sec-fetch-site': 'cross-site' },
+            body: { password: 'Password8' },
           })
         ).status,
       ).toBe(403);
 
-      // Begin setup
-      const beginRes = await reqJson(h.app, '/api/auth/setup/begin', { method: 'POST' });
-      expect(beginRes.status).toBe(200);
-      const begin = adminSetupBeginResponseSchema.parse(await beginRes.json());
-
-      // Weak password rejected
-      const weakRes = await reqJson(h.app, '/api/auth/setup/complete', {
+      // Weak password (7 chars) rejected
+      const weakRes = await reqJson(h.app, '/api/auth/setup', {
         method: 'POST',
-        body: {
-          setupToken: begin.setupToken,
-          password: 'short',
-          totpCode: generateTotpCode(begin.totpSecret, h.now()),
-        },
+        body: { password: '1234567' },
       });
       expect(weakRes.status).toBe(400);
 
-      // Setup token is single-use: re-issue before valid complete
-      const begin2 = adminSetupBeginResponseSchema.parse(
-        await (await reqJson(h.app, '/api/auth/setup/begin', { method: 'POST' })).json(),
-      );
+      // 8-char password accepted and signs in immediately
       const adminJar = new CookieJar();
-      const masterPassword = 'SuperStrongPassword!2026';
-      const setupCode = generateTotpCode(begin2.totpSecret, h.now());
-      const completeRes = await reqJson(h.app, '/api/auth/setup/complete', {
+      const masterPassword = 'Pass1234';
+      const setupRes = await reqJson(h.app, '/api/auth/setup', {
         method: 'POST',
         jar: adminJar,
-        body: { setupToken: begin2.setupToken, password: masterPassword, totpCode: setupCode },
+        body: { password: masterPassword },
       });
-      expect(completeRes.status).toBe(201);
-      const setCookie = completeRes.headers.get('set-cookie') ?? '';
+      expect(setupRes.status).toBe(201);
+      const setCookie = setupRes.headers.get('set-cookie') ?? '';
       expect(setCookie).toContain(`${ADMIN_SESSION_COOKIE_NAME}=`);
       expect(setCookie).toMatch(/HttpOnly/i);
       expect(setCookie).toMatch(/SameSite=Strict/i);
-      const { recoveryCodes } = adminSetupCompleteResponseSchema.parse(await completeRes.json());
-      expect(recoveryCodes).toHaveLength(8);
+      expect(adminSetupResponseSchema.parse(await setupRes.json())).toEqual({ ok: true });
 
       // Verify DB stores password hash (scrypt) and never plaintext
       const rawAdminStore = createAdminStore(h.db);
@@ -266,12 +251,11 @@ describe('Admin authentication suite + CSRF + admin:reset', () => {
       expect(creds?.passwordHash).not.toContain(masterPassword);
 
       // Re-running setup returns 409 Conflict
-      expect((await reqJson(h.app, '/api/auth/setup/begin', { method: 'POST' })).status).toBe(409);
       expect(
         (
-          await reqJson(h.app, '/api/auth/setup/complete', {
+          await reqJson(h.app, '/api/auth/setup', {
             method: 'POST',
-            body: { setupToken: 'x', password: masterPassword, totpCode: '123456' },
+            body: { password: masterPassword },
           })
         ).status,
       ).toBe(409);
@@ -282,22 +266,24 @@ describe('Admin authentication suite + CSRF + admin:reset', () => {
       ).toBe(200);
       expect((await reqJson(h.app, '/api/admin/ornaments', { jar: adminJar })).status).toBe(401);
 
-      // Same-step TOTP replay blocked
-      const replayRes = await reqJson(h.app, '/api/auth/login', {
-        method: 'POST',
-        body: { password: masterPassword, totpCode: setupCode },
-      });
-      expect(replayRes.status).toBe(401);
-
-      // Next 30s step TOTP login succeeds
-      h.advance(31_000);
-      const nextTotp = generateTotpCode(begin2.totpSecret, h.now());
+      // Wrong password fails with 401; valid password succeeds (200) and clears rate limiter
+      for (let i = 0; i < 3; i++) {
+        expect(
+          (
+            await reqJson(h.app, '/api/auth/login', {
+              method: 'POST',
+              body: { password: 'wrong-password' },
+            })
+          ).status,
+        ).toBe(401);
+      }
       const loginOk = await reqJson(h.app, '/api/auth/login', {
         method: 'POST',
         jar: adminJar,
-        body: { password: masterPassword, totpCode: nextTotp },
+        body: { password: masterPassword },
       });
       expect(loginOk.status).toBe(200);
+      expect(await loginOk.json()).toEqual({ ok: true });
 
       // Register 2 Passkeys (phone + laptop) and verify publicKey never leaks
       for (const item of [
@@ -365,33 +351,13 @@ describe('Admin authentication suite + CSRF + admin:reset', () => {
       ).toBe(200);
       expect(rawAdminStore.countPasskeys()).toBe(1);
 
-      // Recovery code single-use login
-      const recJar = new CookieJar();
-      const code0 = recoveryCodes[0] ?? '';
-      const recLogin1 = await reqJson(h.app, '/api/auth/login', {
-        method: 'POST',
-        jar: recJar,
-        body: { password: masterPassword, recoveryCode: code0.toLowerCase().replace('-', ' ') },
-      });
-      expect(recLogin1.status).toBe(200);
-      expect((await recLogin1.json()) as { remainingRecoveryCodes: number }).toEqual({
-        ok: true,
-        remainingRecoveryCodes: 7,
-      });
-
-      const recLogin2 = await reqJson(h.app, '/api/auth/login', {
-        method: 'POST',
-        body: { password: masterPassword, recoveryCode: code0 },
-      });
-      expect(recLogin2.status).toBe(401);
-
-      // Rate limit after 5 failed attempts (1 already occurred above: recLogin2)
-      for (let i = 0; i < 4; i++) {
+      // Rate limit after 5 failed attempts (proving earlier loginOk cleared prior 3 failures)
+      for (let i = 0; i < 5; i++) {
         expect(
           (
             await reqJson(h.app, '/api/auth/login', {
               method: 'POST',
-              body: { password: 'wrong', totpCode: '000000' },
+              body: { password: 'wrong' },
             })
           ).status,
         ).toBe(401);
@@ -400,7 +366,7 @@ describe('Admin authentication suite + CSRF + admin:reset', () => {
         (
           await reqJson(h.app, '/api/auth/login', {
             method: 'POST',
-            body: { password: 'wrong', totpCode: '000000' },
+            body: { password: masterPassword },
           })
         ).status,
       ).toBe(429);
@@ -419,7 +385,6 @@ describe('Admin authentication suite + CSRF + admin:reset', () => {
       const summary = runAdminReset(h.dbPath);
       expect(summary.credentialsDeleted).toBe(1);
       expect(summary.passkeysDeleted).toBe(1);
-      expect(summary.recoveryCodesDeleted).toBe(8);
       expect(summary.sessionsDeleted).toBeGreaterThanOrEqual(2);
 
       const postResetStatus = await reqJson(h.app, '/api/auth/status', { jar: pkJar });
@@ -427,7 +392,6 @@ describe('Admin authentication suite + CSRF + admin:reset', () => {
         initialized: false,
         authenticated: false,
         passkeyCount: 0,
-        hasTotp: false,
       });
 
       // Business data survives admin:reset
@@ -447,19 +411,13 @@ describe('Admin authentication suite + CSRF + admin:reset', () => {
     const h = createHarness();
     try {
       // Complete admin setup
-      const begin = adminSetupBeginResponseSchema.parse(
-        await (await reqJson(h.app, '/api/auth/setup/begin', { method: 'POST' })).json(),
-      );
       const adminJar = new CookieJar();
-      await reqJson(h.app, '/api/auth/setup/complete', {
+      const setupRes = await reqJson(h.app, '/api/auth/setup', {
         method: 'POST',
         jar: adminJar,
-        body: {
-          setupToken: begin.setupToken,
-          password: 'AdminPassword!123',
-          totpCode: generateTotpCode(begin.totpSecret, h.now()),
-        },
+        body: { password: 'AdminPassword!123' },
       });
+      expect(setupRes.status).toBe(201);
 
       // Visitor submits quiz (10/10) and uploads a photo ornament + letter
       const visitorJar = new CookieJar();
@@ -726,36 +684,22 @@ describe('Admin authentication suite + CSRF + admin:reset', () => {
     }
   });
 
-  it('keeps setupToken valid after wrong TOTP, blocks brute-force, handles malformed passkey id, and purges expired sessions on login', async () => {
+  it('handles malformed passkey id and purges expired sessions on login', async () => {
     const h = createHarness();
     try {
-      const begin = adminSetupBeginResponseSchema.parse(
-        await (await reqJson(h.app, '/api/auth/setup/begin', { method: 'POST' })).json(),
-      );
-      const validCode = generateTotpCode(begin.totpSecret, h.now());
-      const wrongCode = validCode === '000000' ? '111111' : '000000';
       const masterPassword = 'SetupRetryPassword!2026';
-
-      // Wrong TOTP fails with 400 but preserves setupToken for retry.
-      const wrongRes = await reqJson(h.app, '/api/auth/setup/complete', {
-        method: 'POST',
-        body: { setupToken: begin.setupToken, password: masterPassword, totpCode: wrongCode },
-      });
-      expect(wrongRes.status).toBe(400);
-
-      // Retrying with the exact same setupToken and correct TOTP succeeds.
       const adminJar = new CookieJar();
-      const okRes = await reqJson(h.app, '/api/auth/setup/complete', {
+      const okRes = await reqJson(h.app, '/api/auth/setup', {
         method: 'POST',
         jar: adminJar,
-        body: { setupToken: begin.setupToken, password: masterPassword, totpCode: validCode },
+        body: { password: masterPassword },
       });
       expect(okRes.status).toBe(201);
 
-      // Reusing the same setupToken after completion is rejected.
-      const reuseRes = await reqJson(h.app, '/api/auth/setup/complete', {
+      // Re-running setup after completion is rejected with 409.
+      const reuseRes = await reqJson(h.app, '/api/auth/setup', {
         method: 'POST',
-        body: { setupToken: begin.setupToken, password: masterPassword, totpCode: validCode },
+        body: { password: masterPassword },
       });
       expect(reuseRes.status).toBe(409);
 
@@ -791,11 +735,9 @@ describe('Admin authentication suite + CSRF + admin:reset', () => {
         userAgent: 'active-agent',
       });
 
-      h.advance(31_000);
-      const nextCode = generateTotpCode(begin.totpSecret, h.now());
       const loginRes = await reqJson(h.app, '/api/auth/login', {
         method: 'POST',
-        body: { password: masterPassword, totpCode: nextCode },
+        body: { password: masterPassword },
       });
       expect(loginRes.status).toBe(200);
 
@@ -803,39 +745,6 @@ describe('Admin authentication suite + CSRF + admin:reset', () => {
       expect(
         adminStore.findValidSession('active-token-keep', new Date(h.now()).toISOString()),
       ).not.toBeNull();
-    } finally {
-      h.cleanup();
-    }
-  });
-
-  it('rate-limits repeated wrong TOTP guesses during setup/complete', async () => {
-    const h = createHarness();
-    try {
-      const begin = adminSetupBeginResponseSchema.parse(
-        await (await reqJson(h.app, '/api/auth/setup/begin', { method: 'POST' })).json(),
-      );
-      const validCode = generateTotpCode(begin.totpSecret, h.now());
-      const wrongCode = validCode === '000000' ? '111111' : '000000';
-      for (let i = 0; i < 5; i++) {
-        const res = await reqJson(h.app, '/api/auth/setup/complete', {
-          method: 'POST',
-          body: {
-            setupToken: begin.setupToken,
-            password: 'StrongPassword!123',
-            totpCode: wrongCode,
-          },
-        });
-        expect(res.status).toBe(400);
-      }
-      const blocked = await reqJson(h.app, '/api/auth/setup/complete', {
-        method: 'POST',
-        body: {
-          setupToken: begin.setupToken,
-          password: 'StrongPassword!123',
-          totpCode: validCode,
-        },
-      });
-      expect(blocked.status).toBe(429);
     } finally {
       h.cleanup();
     }

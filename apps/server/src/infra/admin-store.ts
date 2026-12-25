@@ -1,6 +1,5 @@
-import crypto from 'node:crypto';
 import type { AdminPasskeyInfo } from '@anson-tree/shared';
-import { and, asc, count, eq, isNull, lte } from 'drizzle-orm';
+import { asc, count, eq, lte } from 'drizzle-orm';
 import { sha256Hex } from '../domain/crypto.js';
 import type { DatabaseHandle } from './db.js';
 import { adminCredentials, adminPasskeys, adminRecoveryCodes, adminSessions } from './schema.js';
@@ -10,8 +9,6 @@ const ADMIN_SINGLETON_ID = 1;
 export interface AdminCredentialsRecord {
   readonly id: number;
   readonly passwordHash: string | null;
-  readonly totpSecret: string | null;
-  readonly totpLastStep: number | null;
   readonly initialized: boolean;
   readonly updatedAt: string;
 }
@@ -35,7 +32,6 @@ export interface AdminSessionRecord {
 export interface AdminResetSummary {
   readonly credentialsDeleted: number;
   readonly passkeysDeleted: number;
-  readonly recoveryCodesDeleted: number;
   readonly sessionsDeleted: number;
 }
 
@@ -43,14 +39,8 @@ export interface AdminStore {
   getCredentials(): AdminCredentialsRecord | null;
   completeSetup(input: {
     readonly passwordHash: string;
-    readonly totpSecret: string;
-    readonly totpLastStep: number;
-    readonly recoveryCodeHashes: readonly string[];
     readonly nowIso: string;
   }): void;
-  updateTotpLastStep(step: number, nowIso: string): void;
-  countUnusedRecoveryCodes(): number;
-  consumeRecoveryCode(codeHash: string, nowIso: string): boolean;
 
   listPasskeys(): AdminPasskeyRecord[];
   listPasskeyInfos(): AdminPasskeyInfo[];
@@ -116,8 +106,6 @@ export function createAdminStore(dbHandle: DatabaseHandle): AdminStore {
       return {
         id: row.id,
         passwordHash: row.passwordHash,
-        totpSecret: row.totpSecret,
-        totpLastStep: row.totpLastStep,
         initialized: row.initialized,
         updatedAt: row.updatedAt,
       };
@@ -128,8 +116,8 @@ export function createAdminStore(dbHandle: DatabaseHandle): AdminStore {
           .values({
             id: ADMIN_SINGLETON_ID,
             passwordHash: input.passwordHash,
-            totpSecret: input.totpSecret,
-            totpLastStep: input.totpLastStep,
+            totpSecret: null,
+            totpLastStep: null,
             initialized: true,
             updatedAt: input.nowIso,
           })
@@ -137,8 +125,8 @@ export function createAdminStore(dbHandle: DatabaseHandle): AdminStore {
             target: adminCredentials.id,
             set: {
               passwordHash: input.passwordHash,
-              totpSecret: input.totpSecret,
-              totpLastStep: input.totpLastStep,
+              totpSecret: null,
+              totpLastStep: null,
               initialized: true,
               updatedAt: input.nowIso,
             },
@@ -146,45 +134,7 @@ export function createAdminStore(dbHandle: DatabaseHandle): AdminStore {
           .run();
 
         tx.delete(adminRecoveryCodes).run();
-        for (const codeHash of input.recoveryCodeHashes) {
-          tx.insert(adminRecoveryCodes)
-            .values({
-              id: crypto.randomUUID(),
-              codeHash,
-              usedAt: null,
-            })
-            .run();
-        }
       });
-    },
-    updateTotpLastStep(step: number, nowIso: string): void {
-      db.update(adminCredentials)
-        .set({ totpLastStep: step, updatedAt: nowIso })
-        .where(eq(adminCredentials.id, ADMIN_SINGLETON_ID))
-        .run();
-    },
-    countUnusedRecoveryCodes(): number {
-      const row = db
-        .select({ total: count() })
-        .from(adminRecoveryCodes)
-        .where(isNull(adminRecoveryCodes.usedAt))
-        .get();
-      return row?.total ?? 0;
-    },
-    consumeRecoveryCode(codeHash: string, nowIso: string): boolean {
-      const matched = db
-        .select({ id: adminRecoveryCodes.id })
-        .from(adminRecoveryCodes)
-        .where(and(eq(adminRecoveryCodes.codeHash, codeHash), isNull(adminRecoveryCodes.usedAt)))
-        .get();
-      if (!matched) return false;
-
-      const result = db
-        .update(adminRecoveryCodes)
-        .set({ usedAt: nowIso })
-        .where(and(eq(adminRecoveryCodes.id, matched.id), isNull(adminRecoveryCodes.usedAt)))
-        .run();
-      return result.changes === 1;
     },
     listPasskeys(): AdminPasskeyRecord[] {
       return db
@@ -298,12 +248,11 @@ export function createAdminStore(dbHandle: DatabaseHandle): AdminStore {
       return db.transaction((tx) => {
         const credentialsDeleted = tx.delete(adminCredentials).run().changes;
         const passkeysDeleted = tx.delete(adminPasskeys).run().changes;
-        const recoveryCodesDeleted = tx.delete(adminRecoveryCodes).run().changes;
+        tx.delete(adminRecoveryCodes).run();
         const sessionsDeleted = tx.delete(adminSessions).run().changes;
         return {
           credentialsDeleted,
           passkeysDeleted,
-          recoveryCodesDeleted,
           sessionsDeleted,
         };
       });

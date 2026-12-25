@@ -5,8 +5,7 @@ import {
   type AdminOrnamentsResponse,
   type AdminPasskeyInfo,
   type AdminQuizResponse,
-  type AdminSetupBeginResponse,
-  type AdminSetupCompleteResponse,
+  type AdminSetupResponse,
   type AuthStatusResponse,
   type QuizConfig,
   adminCabinResponseSchema,
@@ -14,8 +13,7 @@ import {
   adminOrnamentsResponseSchema,
   adminPasskeyInfoSchema,
   adminQuizResponseSchema,
-  adminSetupBeginResponseSchema,
-  adminSetupCompleteResponseSchema,
+  adminSetupResponseSchema,
   authStatusResponseSchema,
 } from '@anson-tree/shared';
 import type {
@@ -29,11 +27,6 @@ import { ApiError } from './api.js';
 
 const passkeyListSchema = z.object({
   passkeys: z.array(adminPasskeyInfoSchema),
-});
-
-const loginResponseSchema = z.object({
-  ok: z.literal(true),
-  remainingRecoveryCodes: z.number().int().min(0).optional(),
 });
 
 const okResponseSchema = z.object({
@@ -119,45 +112,26 @@ export async function fetchAuthStatus(signal?: AbortSignal): Promise<AuthStatusR
   return authStatusResponseSchema.parse(await res.json());
 }
 
-export async function beginAdminSetup(signal?: AbortSignal): Promise<AdminSetupBeginResponse> {
-  const res = await fetch('/api/auth/setup/begin', {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { Accept: 'application/json' },
-    ...(signal ? { signal } : {}),
-  });
-  if (!res.ok) return readError(res, '初始化会话创建失败');
-  return adminSetupBeginResponseSchema.parse(await res.json());
-}
-
-export async function completeAdminSetup(input: {
-  readonly setupToken: string;
-  readonly password: string;
-  readonly totpCode: string;
-}): Promise<AdminSetupCompleteResponse> {
-  const res = await fetch('/api/auth/setup/complete', {
+export async function setupAdmin(password: string): Promise<AdminSetupResponse> {
+  const res = await fetch('/api/auth/setup', {
     method: 'POST',
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify(input),
+    body: JSON.stringify({ password }),
   });
-  if (!res.ok) return readError(res, '初始化完成失败，请核对密码与验证码');
-  return adminSetupCompleteResponseSchema.parse(await res.json());
+  if (!res.ok) return readError(res, '初始化失败，请核对主密码');
+  return adminSetupResponseSchema.parse(await res.json());
 }
 
-export async function loginAdmin(
-  input:
-    | { readonly password: string; readonly totpCode: string }
-    | { readonly password: string; readonly recoveryCode: string },
-): Promise<{ readonly ok: true; readonly remainingRecoveryCodes?: number | undefined }> {
+export async function loginAdmin(password: string): Promise<{ readonly ok: true }> {
   const res = await fetch('/api/auth/login', {
     method: 'POST',
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify(input),
+    body: JSON.stringify({ password }),
   });
-  if (!res.ok) return readError(res, '认证信息不正确');
-  return loginResponseSchema.parse(await res.json());
+  if (!res.ok) return readError(res, '主密码不正确');
+  return okResponseSchema.parse(await res.json());
 }
 
 export async function logoutAdmin(): Promise<void> {
