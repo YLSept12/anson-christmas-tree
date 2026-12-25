@@ -449,6 +449,12 @@ test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo-
     expect(decorateCheck.bad).toEqual([]);
     await page.screenshot({ path: path.join(SHOTS_DIR, 'decorate-360x640.png'), fullPage: false });
 
+    // Verify radio roles on decorate mode segmented buttons
+    const modeRoles = await page
+      .locator('#decorateModeSeg button')
+      .evaluateAll((els) => els.map((el) => el.getAttribute('role')));
+    expect(modeRoles).toEqual(['radio', 'radio']);
+
     // Switch to photo mode and verify height stays equal (Δ <= 2px)
     await page.locator('#decorateModeSeg button', { hasText: '相框' }).click();
     await expect(page.locator('#photoPickerBox')).toBeVisible();
@@ -462,6 +468,10 @@ test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo-
     await page.locator('#decorateModeSeg button', { hasText: '挂饰' }).click();
     await page.locator('#confirmPlaceBtn').click();
     await expect(page.locator('#signPanel')).toBeVisible();
+    const identityRoles = await page
+      .locator('#identitySeg button')
+      .evaluateAll((els) => els.map((el) => el.getAttribute('role')));
+    expect(identityRoles).toEqual(['radio', 'radio']);
     await page.locator('#submitBtn').click();
     await expect(page.locator('#ornamentCount')).toHaveText('2');
     await expect
@@ -490,6 +500,31 @@ test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo-
         timeout: 10_000,
       })
       .toBe(true);
+
+    // 8. Hang 3rd user ornament (fills 3-per-device cap -> total count=4), then verify #decorateBtn blocks quiz loop
+    await page.locator('#decorateBtn').click();
+    await expect(page.locator('#decoratePanel')).toBeVisible();
+    await page.locator('#decorateModeSeg button', { hasText: '挂饰' }).click();
+    await page.locator('#confirmPlaceBtn').click();
+    await expect(page.locator('#signPanel')).toBeVisible();
+    await page.locator('#submitBtn').click();
+    await expect(page.locator('#ornamentCount')).toHaveText('4');
+    await expect
+      .poll(
+        async () =>
+          page.evaluate(async () => {
+            const res = await fetch('/api/me', { credentials: 'same-origin' });
+            const me = (await res.json()) as { remainingQuota: { ornaments: number } };
+            return me.remainingQuota.ornaments;
+          }),
+        { timeout: 10_000 },
+      )
+      .toBe(0);
+
+    await page.locator('#decorateBtn').click();
+    await expect(page.locator('#quizPanel')).toBeHidden();
+    await expect(page.locator('#decoratePanel')).toBeHidden();
+    await expect(page.locator('.toast-text')).toContainText('已经挂满');
 
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);

@@ -455,6 +455,9 @@ export class MusicEngine {
     if (!this.ctx || !this.playing) return;
     const def = TRACKS[this.current];
     const barDur = (60 / def.bpm) * def.beatsPerBar;
+    if (this.nextBarTime < this.ctx.currentTime - barDur) {
+      this.nextBarTime = this.ctx.currentTime + 0.05;
+    }
     while (this.nextBarTime < this.ctx.currentTime + 0.45) {
       def.schedule(this, this.bar, this.nextBarTime);
       this.nextBarTime += barDur;

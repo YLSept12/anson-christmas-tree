@@ -111,15 +111,19 @@ export function rainbowWave(ctx) { ctx.rainbowUntil = ctx.elapsed + 6; }
 const METEOR_SEGS = 24;
 const METEOR_DUR = 2.4;
 
-function cameraSkyBasis(camera) {
-  const camPos = camera.position.clone();
+function horizontalSkyBasis(camera) {
   const fwd = new THREE.Vector3();
-  camera.getWorldDirection(fwd).normalize();
+  camera.getWorldDirection(fwd);
+  fwd.y = 0;
+  if (fwd.lengthSq() < 1e-6) {
+    fwd.set(0, 0, -1);
+  } else {
+    fwd.normalize();
+  }
   const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
-  const up = new THREE.Vector3().crossVectors(right, fwd).normalize();
   const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
   const aspect = camera.aspect || 1;
-  return { camPos, fwd, right, up, tanH, aspect };
+  return { fwd, right, tanH, aspect };
 }
 
 function meteorTailGeometry() {
@@ -157,7 +161,8 @@ function spawnMeteorEmbers(ctx, origin, dir, count) {
     ], i * 3);
     const drift = 0.7 + Math.random() * 1.4;
     vel[i * 3] = -dir.x * drift + (Math.random() - 0.5) * 0.9;
-    vel[i * 3 + 1] = -dir.y * drift + (Math.random() - 0.5) * 0.9;
+    const rawVy = -dir.y * drift + (Math.random() - 0.5) * 0.7;
+    vel[i * 3 + 1] = origin.y < 10.2 ? Math.max(0, rawVy) : rawVy;
     vel[i * 3 + 2] = -dir.z * drift + (Math.random() - 0.5) * 0.4;
     c.set(palette[(Math.random() * palette.length) | 0]);
     col.set([c.r, c.g, c.b], i * 3);
@@ -173,28 +178,63 @@ function spawnMeteorEmbers(ctx, origin, dir, count) {
   points.frustumCulled = false;
   points.renderOrder = 2;
   ctx.scene.add(points);
-  ctx.effects.push({ points, vel, born: ctx.elapsed, life: 0.75 + Math.random() * 0.35, gravity: -0.55 });
+  ctx.effects.push({ points, vel, born: ctx.elapsed, life: 0.65 + Math.random() * 0.25, gravity: -0.35 });
 }
 
 export function shootingStar(ctx, opts = {}) {
   if (ctx.shooting) return;
-  const { camPos, fwd, right, up, tanH, aspect } = cameraSkyBasis(ctx.camera);
-  // Camera-relative upper-sky sweep (~30m away) so both portrait phones and
-  // desktop wide screens always see a dramatic diagonal streak near the moon.
-  const dist = opts.dist || (28.5 + Math.random() * 3.0);
-  const halfH = dist * tanH;
-  const halfW = halfH * aspect;
-  const toSky = (nx, ny) => camPos.clone()
+  const { fwd, right, tanH, aspect } = horizontalSkyBasis(ctx.camera);
+  // Independent of camera pitch/polar: place the meteor in the far high sky
+  // facing the viewer horizontally, strictly above mountain ridges (~7.4 m) and TREE.topY (~5.7 m).
+  const dist = opts.dist
+    ? THREE.MathUtils.clamp(opts.dist, 34, 42)
+    : (36.5 + Math.random() * 3.5);
+  const camHorizDist = Math.hypot(ctx.camera.position.x, ctx.camera.position.z);
+  const viewDist = camHorizDist + dist;
+  const visibleHalfW = viewDist * tanH * aspect;
+  const spanX = aspect > 1.0 ? visibleHalfW * 0.64 : visibleHalfW * 0.78;
+  const minStartY = opts.fromMoon ? 13.0 : 13.5;
+  const minEndY = 9.5;
+  const jitter = (Math.random() - 0.5) * (opts.fromMoon ? 0.4 : 0.8);
+
+  let startX = spanX;
+  let endX = -spanX;
+  let startY = Math.max(minStartY, 13.8 + jitter);
+  let endY = Math.max(minEndY, Math.min(startY - 2.6, 9.8 + jitter * 0.4));
+
+  if (opts.fromMoon && ctx.moonGroup) {
+    const toMoon = ctx.moonGroup.position.clone();
+    toMoon.y = 0;
+    if (toMoon.lengthSq() > 1e-4) {
+      const moonDirH = toMoon.normalize();
+      if (moonDirH.dot(fwd) > 0.2) {
+        const moonX = moonDirH.dot(right) * dist;
+        const clampedMoonX = THREE.MathUtils.clamp(moonX, -spanX * 0.9, spanX * 0.9);
+        if (clampedMoonX < 0) {
+          startX = clampedMoonX + spanX * 0.12;
+          endX = Math.max(startX + spanX * 1.1, spanX * 0.88);
+        } else {
+          startX = clampedMoonX - spanX * 0.12;
+          endX = Math.min(startX - spanX * 1.1, -spanX * 0.88);
+        }
+        startY = Math.max(minStartY, 13.2 + jitter * 0.5);
+        endY = Math.max(minEndY, Math.min(startY - 2.4, 9.7 + jitter * 0.3));
+      }
+    }
+  }
+
+  const start = new THREE.Vector3()
     .addScaledVector(fwd, dist)
-    .addScaledVector(right, nx * halfW)
-    .addScaledVector(up, ny * halfH);
-  const spreadX = aspect > 1.0 ? 0.68 : 0.92;
-  const jitterY = (Math.random() - 0.5) * (opts.fromMoon ? 0.04 : 0.08);
-  const start = toSky(spreadX, (opts.fromMoon ? 0.86 : 0.82) + jitterY);
-  const end = toSky(-spreadX * 1.08, (opts.fromMoon ? 0.58 : 0.52) + jitterY * 0.5);
+    .addScaledVector(right, startX);
+  start.y = startY;
+  const end = new THREE.Vector3()
+    .addScaledVector(fwd, dist)
+    .addScaledVector(right, endX);
+  end.y = endY;
+
   const delta = end.clone().sub(start);
   const dir = delta.clone().normalize();
-  const tailLen = Math.min(9.0, Math.max(6.0, halfW * 1.18));
+  const tailLen = Math.min(11.0, Math.max(6.5, spanX * 0.92));
 
   const group = new THREE.Group();
   group.name = 'shooting-star';
@@ -250,7 +290,7 @@ export function shootingStar(ctx, opts = {}) {
 
   ctx.shooting = {
     group, headGroup, head: core, sprites, tailMesh, tailMat, tailGeo,
-    born: ctx.elapsed, dur: METEOR_DUR, start, end, dir,
+    born: ctx.elapsed, dur: METEOR_DUR, start, end, headPos: start.clone(), dir,
     travelDist: delta.length(), tailLen, nextEmberAt: ctx.elapsed,
   };
 }
@@ -271,6 +311,7 @@ export function updateShootingStar(ctx, t) {
   // Slight smooth acceleration early, graceful glide across the sky
   const eased = u * (1.12 - 0.12 * u);
   const headPos = s.start.clone().lerp(s.end, eased);
+  s.headPos.copy(headPos);
   const fadeIn = THREE.MathUtils.smoothstep(age, 0.0, 0.16);
   const fadeOut = 1 - Math.pow(Math.max(0, (u - 0.62) / 0.38), 1.7);
   const alpha = fadeIn * fadeOut;

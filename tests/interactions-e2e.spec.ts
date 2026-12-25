@@ -198,9 +198,15 @@ test('themes, snow, clean view, WeChat photo popup, and easter eggs', async ({ b
       expect(savedSnow).toBe(lv);
     }
 
-    // 3. WeChat UA photo export opens long-press fallback popup
+    // 3. WeChat UA photo export opens long-press fallback popup without premature download/toast
+    let downloadFired = false;
+    page.on('download', () => {
+      downloadFired = true;
+    });
     await page.locator('#savePhotoBtn').click();
     await expect(page.locator('#photoSavePopup')).toBeVisible();
+    await expect(page.locator('.toast-text')).toContainText('长按图片即可保存');
+    expect(downloadFired).toBe(false);
     const photoSaveChecks = await page.locator('#photoSaveImg').evaluate(async (el) => {
       const computed = getComputedStyle(el);
       const hrefs = Array.from(document.querySelectorAll('link[rel="stylesheet"]'))
@@ -225,7 +231,20 @@ test('themes, snow, clean view, WeChat photo popup, and easter eggs', async ({ b
     await page.locator('#photoSaveClose').click();
     await expect(page.locator('#photoSavePopup')).toBeHidden();
 
-    // 4. Clean mode enter & exit
+    // 4. Clean mode enter & exit + #arrangeBtn second click closes drawer cleanly
+    await page.locator('#arrangeBtn').click();
+    await expect(page.locator('#arrangePanel')).toBeVisible();
+    for (const segSel of ['#qualitySeg', '#snowSeg'] as const) {
+      const roles = await page
+        .locator(`${segSel} button`)
+        .evaluateAll((els) => els.map((el) => el.getAttribute('role')));
+      expect(roles.length).toBeGreaterThan(0);
+      expect(roles.every((r) => r === 'radio')).toBe(true);
+    }
+    // Invoke #arrangeBtn handler directly because .scrim intentionally sits above #topbar (z-index 39 > 20)
+    await page.locator('#arrangeBtn').evaluate((el) => (el as HTMLButtonElement).click());
+    await expect(page.locator('#arrangePanel')).toBeHidden();
+
     await page.locator('#arrangeBtn').click();
     await page.locator('#cleanBtn').click();
     await expect(page.locator('#cleanExit')).toBeVisible();
@@ -254,9 +273,13 @@ test('themes, snow, clean view, WeChat photo popup, and easter eggs', async ({ b
     await expect(page.locator('#trackBtn')).toHaveText('八音盒');
     await page.locator('#arrangePanel .close-btn').click();
 
-    // Keyword letter egg -> keyword
+    // Keyword letter egg -> keyword (+ radio role check on letter identity group)
     await page.locator('#letterBtn').click();
     await expect(page.locator('#letterPanel')).toBeVisible();
+    const letterRoles = await page
+      .locator('#letterIdentitySeg button')
+      .evaluateAll((els) => els.map((el) => el.getAttribute('role')));
+    expect(letterRoles).toEqual(['radio', 'radio']);
     await page.locator('#letterInput').fill('祝大家圣诞快乐，平安健康！');
     await page.locator('#letterSubmitBtn').click();
     await expect(page.locator('#eggCounter')).toHaveText('4/13', { timeout: 10_000 });
@@ -274,6 +297,172 @@ test('themes, snow, clean view, WeChat photo popup, and easter eggs', async ({ b
     await expect(page.locator('#eggPanel')).toBeVisible();
     await expect(page.locator('#eggList .egg-row')).toHaveCount(13);
     await expect(page.locator('#eggList .egg-row.got')).toHaveCount(4);
+
+    expect(externalRequests).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+async function sampleMeteorBounds(
+  page: Page,
+  az: number,
+  pol: number,
+  fromMoon: boolean,
+  frames = 10,
+): Promise<Array<{ startY: number; endY: number; headY: number }>> {
+  return page.evaluate(
+    async ({ azimuth, polar, fm, sampleFrames }) => {
+      const w = window as unknown as {
+        __xtree?: {
+          scene?: {
+            setAutoRotate: (on: boolean) => void;
+            orbit: { azimuth: number; tAz: number; polar: number; tPol: number };
+            shootingStar: (opts?: Record<string, unknown>) => void;
+            getDebugSnapshot: () => {
+              shootingBounds: { startY: number; endY: number; headY: number } | null;
+            };
+          } | null;
+        };
+      };
+      const s = w.__xtree?.scene;
+      if (!s) throw new Error('scene missing');
+      s.setAutoRotate(false);
+      s.orbit.azimuth = azimuth;
+      s.orbit.tAz = azimuth;
+      s.orbit.polar = polar;
+      s.orbit.tPol = polar;
+      for (let i = 0; i < 3; i++) {
+        await new Promise<void>((r) => requestAnimationFrame(() => r()));
+      }
+      s.shootingStar(fm ? { fromMoon: true } : {});
+      const samples: Array<{ startY: number; endY: number; headY: number }> = [];
+      for (let i = 0; i < sampleFrames; i++) {
+        await new Promise<void>((r) => requestAnimationFrame(() => r()));
+        const b = s.getDebugSnapshot().shootingBounds;
+        if (b) samples.push(b);
+      }
+      return samples;
+    },
+    { azimuth: az, polar: pol, fm: fromMoon, sampleFrames: frames },
+  );
+}
+
+function assertHighSkyBounds(
+  samples: Array<{ startY: number; endY: number; headY: number }>,
+  label: string,
+): void {
+  expect(samples.length, label).toBeGreaterThan(0);
+  for (const b of samples) {
+    expect(b.startY, `${label} startY`).toBeGreaterThanOrEqual(12.5);
+    expect(b.endY, `${label} endY`).toBeGreaterThanOrEqual(9.0);
+    expect(b.startY, `${label} slope`).toBeGreaterThan(b.endY);
+    expect(b.headY, `${label} headY`).toBeGreaterThanOrEqual(9.0);
+  }
+}
+
+test('shooting star standard and top-down screenshots stay high in the sky', async ({
+  browser,
+}) => {
+  const active = server;
+  if (!active) throw new Error('Server missing');
+
+  const shotsDir = path.join(ROOT, 'test-shots', 'v2-p03');
+  fs.mkdirSync(shotsDir, { recursive: true });
+
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    deviceScaleFactor: 1,
+  });
+  const page = await context.newPage();
+
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const externalRequests: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('request', (req) => {
+    const url = req.url();
+    if (!url.startsWith(active.baseUrl) && !url.startsWith('data:') && !url.startsWith('blob:')) {
+      externalRequests.push(url);
+    }
+  });
+
+  try {
+    const shotCases = [
+      { name: 'standard', azimuth: 0.5, polar: 1.34, shot: 'meteor-standard-1280x800.png' },
+      { name: 'topdown', azimuth: 0.5, polar: 0.65, shot: 'meteor-topdown-1280x800.png' },
+    ] as const;
+
+    for (const c of shotCases) {
+      await page.goto(active.baseUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+      await waitSceneReady(page);
+      await page.locator('#enterBtn').click();
+      await expect(page.locator('#topbar')).toBeVisible();
+
+      const samples = await sampleMeteorBounds(page, c.azimuth, c.polar, false, 10);
+      assertHighSkyBounds(samples, `${c.name} fromMoon=false`);
+      await page.waitForTimeout(350);
+      await page.screenshot({ path: path.join(shotsDir, c.shot), fullPage: false });
+    }
+
+    expect(externalRequests).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test('shooting star fromMoon and back-topdown stay high in the sky', async ({ browser }) => {
+  const active = server;
+  if (!active) throw new Error('Server missing');
+
+  // Same 16:10 aspect at saver tier avoids redundant bloom/shadow shader compiles in software WebGL.
+  const context = await browser.newContext({
+    viewport: { width: 640, height: 400 },
+    deviceScaleFactor: 1,
+  });
+  const page = await context.newPage();
+
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const externalRequests: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('request', (req) => {
+    const url = req.url();
+    if (!url.startsWith(active.baseUrl) && !url.startsWith('data:') && !url.startsWith('blob:')) {
+      externalRequests.push(url);
+    }
+  });
+
+  try {
+    const matrix = [
+      { name: 'standard', azimuth: 0.5, polar: 1.34, fromMoon: true },
+      { name: 'topdown', azimuth: 0.5, polar: 0.65, fromMoon: true },
+      { name: 'back-topdown', azimuth: Math.PI + 0.5, polar: 0.72, fromMoon: false },
+      { name: 'back-topdown', azimuth: Math.PI + 0.5, polar: 0.72, fromMoon: true },
+    ] as const;
+
+    for (const c of matrix) {
+      await page.goto(`${active.baseUrl}/?quality=saver`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 30_000,
+      });
+      await waitSceneReady(page);
+      await page.locator('#enterBtn').click();
+      await expect(page.locator('#topbar')).toBeVisible();
+
+      const samples = await sampleMeteorBounds(page, c.azimuth, c.polar, c.fromMoon, 8);
+      assertHighSkyBounds(samples, `${c.name} fromMoon=${c.fromMoon}`);
+    }
 
     expect(externalRequests).toEqual([]);
     expect(consoleErrors).toEqual([]);

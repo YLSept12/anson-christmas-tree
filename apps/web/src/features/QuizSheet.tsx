@@ -1,4 +1,8 @@
-import type { PublicQuizQuestion, QuizSubmitResponse } from '@anson-tree/shared';
+import {
+  MAX_PER_DEVICE,
+  type PublicQuizQuestion,
+  type QuizSubmitResponse,
+} from '@anson-tree/shared';
 import { useCallback, useEffect, useState } from 'preact/hooks';
 import { fetchQuiz, submitQuiz } from '../core/api.js';
 import {
@@ -87,7 +91,8 @@ export function QuizSheet() {
     }, 220);
   };
 
-  const canGoDecorate = Boolean(result?.passed || visitorMe.value?.canDecorate);
+  const hasQuota = (visitorMe.value?.remainingQuota.ornaments ?? 1) > 0;
+  const canGoDecorate = Boolean(hasQuota && (result?.passed || visitorMe.value?.canDecorate));
 
   return (
     <Sheet
@@ -145,7 +150,9 @@ export function QuizSheet() {
           </div>
           <p id="quizResultText" class="quiz-result-text">
             {result.passed
-              ? `答对 ${result.score} 题，可挂${result.tierLabel ?? '下层'}${result.score >= 10 ? ' · 就在树顶星星旁' : ''}`
+              ? hasQuota
+                ? `答对 ${result.score} 题，可挂${result.tierLabel ?? '下层'}${result.score >= 10 ? ' · 就在树顶星星旁' : ''}`
+                : `答对 ${result.score} 题！每个人最多挂 ${MAX_PER_DEVICE} 个装饰，你的已经挂满啦。`
               : `答对 ${result.score} 题，还差一点。答对 ${result.passScore} 题以上才能挂装饰，再试一次吧。`}
           </p>
           <div class="sheet-actions">

@@ -29,7 +29,11 @@ function toLegacyOrnament(ornament: PublicOrnament) {
 
 interface LegacySceneExtras {
   candleMode?: boolean;
-  shooting?: unknown;
+  shooting?: {
+    start?: { y?: number };
+    end?: { y?: number };
+    headPos?: { y?: number };
+  } | null;
   treeLightMode?: TreeLightMode;
   santaRig?: {
     loaded?: boolean;
@@ -453,6 +457,14 @@ class ChristmasSceneFacade implements SceneFacade {
         }
       }
     });
+    const sh = extras.shooting;
+    const shootingBounds =
+      sh &&
+      typeof sh.start?.y === 'number' &&
+      typeof sh.end?.y === 'number' &&
+      typeof sh.headPos?.y === 'number'
+        ? { startY: sh.start.y, endY: sh.end.y, headY: sh.headPos.y }
+        : null;
     return {
       ready: this.inner.ready,
       disposed: this.disposed,
@@ -475,6 +487,7 @@ class ChristmasSceneFacade implements SceneFacade {
       assetsReady: this.inner.assetsReady,
       sleighLoaded: Boolean(extras.santaRig?.loaded),
       reindeerLegWeightCount,
+      shootingBounds,
     };
   }
 
