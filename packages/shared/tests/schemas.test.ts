@@ -10,6 +10,7 @@ import {
   MAX_TOTAL,
   ORNAMENT_COLORS,
   ORNAMENT_TYPES,
+  SERVER_VERSION,
   STANDARD_ORNAMENT_TYPES,
   TOKEN_TTL_MS,
 } from '../src/contracts.js';
@@ -261,7 +262,7 @@ describe('schemas', () => {
     expect(
       healthResponseSchema.safeParse({
         ok: true,
-        version: '2.0.0-alpha',
+        version: SERVER_VERSION,
         db: 'ok',
         count: 1,
         letterCount: 0,
