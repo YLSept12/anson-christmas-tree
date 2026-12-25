@@ -107,6 +107,8 @@ export class ChristmasScene {
   triggerCocoaSteam(): boolean;
   triggerRobinHop(): boolean;
   triggerChimneyEmbers(): boolean;
+  triggerCabinDoorFeedback(): void;
+  triggerCabinWindowFeedback(): void;
   nudgeSign(): void;
   flareSky(): void;
   fireworks(): void;

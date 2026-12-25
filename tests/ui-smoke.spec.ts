@@ -230,6 +230,13 @@ for (const vp of VIEWPORTS) {
       await expect(page.locator('#topbar')).toBeVisible();
       await expect(page.locator('#actionBar')).toBeVisible();
 
+      // T1 HUD cleanup: no 2D mascot, no #cabinBtn, exactly 2 bottom action buttons
+      await expect(page.locator('#mascot')).toHaveCount(0);
+      await expect(page.locator('#cabinBtn')).toHaveCount(0);
+      await expect(page.locator('#actionBar button')).toHaveCount(2);
+      await expect(page.locator('#letterBtn')).toBeVisible();
+      await expect(page.locator('#decorateBtn')).toBeVisible();
+
       // No horizontal overflow
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - window.innerWidth,
@@ -238,7 +245,7 @@ for (const vp of VIEWPORTS) {
 
       // Every visible interactive HUD control >= 44x44 CSS px
       const undersized = await page.evaluate(() => {
-        const selectors = ['#topbar button', '#statusbar button', '#actionBar button', '#mascot'];
+        const selectors = ['#topbar button', '#statusbar button', '#actionBar button'];
         const bad: string[] = [];
         for (const sel of selectors) {
           for (const el of document.querySelectorAll(sel)) {
@@ -357,16 +364,40 @@ test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo-
     await page.locator('#enterBtn').click();
     await expect(page.locator('#ornamentCount')).toHaveText('1');
 
-    // 1. Arrange drawer: single-screen fit on 360x640 + >=44px controls
+    // 1. Arrange drawer: T1 cleanup (track selector + photo only, no duplicate controls)
     await page.locator('#arrangeBtn').click();
     await expect(page.locator('#arrangePanel')).toBeVisible();
     await page.waitForFunction(() => {
       const el = document.getElementById('arrangePanel');
       return el !== null && Number.parseFloat(getComputedStyle(el).opacity) >= 0.99;
     });
+    await expect(page.locator('#musicToggle')).toHaveCount(0);
+    await expect(page.locator('#cleanBtn')).toHaveCount(0);
+    await expect(page.locator('#arrangeEggsBtn')).toHaveCount(0);
+    await expect(page.locator('#trackSeg')).toBeVisible();
+    await expect(page.locator('#trackSeg button[data-track="snow"]')).toHaveText('雪夜柔光');
+    await expect(page.locator('#trackSeg button[data-track="cocoa"]')).toHaveText('热可可摇摆');
+    const lockedTrackBtn = page.locator('#trackSeg button[data-track="box"]');
+    await expect(lockedTrackBtn).toHaveText('尚未发现');
+    await expect(lockedTrackBtn).toBeDisabled();
+    const lockedTrackText = (await lockedTrackBtn.getAttribute('aria-label')) ?? '';
+    expect(lockedTrackText).not.toMatch(/八音盒|连点|5/);
+    const trackRoles = await page
+      .locator('#trackSeg button')
+      .evaluateAll((els) => els.map((el) => el.getAttribute('role')));
+    expect(trackRoles).toEqual(['radio', 'radio', 'radio']);
+
     const arrangeCheck = await page.evaluate(() => {
       const panel = document.getElementById('arrangePanel');
-      if (!panel) return { noScroll: false, bad: ['missing panel'], opacity: 0 };
+      if (!panel) {
+        return {
+          noHorizOverflow: false,
+          bgNoScroll: false,
+          overscrollContain: false,
+          bad: ['missing panel'],
+          opacity: 0,
+        };
+      }
       const bad: string[] = [];
       for (const btn of panel.querySelectorAll('button')) {
         const r = btn.getBoundingClientRect();
@@ -378,12 +409,16 @@ test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo-
         }
       }
       return {
-        noScroll: panel.scrollHeight <= panel.clientHeight + 2,
+        noHorizOverflow: panel.scrollWidth <= panel.clientWidth + 1,
+        bgNoScroll: document.documentElement.scrollHeight <= window.innerHeight + 1,
+        overscrollContain: getComputedStyle(panel).overscrollBehaviorY === 'contain',
         bad,
         opacity: Number.parseFloat(getComputedStyle(panel).opacity),
       };
     });
-    expect(arrangeCheck.noScroll).toBe(true);
+    expect(arrangeCheck.noHorizOverflow).toBe(true);
+    expect(arrangeCheck.bgNoScroll).toBe(true);
+    expect(arrangeCheck.overscrollContain).toBe(true);
     expect(arrangeCheck.bad).toEqual([]);
     expect(arrangeCheck.opacity).toBeGreaterThanOrEqual(0.99);
     await page.screenshot({
@@ -392,9 +427,108 @@ test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo-
     });
     await page.locator('#arrangePanel .close-btn').click();
 
-    // 2. Cabin PIN pad: no focusable <input>, settled opacity shot, and wrong PIN rejection
-    await page.locator('#cabinBtn').click();
-    await expect(page.locator('#cabinPanel')).toBeVisible();
+    // 2. Cabin entry via 3D cabin door/window hit zone (no #cabinBtn)
+    await expect(page.locator('#cabinBtn')).toHaveCount(0);
+    const findCabinPoint = async (preferred: readonly string[]) =>
+      page.evaluate(async (kinds) => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: {
+              setAutoRotate: (on: boolean) => void;
+              orbit: {
+                azimuth: number;
+                tAz: number;
+                polar: number;
+                tPol: number;
+                dist: number;
+                tDist: number;
+              };
+              pickClient: (x: number, y: number) => { kind: string };
+            } | null;
+          };
+        };
+        const sc = w.__xtree?.scene;
+        if (!sc) return null;
+        const views = [
+          { az: 0.5, pol: 1.32, dist: 15.8 },
+          { az: -0.2, pol: 1.28, dist: 14.5 },
+          { az: -0.75, pol: 1.24, dist: 13.5 },
+          { az: 1.05, pol: 1.26, dist: 14.0 },
+        ];
+        const scan = async (matchKinds: readonly string[]) => {
+          for (const v of views) {
+            sc.setAutoRotate(false);
+            sc.orbit.azimuth = v.az;
+            sc.orbit.tAz = v.az;
+            sc.orbit.polar = v.pol;
+            sc.orbit.tPol = v.pol;
+            sc.orbit.dist = v.dist;
+            sc.orbit.tDist = v.dist;
+            for (let f = 0; f < 3; f++) {
+              await new Promise<void>((r) => requestAnimationFrame(() => r()));
+            }
+            for (let y = 90; y <= window.innerHeight - 140; y += 10) {
+              for (let x = 16; x <= window.innerWidth - 16; x += 10) {
+                const el = document.elementFromPoint(x, y);
+                if (!el || el.tagName !== 'CANVAS') continue;
+                const hit = sc.pickClient(x, y);
+                if (matchKinds.includes(hit.kind)) {
+                  return { x, y, kind: hit.kind, dist: v.dist };
+                }
+              }
+            }
+          }
+          return null;
+        };
+        return (await scan(kinds)) ?? (await scan(['cabin-door', 'cabin-window', 'cabin']));
+      }, preferred);
+
+    // Ensure both door and window hit zones are reachable on 360x640 mobile viewport
+    const doorPt = await findCabinPoint(['cabin-door']);
+    expect(doorPt).not.toBeNull();
+    expect(doorPt?.kind).toBe('cabin-door');
+    const windowPt = await findCabinPoint(['cabin-window']);
+    expect(windowPt).not.toBeNull();
+    expect(windowPt?.kind).toBe('cabin-window');
+
+    // Escape during the 360ms focus delay cancels opening & restores orbit
+    const preCancelDist = await page.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: {
+          scene?: { getDebugSnapshot?: () => { orbit: { tDist: number } } } | null;
+        };
+      };
+      return w.__xtree?.scene?.getDebugSnapshot?.().orbit.tDist ?? 0;
+    });
+    if (doorPt) {
+      await page.mouse.click(doorPt.x, doorPt.y);
+      await page.waitForTimeout(80);
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(450);
+    }
+    await expect(page.locator('#cabinPanel')).toBeHidden();
+    const afterCancelSnap = await page.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: {
+          scene?: {
+            getDebugSnapshot?: () => { autoRotate: boolean; orbit: { tDist: number } };
+          } | null;
+        };
+      };
+      return w.__xtree?.scene?.getDebugSnapshot?.() ?? null;
+    });
+    expect(afterCancelSnap?.autoRotate).toBe(true);
+    if (afterCancelSnap) {
+      expect(Math.abs(afterCancelSnap.orbit.tDist - preCancelDist)).toBeLessThanOrEqual(0.5);
+    }
+
+    // Re-locate and click cabin door -> focus -> PinPad opens (no focusable <input>)
+    const cabinDoorForOpen = await findCabinPoint(['cabin-door', 'cabin-window']);
+    expect(cabinDoorForOpen).not.toBeNull();
+    if (cabinDoorForOpen) {
+      await page.mouse.click(cabinDoorForOpen.x, cabinDoorForOpen.y);
+    }
+    await expect(page.locator('#cabinPanel')).toBeVisible({ timeout: 5_000 });
     await page.waitForFunction(() => {
       const el = document.getElementById('cabinPanel');
       return el !== null && Number.parseFloat(getComputedStyle(el).opacity) >= 0.99;
@@ -419,6 +553,14 @@ test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo-
     await expect(page.locator('#cabinError')).toBeVisible();
     await expect(page.locator('#cabinPanel')).toBeVisible();
     await page.locator('#cabinCancelBtn').click();
+    await expect(page.locator('#cabinPanel')).toBeHidden();
+    const afterCabinCancel = await page.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: { scene?: { getDebugSnapshot?: () => { autoRotate: boolean } } | null };
+      };
+      return w.__xtree?.scene?.getDebugSnapshot?.().autoRotate ?? false;
+    });
+    expect(afterCabinCancel).toBe(true);
 
     // 3. Letter input: clean unlined background + write 1 named letter for cabin envelope test
     await page.locator('#letterBtn').click();
@@ -433,9 +575,13 @@ test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo-
     await page.locator('#letterSubmitBtn').click();
     await expect(page.locator('#letterCount')).toHaveText('1', { timeout: 10_000 });
 
-    // Re-open cabin, enter correct 6-digit PIN via UI keypad, open envelope & leave cabin
-    await page.locator('#cabinBtn').click();
-    await expect(page.locator('#cabinPanel')).toBeVisible();
+    // Re-open cabin via 3D cabin window, enter correct 6-digit PIN via UI keypad, open envelope & leave cabin
+    const cabinWinForOpen = await findCabinPoint(['cabin-window', 'cabin-door']);
+    expect(cabinWinForOpen).not.toBeNull();
+    if (cabinWinForOpen) {
+      await page.mouse.click(cabinWinForOpen.x, cabinWinForOpen.y);
+    }
+    await expect(page.locator('#cabinPanel')).toBeVisible({ timeout: 5_000 });
     for (const digit of TEST_CABIN_PIN) {
       await page.locator(`#cabinKeypad button[data-key="${digit}"]`).click();
     }
@@ -448,6 +594,13 @@ test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo-
     await expect(firstEnvelope).toContainText('小林');
     await page.locator('#cabinLeaveBtn2').click();
     await expect(page.locator('#cabinInside')).toBeHidden();
+    const afterLeaveAutoRotate = await page.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: { scene?: { getDebugSnapshot?: () => { autoRotate: boolean } } | null };
+      };
+      return w.__xtree?.scene?.getDebugSnapshot?.().autoRotate ?? false;
+    });
+    expect(afterLeaveAutoRotate).toBe(true);
 
     // 4. Quiz gate -> HttpOnly cookie -> /api/me canDecorate: true (no quizToken/deviceId in localStorage)
     await page.locator('#decorateBtn').click();

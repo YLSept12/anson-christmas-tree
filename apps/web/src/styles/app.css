@@ -183,6 +183,7 @@ body {
   padding: 0;
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;
   background-color: var(--night-900);
   color: var(--cream-200);
   font-family: var(--font-cn);
@@ -507,6 +508,22 @@ body::after {
     rgba(4, 8, 22, 0.46) 55%,
     rgba(4, 8, 22, 0) 100%
   );
+  transition: opacity 0.24s ease, visibility 0.24s ease;
+}
+
+#hint.is-photo-hidden,
+#statusbar.is-photo-hidden,
+#actionBar.is-photo-hidden,
+#topbar.is-photo-hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+#topbar.is-photo-hidden *,
+#actionBar.is-photo-hidden *,
+#statusbar.is-photo-hidden * {
+  pointer-events: none;
 }
 
 .title-block {
@@ -628,7 +645,7 @@ body::after {
   white-space: nowrap;
   pointer-events: none;
   font-weight: 400;
-  transition: opacity 0.35s ease, transform 0.35s ease;
+  transition: opacity 0.35s ease, transform 0.35s ease, visibility 0.24s ease;
 }
 
 #hint.is-faded,
@@ -646,6 +663,7 @@ body.toasting #hint {
   display: flex;
   gap: 8px;
   pointer-events: none;
+  transition: opacity 0.24s ease, visibility 0.24s ease;
 }
 
 .stat {
@@ -730,26 +748,28 @@ body.toasting #hint {
   bottom: calc(30px + var(--sab));
   z-index: 25;
   display: flex;
-  gap: 10px;
+  gap: 12px;
   align-items: center;
+  justify-content: center;
   pointer-events: none;
+  transition: opacity 0.24s ease, visibility 0.24s ease;
 }
 
 #actionBar .floating-btn {
   font-size: var(--fs-lg);
-  padding: 13px 26px;
+  padding: 13px 28px;
   white-space: nowrap;
 }
 
 @media (max-width: 520px) {
   #actionBar {
-    gap: 8px;
-    width: calc(100vw - 20px);
+    gap: 10px;
+    width: min(332px, calc(100vw - 24px));
     justify-content: center;
   }
   #actionBar .floating-btn {
     font-size: var(--fs-md);
-    padding: 12px 14px;
+    padding: 12px 18px;
     flex: 1 1 0;
     min-width: 0;
   }
@@ -763,72 +783,35 @@ body.toasting #hint {
   }
 }
 
-/* ---------- mascot ---------- */
-#mascot {
-  position: fixed;
-  right: 14px;
-  bottom: calc(128px + var(--sab));
-  z-index: 22;
-  pointer-events: auto;
-  width: 60px;
-  height: 60px;
-  border: none;
-  cursor: pointer;
-  background: transparent;
-  padding: 0;
-  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.5));
-  animation: mascotBob 4.2s ease-in-out infinite;
-}
-
-#mascot.hop {
-  animation: mascotHop 0.55s ease;
-}
-
-.mascot-svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-
-@keyframes mascotBob {
-  0%,
-  100% {
-    transform: translateY(0) rotate(-1.5deg);
-  }
-  50% {
-    transform: translateY(-4px) rotate(1.5deg);
-  }
-}
-
-@keyframes mascotHop {
-  0% {
-    transform: translateY(0);
-  }
-  35% {
-    transform: translateY(-24px) rotate(-5deg);
-  }
-  65% {
-    transform: translateY(0) scaleY(0.92);
-  }
-  100% {
-    transform: translateY(0);
-  }
-}
-
+/* ---------- 3D bear bubble ---------- */
 .bubble {
   position: fixed;
-  right: 14px;
-  bottom: calc(198px + var(--sab));
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(140px + var(--sab));
   z-index: 23;
-  max-width: 236px;
+  width: max-content;
+  max-width: min(300px, calc(100vw - 32px));
+  text-align: center;
   background: linear-gradient(170deg, #fffaf0, #f3e3c2);
   color: #43320d;
   font-size: var(--fs-sm);
-  line-height: 1.65;
-  padding: 11px 14px;
-  border-radius: 16px 16px 4px 16px;
+  line-height: 1.6;
+  padding: 10px 14px;
+  border-radius: 16px;
   box-shadow: var(--sh-2);
-  animation: pop 0.28s var(--ease-spring);
+  animation: bubblePop 0.28s var(--ease-spring);
+}
+
+@keyframes bubblePop {
+  from {
+    transform: translate(-50%, 8px) scale(0.92);
+    opacity: 0;
+  }
+  to {
+    transform: translate(-50%, 0) scale(1);
+    opacity: 1;
+  }
 }
 
 @keyframes pop {
@@ -838,6 +821,39 @@ body.toasting #hint {
   }
   to {
     transform: none;
+    opacity: 1;
+  }
+}
+
+/* ---------- photo mode bar ---------- */
+#photoModeBar {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(28px + var(--sab));
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  pointer-events: auto;
+  animation: photoBarIn 0.24s var(--ease-out) both;
+}
+
+.photo-mode-btn {
+  min-width: 104px;
+  min-height: 48px;
+  padding: 10px 20px;
+  font-size: var(--fs-md);
+  white-space: nowrap;
+}
+
+@keyframes photoBarIn {
+  from {
+    transform: translate(-50%, 10px);
+    opacity: 0;
+  }
+  to {
+    transform: translate(-50%, 0);
     opacity: 1;
   }
 }
@@ -1176,13 +1192,16 @@ body.toasting #hint {
   text-align: center;
 }
 
-/* ---------- arrange drawer (single-screen fit on 360x640) ---------- */
+/* ---------- arrange drawer (clean compact layout, internal scroll on tight viewports) ---------- */
 .arrange-sheet {
   width: min(430px, calc(100vw - 16px));
   bottom: calc(8px + var(--sab));
-  padding: 10px 14px 12px;
+  padding: 12px 14px 14px;
   max-height: calc(100dvh - 20px - var(--sat) - var(--sab));
+  overflow-x: hidden;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   border-radius: var(--r-xl);
   animation: arrangeFade 0.2s ease-out both;
 }
@@ -1343,24 +1362,54 @@ body.toasting #hint {
   background: linear-gradient(150deg, #160b2a 0%, #381a52 46%, #87406a 78%, #ffd0ea 100%);
 }
 
-.music-row {
+.arrange-track-head {
   display: flex;
-  gap: 8px;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.track-muted-tag {
+  font-size: var(--fs-xs);
+  color: var(--slate);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.track-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.track-seg .seg {
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 6px;
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.track-seg .seg-locked {
+  color: rgba(154, 163, 192, 0.62);
+  cursor: not-allowed;
+  font-weight: 400;
 }
 
 .arrange-actions {
   display: flex;
-  gap: 8px;
-  margin-top: 2px;
+  margin-top: 4px;
 }
 
 .arrange-actions .btn {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 46px;
-  padding: 8px 10px;
-  font-size: var(--fs-sm);
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 16px;
+  font-size: var(--fs-md);
   white-space: nowrap;
 }
 
@@ -2340,14 +2389,6 @@ body.toasting #hint {
   }
   #hint {
     bottom: calc(136px + var(--sab));
-  }
-  #mascot {
-    width: 72px;
-    height: 72px;
-    right: 32px;
-  }
-  .bubble {
-    right: 30px;
   }
   .cabin-inside {
     align-items: center;

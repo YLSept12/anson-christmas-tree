@@ -9,6 +9,8 @@ export type ScenePickKind =
   | 'ornament'
   | 'mailbox'
   | 'cabin'
+  | 'cabin-door'
+  | 'cabin-window'
   | 'star'
   | 'moon'
   | 'santa'
@@ -155,6 +157,8 @@ export interface SceneFacade {
   triggerCocoaSteam(): boolean;
   triggerRobinHop(): boolean;
   triggerChimneyEmbers(): boolean;
+  triggerCabinDoorFeedback(): void;
+  triggerCabinWindowFeedback(): void;
 
   // Photo export & diagnostics
   capturePhoto(options?: SceneCaptureOptions): string;

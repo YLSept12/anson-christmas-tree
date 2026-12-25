@@ -53,7 +53,7 @@ export function CabinSheet() {
       setOpenIds(new Set());
       openSheet('cabinInside');
       const music = getMusic();
-      if (music?.ctx && !music.muted) {
+      if (music?.ctx && !music.muted && music.ctx.state === 'running') {
         music.chimeGliss(music.ctx.currentTime);
       }
       showToast('欢迎回家');
@@ -87,6 +87,10 @@ export function CabinSheet() {
   };
 
   const handleClose = () => {
+    if (autoSubmitTimerRef.current) {
+      clearTimeout(autoSubmitTimerRef.current);
+      autoSubmitTimerRef.current = null;
+    }
     setPin('');
     closeSheet();
   };
@@ -145,7 +149,7 @@ export function CabinSheet() {
       } else {
         next.add(id);
         const music = getMusic();
-        if (music?.ctx && !music.muted) {
+        if (music?.ctx && !music.muted && music.ctx.state === 'running') {
           music.bell(88, music.ctx.currentTime, 0.1, 0.9);
         }
       }

@@ -15,15 +15,15 @@ import {
   hintText,
   letterCount,
   mascotBubble,
-  mascotHopping,
   musicAudible,
+  musicMuted,
   openDecorateOrQuiz,
   openSheet,
   ornamentCount,
+  photoMode,
   setCleanMode,
   showToast,
   syncMusicState,
-  triggerMascot,
   unlockMusicBox,
 } from '../core/store.js';
 import { Icon } from '../ui/Icons.js';
@@ -90,8 +90,10 @@ export function HudOverlay({ onShakeEgg }: HudOverlayProps) {
   }
 
   const sheetOpen = activeSheet.value !== null;
-  const audible = musicAudible.value;
+  const inPhoto = photoMode.value;
+  const isMuted = musicMuted.value || !musicAudible.value;
   const popKey = eggPillPop.value;
+  const photoHiddenCls = inPhoto ? 'is-photo-hidden' : '';
 
   const handleTitleTap = () => {
     const scene = getScene();
@@ -141,7 +143,7 @@ export function HudOverlay({ onShakeEgg }: HudOverlayProps) {
       return;
     }
 
-    if (!music.playing || (music.ctx && music.ctx.state !== 'running')) {
+    if (music.muted || !music.playing || (music.ctx && music.ctx.state !== 'running')) {
       music.setMuted(false);
       void music.ensurePlaying().then(() => {
         syncMusicState();
@@ -153,7 +155,7 @@ export function HudOverlay({ onShakeEgg }: HudOverlayProps) {
       return;
     }
 
-    music.setMuted(!music.muted);
+    music.setMuted(true);
     syncMusicState();
   };
 
@@ -167,7 +169,7 @@ export function HudOverlay({ onShakeEgg }: HudOverlayProps) {
 
   return (
     <>
-      <header id="topbar">
+      <header id="topbar" class={photoHiddenCls || undefined}>
         <div class="title-block">
           <h1
             onClick={handleTitleTap}
@@ -181,13 +183,14 @@ export function HudOverlay({ onShakeEgg }: HudOverlayProps) {
         <div class="top-actions">
           <button
             id="musicBtn"
-            class={audible ? 'icon-btn' : 'icon-btn muted'}
+            class={isMuted ? 'icon-btn muted' : 'icon-btn'}
             type="button"
-            aria-label={audible ? '静音' : '打开音乐'}
-            title={audible ? '音乐开着，点一下静音' : '点一下打开音乐'}
+            aria-label={isMuted ? '打开音乐' : '静音'}
+            aria-pressed={!isMuted}
+            title={isMuted ? '点一下打开音乐' : '音乐开着，点一下静音'}
             onClick={handleMusicTap}
           >
-            <Icon name={audible ? 'music' : 'music-off'} />
+            <Icon name={isMuted ? 'music-off' : 'music'} />
           </button>
           <button
             id="arrangeBtn"
@@ -222,11 +225,19 @@ export function HudOverlay({ onShakeEgg }: HudOverlayProps) {
 
       {!sheetOpen ? (
         <>
-          <div id="hint" class={hintFaded.value ? 'is-faded' : ''}>
+          <div
+            id="hint"
+            class={[
+              hintFaded.value || Boolean(mascotBubble.value) ? 'is-faded' : '',
+              photoHiddenCls,
+            ]
+              .filter(Boolean)
+              .join(' ')}
+          >
             {hintText.value}
           </div>
 
-          <div id="statusbar">
+          <div id="statusbar" class={photoHiddenCls || undefined}>
             <span class="stat" title="树上的装饰">
               <Icon name="ball" />
               <b id="ornamentCount">{ornamentCount.value}</b>
@@ -254,22 +265,13 @@ export function HudOverlay({ onShakeEgg }: HudOverlayProps) {
             </button>
           </div>
 
-          <button
-            id="mascot"
-            class={mascotHopping.value ? 'hop' : ''}
-            type="button"
-            aria-label="圣诞小人"
-            onClick={triggerMascot}
-          >
-            <MascotSvg />
-          </button>
-          {mascotBubble.value ? (
+          {!inPhoto && mascotBubble.value ? (
             <output id="mascotBubble" class="bubble">
               {mascotBubble.value}
             </output>
           ) : null}
 
-          <div id="actionBar">
+          <div id="actionBar" class={photoHiddenCls || undefined}>
             <button
               id="letterBtn"
               class="btn btn-ghost floating-btn"
@@ -278,15 +280,6 @@ export function HudOverlay({ onShakeEgg }: HudOverlayProps) {
             >
               <Icon name="mail" />
               <span>写信</span>
-            </button>
-            <button
-              id="cabinBtn"
-              class="btn btn-ghost floating-btn"
-              type="button"
-              onClick={() => openSheet('cabin')}
-            >
-              <Icon name="home" />
-              <span>进小屋</span>
             </button>
             <button
               id="decorateBtn"
@@ -301,48 +294,5 @@ export function HudOverlay({ onShakeEgg }: HudOverlayProps) {
         </>
       ) : null}
     </>
-  );
-}
-
-function MascotSvg() {
-  return (
-    <svg class="mascot-svg" viewBox="0 0 64 64" aria-hidden="true">
-      <defs>
-        <radialGradient id="mFace" cx="38%" cy="32%" r="70%">
-          <stop offset="0" stop-color="#fff0a8" />
-          <stop offset="0.6" stop-color="#f8cd4e" />
-          <stop offset="1" stop-color="#e2a92e" />
-        </radialGradient>
-        <linearGradient id="mHat" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#e2474f" />
-          <stop offset="1" stop-color="#b3202c" />
-        </linearGradient>
-      </defs>
-      <path d="M13 27C15 14 24 6 34 6c5 0 8 2 10 5-6-1-10 1-13 5-3 3-4 7-4 11z" fill="url(#mHat)" />
-      <path
-        d="M42 12c5 0 8 3 8 7s-3 5-6 5"
-        fill="none"
-        stroke="#c62c38"
-        stroke-width="6"
-        stroke-linecap="round"
-      />
-      <circle cx="49" cy="24" r="5.2" fill="#fff" />
-      <rect x="10" y="24" width="44" height="10" rx="5" fill="#fff" />
-      <ellipse cx="32" cy="43" rx="19.5" ry="17.5" fill="url(#mFace)" />
-      <ellipse cx="25" cy="41" rx="2.7" ry="3.5" fill="#3a2a0a" />
-      <ellipse cx="39" cy="41" rx="2.7" ry="3.5" fill="#3a2a0a" />
-      <circle cx="26" cy="39.8" r="0.9" fill="#fff" />
-      <circle cx="40" cy="39.8" r="0.9" fill="#fff" />
-      <path
-        d="M25.5 49.5q6.5 5.5 13 0"
-        fill="none"
-        stroke="#8a5a12"
-        stroke-width="2.4"
-        stroke-linecap="round"
-      />
-      <ellipse cx="19.5" cy="47.5" rx="4" ry="2.6" fill="#ff8f8f" opacity=".6" />
-      <ellipse cx="44.5" cy="47.5" rx="4" ry="2.6" fill="#ff8f8f" opacity=".6" />
-      <path d="M14.5 55.5q17.5 6 35 0v4.5q-17.5 6-35 0z" fill="#c42b37" />
-    </svg>
   );
 }

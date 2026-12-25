@@ -417,6 +417,16 @@ class ChristmasSceneFacade implements SceneFacade {
     return this.inner.triggerChimneyEmbers();
   }
 
+  triggerCabinDoorFeedback(): void {
+    if (this.disposed) return;
+    this.inner.triggerCabinDoorFeedback();
+  }
+
+  triggerCabinWindowFeedback(): void {
+    if (this.disposed) return;
+    this.inner.triggerCabinWindowFeedback();
+  }
+
   capturePhoto(options?: SceneCaptureOptions): string {
     if (this.disposed) return '';
     return this.inner.capturePhoto(options);

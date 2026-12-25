@@ -505,6 +505,10 @@ export function buildCabin(ctx) {
   lantern.position.set(0.55, 2.04, D / 2 + 0.68);
   cabin.add(lantern);
   ctx.porchLantern = lantern;
+  ctx.porchLampCoreMat = lampCoreMat;
+  ctx.porchLampGlow = lampGlow;
+  ctx.cabinDoorFlashUntil = 0;
+  ctx.cabinWindowFlashUntil = 0;
 
   // ---------- chimney + dark recessed flue + snow ring ----------
   const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.48, 1.35, 0.48), stoneMat);
@@ -545,9 +549,35 @@ export function buildCabin(ctx) {
   pileSnow.position.set(-W / 2 - 0.12, 0.57, -0.55);
   cabin.add(pileSnow);
 
+  // Enlarged invisible tap zones for cabin door and warm windows.
+  // Each protrudes slightly past cabin-hit on its outward wall so front/side taps
+  // pick the door or window directly while staying clear of chimney-hit, mailbox-hit, and the tree.
+  const invisibleHitMat = new THREE.MeshBasicMaterial({ visible: false });
+  const cabinDoorHit = new THREE.Mesh(new THREE.BoxGeometry(1.16, 2.08, 0.90), invisibleHitMat);
+  cabinDoorHit.position.set(0, 1.12, D / 2 + 0.47);
+  cabinDoorHit.name = 'cabin-door-hit';
+  cabin.add(cabinDoorHit);
+  ctx.cabinDoorHit = cabinDoorHit;
+
+  const winHitFrontGeo = new THREE.BoxGeometry(1.06, 1.24, 0.96);
+  const winHitSideGeo = new THREE.BoxGeometry(0.76, 1.18, 1.04);
+  ctx.cabinWindowHits = [];
+  for (const x of [-1.18, 1.18]) {
+    const wh = new THREE.Mesh(winHitFrontGeo, invisibleHitMat);
+    wh.position.set(x, 1.45, D / 2 + 0.43);
+    wh.name = 'cabin-window-hit';
+    cabin.add(wh);
+    ctx.cabinWindowHits.push(wh);
+  }
+  const sideWinHit = new THREE.Mesh(winHitSideGeo, invisibleHitMat);
+  sideWinHit.position.set(W / 2 + 0.15, 1.45, -0.25);
+  sideWinHit.name = 'cabin-window-hit';
+  cabin.add(sideWinHit);
+  ctx.cabinWindowHits.push(sideWinHit);
+
   // generous invisible tap target (opens the cabin door / password sheet)
   const cabinHit = new THREE.Mesh(new THREE.BoxGeometry(W + 0.8, wallH + 2.1, D + 1.2),
-    new THREE.MeshBasicMaterial({ visible: false }));
+    invisibleHitMat);
   cabinHit.position.set(0, (wallH + 2.1) / 2, 0.25);
   cabinHit.name = 'cabin-hit';
   cabin.add(cabinHit);

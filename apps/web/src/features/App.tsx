@@ -7,6 +7,7 @@ import { EggsPanel } from './EggsPanel.js';
 import { EntryOverlay } from './EntryOverlay.js';
 import { HudOverlay } from './HudOverlay.js';
 import { LetterSheet } from './LetterSheet.js';
+import { PhotoModeOverlay } from './PhotoModeOverlay.js';
 import { PhotoSavePopup } from './PhotoSavePopup.js';
 import { QuizSheet } from './QuizSheet.js';
 
@@ -20,6 +21,7 @@ export function App({ onEnter, onShakeEgg }: AppProps) {
     <>
       <EntryOverlay onEnter={onEnter} />
       <HudOverlay onShakeEgg={onShakeEgg} />
+      <PhotoModeOverlay />
       <ArrangeDrawer />
       <QuizSheet />
       <DecorateSheet />

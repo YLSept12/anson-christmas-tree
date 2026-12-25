@@ -268,9 +268,83 @@ export class MusicEngine {
   bar = 0;
   baseVolume = 0.5;
   private disposed = false;
+  private hiddenPaused = false;
+  private visibilityBound = false;
+  private ctxAbort: AbortController | null = null;
+  private stateListeners = new Set<() => void>();
+  private readonly onVisibilityChange = (): void => {
+    this._handleVisibilityChange();
+  };
+
+  constructor() {
+    this._bindVisibility();
+  }
+
+  onStateChange(listener: () => void): () => void {
+    this.stateListeners.add(listener);
+    return () => {
+      this.stateListeners.delete(listener);
+    };
+  }
+
+  private _notifyState(): void {
+    for (const listener of this.stateListeners) {
+      listener();
+    }
+  }
+
+  private _bindVisibility(): void {
+    if (this.visibilityBound || typeof document === 'undefined') return;
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
+    this.visibilityBound = true;
+  }
+
+  private _unbindVisibility(): void {
+    if (!this.visibilityBound || typeof document === 'undefined') return;
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    this.visibilityBound = false;
+  }
+
+  private _startScheduler(): void {
+    if (!this.ctx || !this.playing || this.muted || this.hiddenPaused || this.timer !== null) {
+      return;
+    }
+    this.nextBarTime = Math.max(this.nextBarTime, this.ctx.currentTime + 0.08);
+    this.timer = setInterval(() => this._schedule(), 90);
+    this._schedule();
+  }
+
+  private _stopScheduler(): void {
+    if (this.timer !== null) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+  }
+
+  private _handleVisibilityChange(): void {
+    if (this.disposed || typeof document === 'undefined') return;
+    if (document.visibilityState === 'hidden') {
+      if (this.playing) this.hiddenPaused = true;
+      this._stopScheduler();
+      if (this.ctx && this.ctx.state === 'running') {
+        void this.ctx.suspend().catch(() => {});
+      }
+      this._notifyState();
+      return;
+    }
+    if (document.visibilityState === 'visible' && this.hiddenPaused) {
+      this.hiddenPaused = false;
+      if (this.playing && !this.muted && this.ctx) {
+        void this.ensurePlaying();
+      } else {
+        this._notifyState();
+      }
+    }
+  }
 
   init(): void {
     if (this.disposed || this.ctx) return;
+    this._bindVisibility();
     if (window.__xtreeAudioCtx) {
       this.ctx = window.__xtreeAudioCtx;
     } else {
@@ -280,6 +354,11 @@ export class MusicEngine {
       window.__xtreeAudioCtx = this.ctx;
     }
     const ctx = this.ctx;
+    this.ctxAbort?.abort();
+    this.ctxAbort = new AbortController();
+    ctx.addEventListener('statechange', () => this._notifyState(), {
+      signal: this.ctxAbort.signal,
+    });
     this.master = ctx.createGain();
     this.master.gain.value = 0;
     this.masterBus = this.master;
@@ -350,8 +429,9 @@ export class MusicEngine {
     if (this.disposed) return false;
     this.init();
     if (!this.ctx) return false;
+    this.hiddenPaused = false;
     const state = this.ctx.state as string;
-    if (state === 'suspended' || state === 'interrupted') {
+    if (!this.muted && (state === 'suspended' || state === 'interrupted')) {
       try {
         await Promise.race([this.ctx.resume(), new Promise<void>((r) => setTimeout(r, 800))]);
       } catch {
@@ -363,18 +443,27 @@ export class MusicEngine {
       this.playing = true;
       this.bar = 0;
       this.nextBarTime = this.ctx.currentTime + 0.08;
-      this.timer = setInterval(() => this._schedule(), 90);
-      this._schedule();
+    }
+    if (!this.muted && this.ctx.state === 'running') {
+      this._startScheduler();
     }
     this._rampVolume(1.6);
+    this._notifyState();
     return true;
   }
 
   switchTrack(track: TrackId): void {
-    if (track === this.current && this.playing) return;
+    if (track === this.current) return;
     this.current = track;
     this.bar = 0;
-    if (this.ctx && this.trackGain && this.playing) {
+    if (
+      !this.muted &&
+      !this.hiddenPaused &&
+      this.ctx &&
+      this.trackGain &&
+      this.playing &&
+      this.ctx.state === 'running'
+    ) {
       const t = this.ctx.currentTime;
       this.trackGain.gain.cancelScheduledValues(t);
       this.trackGain.gain.setValueAtTime(this.trackGain.gain.value, t);
@@ -382,6 +471,7 @@ export class MusicEngine {
       this.trackGain.gain.linearRampToValueAtTime(1, t + 0.9);
       this.nextBarTime = Math.max(this.nextBarTime, t + 0.3);
     }
+    this._notifyState();
   }
 
   isAudible(): boolean {
@@ -390,6 +480,10 @@ export class MusicEngine {
 
   async ensurePlaying(): Promise<boolean> {
     if (this.disposed) return false;
+    if (this.muted) {
+      this._notifyState();
+      return false;
+    }
     if (!this.playing) return this.start(this.current);
     if (this.ctx && this.ctx.state !== 'running') {
       try {
@@ -398,37 +492,49 @@ export class MusicEngine {
         // Ignore blocked resume
       }
     }
+    if (this.ctx && this.ctx.state === 'running' && !this.hiddenPaused && !this.muted) {
+      this._startScheduler();
+    }
     this._rampVolume(0.6);
+    this._notifyState();
     return this.isAudible();
   }
 
   setMuted(muted: boolean): void {
     this.muted = muted;
+    if (muted) {
+      this._stopScheduler();
+    } else if (this.playing && !this.hiddenPaused && this.ctx && this.ctx.state === 'running') {
+      this._startScheduler();
+    }
     this._rampVolume(0.4);
+    this._notifyState();
   }
 
   setDucked(ducked: boolean): void {
     this.ducked = ducked;
     this._rampVolume(0.5);
+    this._notifyState();
   }
 
   stop(): void {
     this.playing = false;
-    if (this.timer !== null) {
-      clearInterval(this.timer);
-      this.timer = null;
-    }
+    this.hiddenPaused = false;
+    this._stopScheduler();
     this._rampVolume(0.2);
+    this._notifyState();
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     this.playing = false;
-    if (this.timer !== null) {
-      clearInterval(this.timer);
-      this.timer = null;
-    }
+    this.hiddenPaused = false;
+    this._unbindVisibility();
+    this.ctxAbort?.abort();
+    this.ctxAbort = null;
+    this.stateListeners.clear();
+    this._stopScheduler();
     const ctx = this.ctx;
     this.master?.disconnect();
     this.trackGain?.disconnect();
@@ -736,5 +842,52 @@ export class MusicEngine {
       src.start(t + dt, Math.random() * 0.5);
       src.stop(t + dt + 0.07);
     });
+  }
+
+  playDoorKnock(): void {
+    if (!this.ctx || !this.master || this.muted || this.ctx.state !== 'running') return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    [0.0, 0.13].forEach((dt, idx) => {
+      if (!this.master) return;
+      const o = ctx.createOscillator();
+      o.type = 'triangle';
+      const base = idx === 0 ? 175 : 152;
+      o.frequency.setValueAtTime(base, t + dt);
+      o.frequency.exponentialRampToValueAtTime(84, t + dt + 0.055);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t + dt);
+      g.gain.linearRampToValueAtTime(idx === 0 ? 0.14 : 0.11, t + dt + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.075);
+      o.connect(g);
+      g.connect(this.master);
+      o.start(t + dt);
+      o.stop(t + dt + 0.085);
+
+      if (this.noiseBuf) {
+        const src = ctx.createBufferSource();
+        src.buffer = this.noiseBuf;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 520;
+        bp.Q.value = 1.8;
+        const ng = ctx.createGain();
+        ng.gain.setValueAtTime(0.0001, t + dt);
+        ng.gain.linearRampToValueAtTime(0.05, t + dt + 0.003);
+        ng.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.032);
+        src.connect(bp);
+        bp.connect(ng);
+        ng.connect(this.master);
+        src.start(t + dt, Math.random() * 0.4);
+        src.stop(t + dt + 0.045);
+      }
+    });
+  }
+
+  playWindowChime(): void {
+    if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    this.bell(N.D5, t, 0.09, 0.85);
+    this.bell(N.A5, t + 0.065, 0.07, 1.05);
   }
 }
