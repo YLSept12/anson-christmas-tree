@@ -745,6 +745,34 @@ describe('Admin authentication suite + CSRF + admin:reset', () => {
       expect(
         adminStore.findValidSession('active-token-keep', new Date(h.now()).toISOString()),
       ).not.toBeNull();
+
+      // In production without ALLOW_SIM_TIME, only authenticated admin gets allowSimTime: true
+      const prodReopen = h.reopen({ NODE_ENV: 'production' });
+      try {
+        const anonMe = (await (await reqJson(prodReopen.app, '/api/me')).json()) as {
+          isAdmin: boolean;
+          allowSimTime: boolean;
+        };
+        expect(anonMe.isAdmin).toBe(false);
+        expect(anonMe.allowSimTime).toBe(false);
+
+        const prodAdminJar = new CookieJar();
+        const prodLogin = await reqJson(prodReopen.app, '/api/auth/login', {
+          method: 'POST',
+          jar: prodAdminJar,
+          body: { password: masterPassword },
+        });
+        expect(prodLogin.status).toBe(200);
+
+        const adminMe = (await (
+          await reqJson(prodReopen.app, '/api/me', { jar: prodAdminJar })
+        ).json()) as { isAdmin: boolean; allowSimTime: boolean };
+        expect(adminMe.isAdmin).toBe(true);
+        expect(adminMe.allowSimTime).toBe(true);
+      } finally {
+        prodReopen.sseHub.closeAll();
+        prodReopen.db.close();
+      }
     } finally {
       h.cleanup();
     }

@@ -1,27 +1,23 @@
 import { render } from 'preact';
 import { MusicEngine } from './audio/music.js';
+import { type ClockSnapshot, getClockSnapshot, startClockSync } from './core/clock.js';
 import { HINT_BROWSE } from './core/constants.js';
 import { attachSceneInteractions } from './core/interactions.js';
 import { startRealtimeSync } from './core/sse.js';
 import { consumeAutoEnterFlag, loadSnowLevel, loadThemeId } from './core/storage.js';
 import {
   activeSheet,
-  applyTheme,
   bindRuntime,
   cleanMode,
   entered,
-  findEgg,
   handleSseOrnamentCreated,
   handleSseOrnamentDeleted,
   letterCount,
-  openSheet,
   photoMode,
   refreshOrnaments,
   refreshVisitorMe,
   resetAllTimers,
-  savePhoto,
   sceneReady,
-  setSnowLevel,
   showHint,
   switchQuality,
   syncMusicState,
@@ -30,7 +26,7 @@ import {
 } from './core/store.js';
 import { App } from './features/App.js';
 import { mountScene } from './scene/facade.js';
-import type { QualityTier, SceneFacade, SnowLevel, ThemeId } from './scene/types.js';
+import type { QualityTier, SceneFacade, ThemeId } from './scene/types.js';
 import { THEME_IDS, applyThemeCss, themeById } from './theme/themes.js';
 import './styles/app.css';
 
@@ -40,12 +36,8 @@ declare global {
       readonly scene: SceneFacade | null;
       readonly music: MusicEngine;
       readonly THEMES: readonly ThemeId[];
-      readonly applyTheme: (id: ThemeId, opts?: { instant?: boolean; silent?: boolean }) => ThemeId;
-      readonly setSnowLevel: (level: SnowLevel) => SnowLevel;
-      readonly capturePhoto: () => string | null;
-      readonly openSheet: typeof openSheet;
-      readonly findEgg: typeof findEgg;
       readonly theme: ThemeId;
+      readonly getClockSnapshot: () => ClockSnapshot;
     };
   }
 }
@@ -92,6 +84,7 @@ if (canvas) {
 }
 
 bindRuntime(scene, music);
+startClockSync(lifecycleAbort.signal);
 
 let triggerShakeEgg: (msg: string) => void = () => {};
 let scheduleSanta: (delayMs: number) => void = () => {};
@@ -165,14 +158,10 @@ window.__xtree = {
   },
   music,
   THEMES: THEME_IDS,
-  applyTheme,
-  setSnowLevel,
-  capturePhoto: savePhoto,
-  openSheet,
-  findEgg,
   get theme() {
     return themeId.value;
   },
+  getClockSnapshot,
 };
 
 // Initial snapshot + visitor capability flags (cookie-backed)

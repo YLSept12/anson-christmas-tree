@@ -65,7 +65,7 @@ function getFreePort(): Promise<number> {
   });
 }
 
-async function startV2Server(): Promise<StartedServer> {
+async function startV2Server(envOverrides: Record<string, string> = {}): Promise<StartedServer> {
   const port = await getFreePort();
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xtree-v2-interactions-'));
   const proc: ChildProcess = spawn(process.execPath, [SERVER_ENTRY], {
@@ -81,6 +81,7 @@ async function startV2Server(): Promise<StartedServer> {
       TRUST_PROXY: 'true',
       RP_ID: '127.0.0.1',
       RP_ORIGIN: `http://127.0.0.1:${port}`,
+      ...envOverrides,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -404,9 +405,11 @@ async function rapidTap(page: Page, locator: Locator, times: number): Promise<vo
 
 let server: StartedServer | null = null;
 let p03Shots: ReturnType<typeof createShotDir> | null = null;
+let t2Shots: ReturnType<typeof createShotDir> | null = null;
 
 test.beforeAll(async () => {
   p03Shots = createShotDir('v2-p03');
+  t2Shots = createShotDir('v2-t2');
   server = await startV2Server();
 });
 
@@ -418,6 +421,10 @@ test.afterAll(async () => {
   if (p03Shots) {
     p03Shots.cleanup();
     p03Shots = null;
+  }
+  if (t2Shots) {
+    t2Shots.cleanup();
+    t2Shots = null;
   }
 });
 
@@ -1330,5 +1337,259 @@ test('shooting star fromMoon and back-topdown stay high in the sky', async ({ br
     expect(pageErrors).toEqual([]);
   } finally {
     await context.close();
+  }
+});
+
+test('simTime isolation in production (anonymous ignored, __xtree read-only, admin preview allowed)', async ({
+  browser,
+}) => {
+  const prodServer = await startV2Server();
+  const context = await browser.newContext({
+    viewport: { width: 360, height: 640 },
+    deviceScaleFactor: 1,
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+
+  try {
+    // 1. Ordinary anonymous visitor in production with ALLOW_SIM_TIME unset
+    const mePromise = page.waitForResponse((res) => res.url().endsWith('/api/me'));
+    await page.goto(`${prodServer.baseUrl}/?quality=saver&simTime=2026-12-24T20:00:00+08:00`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30_000,
+    });
+    const anonMe = (await (await mePromise).json()) as {
+      isAdmin: boolean;
+      allowSimTime: boolean;
+      serverNowMs: number;
+    };
+    expect(anonMe.isAdmin).toBe(false);
+    expect(anonMe.allowSimTime).toBe(false);
+    expect(anonMe.serverNowMs).toBeGreaterThan(0);
+
+    await waitSceneReady(page);
+    await page.locator('#enterBtn').click();
+    await expect(page.locator('#topbar')).toBeVisible();
+
+    const surface = await page.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: Record<string, unknown> & {
+          getClockSnapshot?: () => { simActive: boolean; phase: string };
+        };
+      };
+      const api = w.__xtree;
+      return {
+        simActive: api?.getClockSnapshot?.().simActive ?? null,
+        hasSetSimTime: typeof api?.setSimTime !== 'undefined',
+        hasFindEgg: typeof api?.findEgg !== 'undefined',
+        hasOpenSheet: typeof api?.openSheet !== 'undefined',
+        hasApplyTheme: typeof api?.applyTheme !== 'undefined',
+        hasSetSnowLevel: typeof api?.setSnowLevel !== 'undefined',
+        hasCapturePhoto: typeof api?.capturePhoto !== 'undefined',
+        hasGetClockSnapshot: typeof api?.getClockSnapshot === 'function',
+      };
+    });
+    expect(surface).toEqual({
+      simActive: false,
+      hasSetSimTime: false,
+      hasFindEgg: false,
+      hasOpenSheet: false,
+      hasApplyTheme: false,
+      hasSetSnowLevel: false,
+      hasCapturePhoto: false,
+      hasGetClockSnapshot: true,
+    });
+
+    // 2. Authenticate admin inside the same browser context -> simTime preview is authorized
+    const setupStatus = await page.evaluate(async () => {
+      const res = await fetch('/api/auth/setup', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: 'AdminSimPreview1' }),
+      });
+      return res.status;
+    });
+    expect(setupStatus).toBe(201);
+
+    const adminMePromise = page.waitForResponse((res) => res.url().endsWith('/api/me'));
+    await page.goto(`${prodServer.baseUrl}/?quality=saver&simTime=2026-12-24T20:00:00+08:00`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30_000,
+    });
+    const adminMe = (await (await adminMePromise).json()) as {
+      isAdmin: boolean;
+      allowSimTime: boolean;
+    };
+    expect(adminMe.isAdmin).toBe(true);
+    expect(adminMe.allowSimTime).toBe(true);
+
+    await waitSceneReady(page);
+    await page.locator('#enterBtn').click();
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const w = window as unknown as {
+            __xtree?: { getClockSnapshot?: () => { simActive: boolean; phase: string } };
+          };
+          return w.__xtree?.getClockSnapshot?.();
+        }),
+      )
+      .toMatchObject({ simActive: true, phase: 'christmas_eve' });
+    await expect(page.locator('#countdown')).toContainText('平安夜');
+
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await context.close();
+    await prodServer.stop();
+  }
+});
+
+test('annual countdown phases, midnight rollovers, off-season toggle, triple-tap egg & 360x640 shots', async ({
+  browser,
+}) => {
+  if (!t2Shots) throw new Error('T2 shot dir missing');
+  const simServer = await startV2Server({ ALLOW_SIM_TIME: '1' });
+  const context = await browser.newContext({
+    viewport: { width: 360, height: 640 },
+    deviceScaleFactor: 1,
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+
+  const openAtSim = async (iso: string, waitFullScene = false) => {
+    const mePromise = page.waitForResponse((res) => res.url().endsWith('/api/me'));
+    await page.goto(`${simServer.baseUrl}/?quality=saver&simTime=${iso}`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30_000,
+    });
+    await mePromise;
+    if (waitFullScene) {
+      await waitSceneReady(page);
+    } else {
+      await expect(page.locator('#enterBtn')).toBeVisible();
+    }
+    await page.locator('#enterBtn').click();
+    await expect(page.locator('#countdown')).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const w = window as unknown as {
+            __xtree?: { getClockSnapshot?: () => { simActive: boolean } };
+          };
+          return w.__xtree?.getClockSnapshot?.().simActive === true;
+        }),
+      )
+      .toBe(true);
+  };
+
+  try {
+    // 1. 2026-12-23T12:00:00+08:00 -> full December countdown (ticks live from 1d 12h 0m -> 1d 11h 59m)
+    await openAtSim('2026-12-23T12:00:00+08:00');
+    await expect(page.locator('#countdown')).toHaveAttribute('data-phase', 'december_countdown');
+    await expect(page.locator('#countdown')).toContainText(/距圣诞还有 1 天 (12 时|11 时 59 分)/);
+
+    // 2. 2026-12-24 Eve shot
+    await openAtSim('2026-12-24T20:15:30+08:00', true);
+    await expect(page.locator('#countdown')).toHaveAttribute('data-phase', 'christmas_eve');
+    await expect(page.locator('#countdown')).toContainText('平安夜 · 距零点还有');
+    await page.screenshot({
+      path: path.join(t2Shots.dir, 'countdown-eve-360x640.png'),
+      fullPage: false,
+    });
+
+    // 3. Midnight rollover: 12/24 23:59:52 -> 12/25 00:00:00 without reload
+    await openAtSim('2026-12-24T23:59:52+08:00');
+    await expect(page.locator('#countdown')).toHaveAttribute('data-phase', 'christmas_eve');
+    await expect(page.locator('#countdown')).toContainText('平安夜');
+    await expect(page.locator('#countdown')).toHaveAttribute('data-phase', 'christmas_day', {
+      timeout: 12_000,
+    });
+    await expect(page.locator('#countdown')).toHaveText('圣诞快乐');
+
+    // 4. 2026-12-25 Christmas Day shot
+    await openAtSim('2026-12-25T12:00:00+08:00', true);
+    await expect(page.locator('#countdown')).toHaveAttribute('data-phase', 'christmas_day');
+    await expect(page.locator('#countdown')).toHaveText('圣诞快乐');
+    await page.screenshot({
+      path: path.join(t2Shots.dir, 'countdown-xmas-360x640.png'),
+      fullPage: false,
+    });
+
+    // 5. Midnight rollover: 12/25 23:59:52 -> 12/26 00:00:00 (rolls targetYear to 2027) without reload
+    await openAtSim('2026-12-25T23:59:52+08:00');
+    await expect(page.locator('#countdown')).toHaveAttribute('data-phase', 'christmas_day');
+    await expect(page.locator('#countdown')).toHaveAttribute('data-phase', 'off_season', {
+      timeout: 12_000,
+    });
+    await expect(page.locator('#countdown')).toContainText('距下一次亮灯还有');
+    const rolledYear = await page.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: { getClockSnapshot?: () => { targetYear: number } };
+      };
+      return w.__xtree?.getClockSnapshot?.().targetYear;
+    });
+    expect(rolledYear).toBe(2027);
+
+    // 6. 2026-12-26 off-season collapsed/expanded toggle + shots + triple-tap shake egg
+    await openAtSim('2026-12-26T10:00:00+08:00', true);
+    const cd = page.locator('#countdown');
+    await expect(cd).toHaveAttribute('data-phase', 'off_season');
+    await expect(cd).toHaveAttribute('aria-expanded', 'false');
+    await expect(cd).toContainText('距下一次亮灯还有 363 天');
+    await expect(cd).not.toContainText('时');
+    await page.screenshot({
+      path: path.join(t2Shots.dir, 'countdown-offseason-360x640.png'),
+      fullPage: false,
+    });
+
+    await cd.click();
+    await expect(cd).toHaveAttribute('aria-expanded', 'true');
+    await expect(cd).toContainText('距 2027 圣诞还有 363 天');
+    await expect(cd).toContainText('时');
+    await expect(cd).toContainText('分');
+    await expect(cd).toContainText('秒');
+    await page.screenshot({
+      path: path.join(t2Shots.dir, 'countdown-offseason-expanded-360x640.png'),
+      fullPage: false,
+    });
+
+    await cd.click();
+    await expect(cd).toHaveAttribute('aria-expanded', 'false');
+    await expect(cd).toContainText('距下一次亮灯还有 363 天');
+
+    // Wait past the 1200ms burst window, then verify rapid 3-tap triggers shake egg and restores collapsed state
+    await page.waitForTimeout(1300);
+    await rapidTap(page, cd, 3);
+    await expect(page.locator('#eggCounter')).toHaveText('1/13');
+    await expect(cd).toHaveAttribute('aria-expanded', 'false');
+
+    // 7. 2026-12-31 year-end check -> still targets 2027 Christmas
+    await openAtSim('2026-12-31T22:00:00+08:00');
+    await expect(page.locator('#countdown')).toHaveAttribute('data-phase', 'off_season');
+    await expect(page.locator('#countdown')).toContainText('距下一次亮灯还有 358 天');
+
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await context.close();
+    await simServer.stop();
   }
 });

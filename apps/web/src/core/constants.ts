@@ -96,5 +96,4 @@ export const MASCOT_LINES: readonly string[] = [
 ] as const;
 
 export const HINT_BROWSE = '拖动旋转 · 点挂饰 · 点信箱 · 点小屋';
-export const XMAS_TIMESTAMP = new Date('2026-12-25T00:00:00+08:00').getTime();
 export const PHOTO_URL_RE = /^\/api\/photos\/[0-9a-f-]{36}\.(jpg|png|webp)$/;

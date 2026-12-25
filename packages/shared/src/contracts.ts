@@ -193,6 +193,9 @@ export interface VisitorMeResponse {
     ornaments: number;
     letters: number;
   };
+  serverNowMs: number;
+  isAdmin: boolean;
+  allowSimTime: boolean;
 }
 
 export interface ApiErrorResponse {

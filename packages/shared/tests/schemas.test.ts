@@ -275,6 +275,9 @@ describe('schemas', () => {
         canDecorate: true,
         maxTier: { score: 8, maxHeight: 0.7, label: '中上层' },
         remainingQuota: { ornaments: 2, letters: 10 },
+        serverNowMs: 1_766_476_800_000,
+        isAdmin: false,
+        allowSimTime: false,
       }).success,
     ).toBe(true);
 
@@ -283,6 +286,17 @@ describe('schemas', () => {
         canDecorate: false,
         maxTier: null,
         remainingQuota: { ornaments: 4, letters: 10 },
+        serverNowMs: 1_766_476_800_000,
+        isAdmin: false,
+        allowSimTime: false,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      visitorMeResponseSchema.safeParse({
+        canDecorate: true,
+        maxTier: null,
+        remainingQuota: { ornaments: 3, letters: 10 },
       }).success,
     ).toBe(false);
 

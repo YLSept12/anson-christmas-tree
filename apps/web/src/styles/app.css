@@ -559,7 +559,10 @@ body::after {
 
 .countdown {
   flex: 1 0 100%;
+  display: block;
   font-size: 12.5px;
+  line-height: 1.45;
+  min-height: 20px;
   margin-top: 3px;
   letter-spacing: 0.04em;
   color: rgba(232, 238, 255, 0.92);
@@ -569,6 +572,32 @@ body::after {
   pointer-events: auto;
   cursor: pointer;
   user-select: none;
+}
+
+.countdown.is-expandable {
+  padding-right: 4px;
+}
+
+.countdown.is-expandable:focus-visible {
+  outline: 2px solid var(--gold-300);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.countdown-caret {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 7px;
+  vertical-align: middle;
+  border-right: 1.5px solid rgba(243, 212, 139, 0.75);
+  border-bottom: 1.5px solid rgba(243, 212, 139, 0.75);
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 0.18s var(--ease-out);
+}
+
+.countdown.is-expanded .countdown-caret {
+  transform: translateY(1px) rotate(-135deg);
 }
 
 .countdown b {

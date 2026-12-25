@@ -92,7 +92,7 @@ export function createApp(deps: AppDependencies): Hono {
   app.notFound(notFoundHandler);
 
   app.route('/', createHealthRoute(deps.db, store));
-  app.route('/', createMeRoute({ store, config: deps.config, now }));
+  app.route('/', createMeRoute({ store, adminStore, config: deps.config, now }));
   app.route('/', createQuizRoute({ store, config: deps.config, quizLimiter, now }));
   app.route(
     '/',

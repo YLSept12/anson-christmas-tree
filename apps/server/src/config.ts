@@ -12,6 +12,7 @@ const configSchema = z.object({
   HOST: z.string().trim().min(1).default('0.0.0.0'),
   DATA_DIR: z.string().trim().min(1).optional(),
   TRUST_PROXY: envBooleanSchema,
+  ALLOW_SIM_TIME: envBooleanSchema,
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   QUIZ_FILE: z.string().trim().min(1).optional(),
   CABIN_FILE: z.string().trim().min(1).optional(),
@@ -31,6 +32,7 @@ export interface ServerConfig {
   readonly dbPath: string;
   readonly photosDir: string;
   readonly trustProxy: boolean;
+  readonly allowSimTime: boolean;
   readonly nodeEnv: 'development' | 'production' | 'test';
   readonly isProduction: boolean;
   readonly quizSeedFile: string;
@@ -54,6 +56,7 @@ export function parseConfig(env: NodeJS.ProcessEnv): ServerConfig {
     HOST: env.HOST,
     DATA_DIR: env.DATA_DIR,
     TRUST_PROXY: env.TRUST_PROXY,
+    ALLOW_SIM_TIME: env.ALLOW_SIM_TIME,
     NODE_ENV: env.NODE_ENV,
     QUIZ_FILE: env.QUIZ_FILE,
     CABIN_FILE: env.CABIN_FILE,
@@ -90,6 +93,7 @@ export function parseConfig(env: NodeJS.ProcessEnv): ServerConfig {
     dbPath: path.join(dataDir, 'xtree.db'),
     photosDir: path.join(dataDir, 'photos'),
     trustProxy: parsed.data.TRUST_PROXY,
+    allowSimTime: parsed.data.ALLOW_SIM_TIME,
     nodeEnv: parsed.data.NODE_ENV,
     isProduction: parsed.data.NODE_ENV === 'production',
     quizSeedFile,
