@@ -215,6 +215,21 @@ export function disposeOrnament(group) {
   }
 }
 
+export function clearOrnamentCache() {
+  for (const mat of matCache.values()) {
+    if (mat && typeof mat.dispose === 'function') mat.dispose();
+  }
+  matCache.clear();
+  if (_photoPlaceholderTex) {
+    _photoPlaceholderTex.dispose();
+    _photoPlaceholderTex = null;
+  }
+  if (_candyTex) {
+    _candyTex.dispose();
+    _candyTex = null;
+  }
+}
+
 let _candyTex = null;
 function candyTexture() {
   if (_candyTex) return _candyTex;

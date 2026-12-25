@@ -69,6 +69,8 @@ export interface SceneDebugSnapshot {
   };
   readonly starReady: boolean;
   readonly assetsReady: boolean;
+  readonly starAssetLoaded: boolean;
+  readonly cabinSnowAssetLoaded: boolean;
   readonly sleighLoaded: boolean;
   readonly reindeerLegWeightCount: number;
   readonly shootingBounds: {
@@ -76,16 +78,6 @@ export interface SceneDebugSnapshot {
     readonly endY: number;
     readonly headY: number;
   } | null;
-}
-
-/**
- * Lifecycle contract for 3D scene subsystems.
- */
-export interface SceneSubsystem {
-  readonly name: string;
-  build(): void | Promise<void>;
-  update(dt: number, elapsed: number): void;
-  dispose(): void;
 }
 
 /**
@@ -123,7 +115,6 @@ export interface SceneFacade {
   // Atmosphere, theme & quality
   setTheme(id: ThemeId, options?: { instant?: boolean }): ThemeId;
   setSnowLevel(level: SnowLevel): SnowLevel;
-  setQuality(tier: QualityTier): QualityTier;
   setCandleMode(on: boolean): void;
   setTreeLightMode(mode: TreeLightMode): TreeLightMode;
   setMoonDate(dateInput?: Date | number | string): unknown;
