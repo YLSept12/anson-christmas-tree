@@ -22,6 +22,12 @@ export function seededRandom(seed) {
 // One full fir spray on a transparent canvas: a central twig, paired side
 // shoots and feathery needle tufts painted procedurally at runtime.
 let _sprayTexture = null;
+export function clearFirTexture() {
+  if (_sprayTexture) {
+    _sprayTexture.dispose();
+    _sprayTexture = null;
+  }
+}
 export function needleSprayTexture() {
   if (_sprayTexture) return _sprayTexture;
   const W = 512, H = 1024;

@@ -133,6 +133,7 @@ for (const vp of VIEWPORTS) {
     const consoleErrors: string[] = [];
     const pageErrors: string[] = [];
     const externalRequests: string[] = [];
+    const blobRequests: string[] = [];
     const assetResponses = new Map<string, number>();
 
     page.on('console', (msg) => {
@@ -145,11 +146,9 @@ for (const vp of VIEWPORTS) {
     });
     page.on('request', (req) => {
       const url = req.url();
-      if (
-        !url.startsWith(activeServer.baseUrl) &&
-        !url.startsWith('data:') &&
-        !url.startsWith('blob:')
-      ) {
+      if (url.startsWith('blob:')) {
+        blobRequests.push(url);
+      } else if (!url.startsWith(activeServer.baseUrl) && !url.startsWith('data:')) {
         externalRequests.push(url);
       }
     });
@@ -200,17 +199,15 @@ for (const vp of VIEWPORTS) {
           const w = window as unknown as {
             __xtree?: {
               scene?: {
-                inner?: {
-                  starAssetLoaded?: boolean;
-                  cabinSnowAssetLoaded?: boolean;
+                getDebugSnapshot?: () => {
+                  starAssetLoaded: boolean;
+                  cabinSnowAssetLoaded: boolean;
                 };
               } | null;
             };
           };
-          return Boolean(
-            w.__xtree?.scene?.inner?.starAssetLoaded === true &&
-              w.__xtree?.scene?.inner?.cabinSnowAssetLoaded === true,
-          );
+          const snap = w.__xtree?.scene?.getDebugSnapshot?.();
+          return Boolean(snap?.starAssetLoaded === true && snap?.cabinSnowAssetLoaded === true);
         },
         { timeout: 20_000 },
       );
@@ -285,18 +282,34 @@ for (const vp of VIEWPORTS) {
       const outPath = path.join(SHOTS_DIR, vp.file);
       await page.screenshot({ path: outPath, fullPage: false });
 
-      // Dispose cleanly and confirm no errors are thrown.
-      const disposedAfter = await page.evaluate(() => {
-        const w = window as unknown as {
-          __xtree?: { scene?: { dispose: () => void; disposed: boolean } | null };
-        };
-        const sc = w.__xtree?.scene;
-        if (!sc) return false;
-        sc.dispose();
-        return sc.disposed;
-      });
+      // Trigger timed effects then dispose immediately to ensure timer guards hold cleanly.
+      const disposedAfter = await page.evaluate(
+        () =>
+          new Promise<boolean>((resolve) => {
+            const w = window as unknown as {
+              __xtree?: {
+                scene?: {
+                  fireworks: () => void;
+                  goldenRain: () => void;
+                  dispose: () => void;
+                  disposed: boolean;
+                } | null;
+              };
+            };
+            const sc = w.__xtree?.scene;
+            if (!sc) {
+              resolve(false);
+              return;
+            }
+            sc.fireworks();
+            sc.goldenRain();
+            sc.dispose();
+            setTimeout(() => resolve(sc.disposed), 420);
+          }),
+      );
       expect(disposedAfter).toBe(true);
 
+      expect(blobRequests).toEqual([]);
       expect(externalRequests).toEqual([]);
       expect(consoleErrors).toEqual([]);
       expect(pageErrors).toEqual([]);
@@ -326,6 +339,7 @@ test('Meshopt GLB assets load under strict CSP including lazy sleigh.glb', async
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
   const externalRequests: string[] = [];
+  const blobRequests: string[] = [];
   const assetResponses = new Map<string, number>();
 
   page.on('console', (msg) => {
@@ -341,11 +355,9 @@ test('Meshopt GLB assets load under strict CSP including lazy sleigh.glb', async
   });
   page.on('request', (req) => {
     const url = req.url();
-    if (
-      !url.startsWith(activeServer.baseUrl) &&
-      !url.startsWith('data:') &&
-      !url.startsWith('blob:')
-    ) {
+    if (url.startsWith('blob:')) {
+      blobRequests.push(url);
+    } else if (!url.startsWith(activeServer.baseUrl) && !url.startsWith('data:')) {
       externalRequests.push(url);
     }
   });
@@ -409,17 +421,15 @@ test('Meshopt GLB assets load under strict CSP including lazy sleigh.glb', async
         const w = window as unknown as {
           __xtree?: {
             scene?: {
-              inner?: {
-                starAssetLoaded?: boolean;
-                cabinSnowAssetLoaded?: boolean;
+              getDebugSnapshot?: () => {
+                starAssetLoaded: boolean;
+                cabinSnowAssetLoaded: boolean;
               };
             } | null;
           };
         };
-        return Boolean(
-          w.__xtree?.scene?.inner?.starAssetLoaded === true &&
-            w.__xtree?.scene?.inner?.cabinSnowAssetLoaded === true,
-        );
+        const snap = w.__xtree?.scene?.getDebugSnapshot?.();
+        return Boolean(snap?.starAssetLoaded === true && snap?.cabinSnowAssetLoaded === true);
       },
       { timeout: 20_000 },
     );
@@ -536,6 +546,7 @@ test('Meshopt GLB assets load under strict CSP including lazy sleigh.glb', async
       fullPage: false,
     });
 
+    expect(blobRequests).toEqual([]);
     expect(externalRequests).toEqual([]);
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);

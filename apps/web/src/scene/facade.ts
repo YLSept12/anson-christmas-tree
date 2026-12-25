@@ -1,7 +1,5 @@
 import type { OrnamentColor, OrnamentType, PublicOrnament } from '@anson-tree/shared';
 import { ChristmasScene } from './legacy/scene/index.js';
-import { setQuality as setPbrQuality } from './legacy/scene/pbr.js';
-import { QUALITY } from './legacy/scene/quality.js';
 import type {
   QualityTier,
   SceneCaptureOptions,
@@ -35,6 +33,8 @@ interface LegacySceneExtras {
     headPos?: { y?: number };
   } | null;
   treeLightMode?: TreeLightMode;
+  starAssetLoaded?: boolean;
+  cabinSnowAssetLoaded?: boolean;
   santaRig?: {
     loaded?: boolean;
     loadedRig?: {
@@ -232,28 +232,6 @@ class ChristmasSceneFacade implements SceneFacade {
   setSnowLevel(level: SnowLevel): SnowLevel {
     if (this.disposed) return this.inner.snowLevel;
     return this.inner.setSnowLevel(level) as SnowLevel;
-  }
-
-  setQuality(tier: QualityTier): QualityTier {
-    if (this.disposed) return this.inner.quality;
-    const config = QUALITY[tier];
-    this.inner.quality = tier;
-    this.inner.q = config;
-    setPbrQuality(tier);
-    const dprCap = Math.min(
-      window.devicePixelRatio || 1,
-      config.dpr,
-      this.inner.isMobile ? 1.75 : 4,
-    );
-    this.inner.renderer.setPixelRatio(dprCap);
-    if (this.inner.post) {
-      this.inner.post.enabled = config.bloom;
-      if (config.bloom) {
-        this.inner.post.setSize(window.innerWidth, window.innerHeight);
-      }
-    }
-    this.inner.resize();
-    return tier;
   }
 
   setCandleMode(on: boolean): void {
@@ -485,6 +463,8 @@ class ChristmasSceneFacade implements SceneFacade {
       },
       starReady: this.inner.starReady,
       assetsReady: this.inner.assetsReady,
+      starAssetLoaded: Boolean(extras.starAssetLoaded),
+      cabinSnowAssetLoaded: Boolean(extras.cabinSnowAssetLoaded),
       sleighLoaded: Boolean(extras.santaRig?.loaded),
       reindeerLegWeightCount,
       shootingBounds,

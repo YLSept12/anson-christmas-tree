@@ -10,6 +10,12 @@ import { ASSET_URLS } from '../../assets.js';
 
 // Subtle stripe-free powdery snow tangent-normal map for close-up roof drifts.
 let _powderNormalTex = null;
+export function clearCabinTextures() {
+  if (_powderNormalTex) {
+    _powderNormalTex.dispose();
+    _powderNormalTex = null;
+  }
+}
 function powderSnowNormalTexture() {
   if (_powderNormalTex) return _powderNormalTex;
   const S = 256;

@@ -49,6 +49,12 @@ function makeFallbackStarGeometry() {
 }
 
 let _flareTex = null;
+export function clearStarTexture() {
+  if (_flareTex) {
+    _flareTex.dispose();
+    _flareTex = null;
+  }
+}
 function starFlareTexture() {
   if (_flareTex) return _flareTex;
   const S = 256;

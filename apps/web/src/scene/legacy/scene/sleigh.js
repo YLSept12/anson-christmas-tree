@@ -1,10 +1,10 @@
 // 3D Santa sleigh, seated Santa Claus & 4 leaping reindeer formation.
-// Lazily imports Three.js GLTFLoader and /assets/sleigh.glb on first
-// launchSanta() call so first-load request/byte budgets stay untouched.
+// Lazily loads /assets/sleigh.glb via shared loadGLB() (zero blob: URLs) on
+// first launchSanta() call so first-load request/byte budgets stay untouched.
 import * as THREE from 'three';
 import { registerEnvMaterial, physical } from './pbr.js';
 import { glowSprite, dotTexture } from './textures.js';
-import { disposeObjectGeometries } from './meshLoader.js';
+import { loadGLB, disposeObjectGeometries, disposeObjectResources } from './meshLoader.js';
 import { ASSET_URLS } from '../../assets.js';
 
 export const SANTA_FLIGHT_DUR = 18;
@@ -546,24 +546,26 @@ export function createSantaRig(ctx) {
   };
   ctx.santaRig = rig;
 
-  // Truly lazy dynamic import of GLTFLoader + /assets/sleigh.glb (0 first-load cost!)
+  // Truly lazy load via shared loadGLB() with cache disabled (buildLoadedRig mutates
+  // node hierarchy and remaps COLOR_0 -> aLegW on the loaded sleigh rig directly).
   rig.loading = true;
   (async () => {
     try {
-      const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
-        import('three/addons/loaders/GLTFLoader.js'),
-        import('three/addons/libs/meshopt_decoder.module.js'),
-      ]);
-      await MeshoptDecoder.ready;
-      const loader = new GLTFLoader();
-      loader.setMeshoptDecoder(MeshoptDecoder);
-      const gltf = await loader.loadAsync(ASSET_URLS.sleigh);
-      if (ctx.disposed || !gltf || !gltf.scene) return;
+      const gltf = await loadGLB(ASSET_URLS.sleigh, { cache: false });
+      if (!gltf || !gltf.scene) return;
+      if (ctx.disposed) {
+        disposeObjectResources(gltf.scene);
+        return;
+      }
       const loadedRig = buildLoadedRig(ctx, gltf);
-      if (!loadedRig) return;
+      if (!loadedRig) {
+        disposeObjectResources(gltf.scene);
+        return;
+      }
       group.remove(fallback.group);
       disposeObjectGeometries(fallback.group);
       fallback.materials.forEach((m) => m.dispose && m.dispose());
+      fallback.sprites.forEach((sp) => sp.sprite.material && sp.sprite.material.dispose && sp.sprite.material.dispose());
       group.add(loadedRig.group);
       rig.loadedRig = loadedRig;
       rig.active = loadedRig;

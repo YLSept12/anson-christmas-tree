@@ -19,6 +19,7 @@ export function createEnvironment(renderer) {
   } catch { pmrem = null; }
   const cache = new Map();
   let failed = false;
+  let disposed = false;
 
   function build(theme) {
     if (!pmrem) return null;
@@ -123,8 +124,9 @@ export function createEnvironment(renderer) {
           // warm the remaining themes in the background so switches have no hitch
           const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 80));
           idle(() => {
+            if (disposed || !pmrem) return;
             for (const t of ['emerald', 'aurora', 'champagne', 'rose']) {
-              if (cache.has(t) || failed) continue;
+              if (disposed || !pmrem || cache.has(t) || failed) continue;
               try { cache.set(t, build(themeById(t))); } catch { failed = true; break; }
             }
           });
@@ -137,6 +139,7 @@ export function createEnvironment(renderer) {
       }
     },
     dispose() {
+      disposed = true;
       for (const t of cache.values()) { try { t.dispose(); } catch { /* ignore */ } }
       cache.clear();
       if (pmrem) { try { pmrem.dispose(); } catch { /* ignore */ } pmrem = null; }

@@ -16,21 +16,23 @@
 //   effects.js   bursts, fireworks, shooting star, Santa
 //   post.js      bloom for the `high` tier
 import * as THREE from 'three';
-import { createOrnament, disposeOrnament } from '../ornaments.js';
+import { createOrnament, disposeOrnament, clearOrnamentCache } from '../ornaments.js';
 import { detectQuality, QUALITY } from './quality.js';
-import { glowSprite } from './textures.js';
+import { glowSprite, clearSharedTextures } from './textures.js';
 import { buildSky, placeMoon, updateMoonPhase, updateMoonTheme } from './sky.js';
 import { LAYOUT } from './layout.js';
 import { buildBackdrop, updateBackdropTheme } from './backdrop.js';
 import { buildDecals } from './decals.js';
 import { G } from './materials.js';
-import { setQuality, setEnvironmentMap } from './pbr.js';
+import { setQuality, setEnvironmentMap, clearEnvMaterials } from './pbr.js';
 import { buildGround } from './ground.js';
 import { buildVillage } from './village.js';
-import { buildCabin } from './cabin.js';
+import { buildCabin, clearCabinTextures } from './cabin.js';
 import { buildGroundExtras } from './groundExtras.js';
 import { buildCharacter, characterWave } from './character.js';
-import { buildTree, animateTree, surfacePoint, TREE } from './tree.js';
+import { buildTree, animateTree, surfacePoint, clearStarTexture, TREE } from './tree.js';
+import { clearFirTexture } from './fir.js';
+import { clearAssetCaches, disposeMaterialTextures } from './meshLoader.js';
 import { buildMailbox, mailboxCelebrate } from './mailbox.js';
 import { buildSignpost } from './signpost.js';
 import { buildSnow } from './snow.js';
@@ -1174,6 +1176,7 @@ export class ChristmasScene {
       this._abort.abort();
       this._abort = null;
     }
+    const disposedTextures = new Set();
     this.clearPreview();
     for (const group of this.ornaments.values()) {
       if (this.treeGroup) this.treeGroup.remove(group);
@@ -1185,10 +1188,51 @@ export class ChristmasScene {
         if (fx.points) {
           this.scene.remove(fx.points);
           if (fx.points.geometry) fx.points.geometry.dispose();
-          if (fx.points.material) fx.points.material.dispose();
+          if (fx.points.material) {
+            disposeMaterialTextures(fx.points.material, disposedTextures);
+            fx.points.material.dispose();
+          }
         }
       }
       this.effects = [];
+    }
+    this._sparklePool = null;
+    if (this.shooting) {
+      const sh = this.shooting;
+      if (sh.group && this.scene) this.scene.remove(sh.group);
+      if (sh.tailGeo) sh.tailGeo.dispose();
+      if (sh.tailMat) {
+        disposeMaterialTextures(sh.tailMat, disposedTextures);
+        sh.tailMat.dispose();
+      }
+      if (Array.isArray(sh.sprites)) {
+        for (const sp of sh.sprites) {
+          if (sp && sp.material) {
+            disposeMaterialTextures(sp.material, disposedTextures);
+            sp.material.dispose();
+          }
+        }
+      }
+      this.shooting = null;
+    }
+    if (this.santaRig) {
+      if (this.santaRig.loadedRig && Array.isArray(this.santaRig.loadedRig.mixers)) {
+        for (const mixer of this.santaRig.loadedRig.mixers) {
+          if (mixer && typeof mixer.stopAllAction === 'function') mixer.stopAllAction();
+        }
+      }
+      if (this.santaRig.trail) {
+        const tr = this.santaRig.trail;
+        if (tr.points && this.scene) this.scene.remove(tr.points);
+        if (tr.geo) tr.geo.dispose();
+        if (tr.mat) {
+          disposeMaterialTextures(tr.mat, disposedTextures);
+          tr.mat.dispose();
+        }
+        this.santaRig.trail = null;
+      }
+      this.santaRig = null;
+      this.santaState = null;
     }
     if (this.scene) {
       this.scene.traverse((obj) => {
@@ -1198,11 +1242,20 @@ export class ChristmasScene {
         if (obj.material) {
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
           for (const mat of mats) {
-            if (mat && typeof mat.dispose === 'function') mat.dispose();
+            if (!mat) continue;
+            disposeMaterialTextures(mat, disposedTextures);
+            if (typeof mat.dispose === 'function') mat.dispose();
           }
         }
       });
     }
+    clearEnvMaterials();
+    clearOrnamentCache();
+    clearSharedTextures();
+    clearFirTexture();
+    clearStarTexture();
+    clearCabinTextures();
+    clearAssetCaches(disposedTextures);
     if (this.env && typeof this.env.dispose === 'function') this.env.dispose();
     if (this.post && typeof this.post.dispose === 'function') this.post.dispose();
     if (this.renderer && typeof this.renderer.dispose === 'function') this.renderer.dispose();

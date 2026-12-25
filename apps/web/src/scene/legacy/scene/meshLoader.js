@@ -26,6 +26,67 @@ function getGLTFLoader() {
   return _gltfLoaderPromise;
 }
 
+const MATERIAL_TEXTURE_KEYS = [
+  'map',
+  'normalMap',
+  'roughnessMap',
+  'metalnessMap',
+  'emissiveMap',
+  'alphaMap',
+  'aoMap',
+  'bumpMap',
+  'displacementMap',
+  'lightMap',
+  'specularMap',
+  'clearcoatMap',
+  'clearcoatNormalMap',
+  'clearcoatRoughnessMap',
+  'sheenColorMap',
+  'sheenRoughnessMap',
+];
+
+function disposeTextureSafe(tex, seenTextures) {
+  if (!tex || !tex.isTexture || seenTextures.has(tex)) return;
+  seenTextures.add(tex);
+  if (tex.image && typeof tex.image.close === 'function') {
+    try { tex.image.close(); } catch { /* ignore already-closed bitmap */ }
+  }
+  if (typeof tex.dispose === 'function') tex.dispose();
+}
+
+export function disposeMaterialTextures(mat, seenTextures = new Set()) {
+  if (!mat) return;
+  for (const key of MATERIAL_TEXTURE_KEYS) {
+    disposeTextureSafe(mat[key], seenTextures);
+  }
+  if (mat.uniforms && typeof mat.uniforms === 'object') {
+    for (const u of Object.values(mat.uniforms)) {
+      if (u && u.value) disposeTextureSafe(u.value, seenTextures);
+    }
+  }
+}
+
+export function disposeObjectResources(root, seenTextures = new Set()) {
+  if (!root) return;
+  const list = Array.isArray(root) ? root : [root];
+  for (const item of list) {
+    if (!item) continue;
+    item.traverse((obj) => {
+      if (obj.geometry && typeof obj.geometry.dispose === 'function') {
+        obj.geometry.dispose();
+      }
+      if (obj.material) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const mat of mats) {
+          if (!mat) continue;
+          disposeMaterialTextures(mat, seenTextures);
+          if (typeof mat.dispose === 'function') mat.dispose();
+        }
+      }
+    });
+  }
+}
+
 /**
  * Decode embedded GLB images via createImageBitmap (zero blob: URL requests),
  * strip image/texture blocks from an in-memory JSON copy before GLTFLoader.parse(),
@@ -72,13 +133,37 @@ async function loadGLBNoBlobRequests(loader, url) {
       if (typeof idx === 'number') { refs.map = idx; usedImgIdx.add(idx); }
       delete pbr.baseColorTexture;
     }
+    if (pbr && pbr.metallicRoughnessTexture && texturesDef[pbr.metallicRoughnessTexture.index]) {
+      const idx = texturesDef[pbr.metallicRoughnessTexture.index].source;
+      if (typeof idx === 'number') { refs.metallicRoughnessMap = idx; usedImgIdx.add(idx); }
+      delete pbr.metallicRoughnessTexture;
+    }
     if (m.normalTexture && texturesDef[m.normalTexture.index]) {
       const idx = texturesDef[m.normalTexture.index].source;
       if (typeof idx === 'number') { refs.normalMap = idx; usedImgIdx.add(idx); }
       refs.normalScale = m.normalTexture.scale == null ? 1.0 : m.normalTexture.scale;
       delete m.normalTexture;
     }
-    if (refs.map != null || refs.normalMap != null) matTexRefs.set(m.name, refs);
+    if (m.emissiveTexture && texturesDef[m.emissiveTexture.index]) {
+      const idx = texturesDef[m.emissiveTexture.index].source;
+      if (typeof idx === 'number') { refs.emissiveMap = idx; usedImgIdx.add(idx); }
+      delete m.emissiveTexture;
+    }
+    if (m.occlusionTexture && texturesDef[m.occlusionTexture.index]) {
+      const idx = texturesDef[m.occlusionTexture.index].source;
+      if (typeof idx === 'number') { refs.aoMap = idx; usedImgIdx.add(idx); }
+      refs.aoMapIntensity = m.occlusionTexture.strength == null ? 1.0 : m.occlusionTexture.strength;
+      delete m.occlusionTexture;
+    }
+    if (
+      refs.map != null ||
+      refs.metallicRoughnessMap != null ||
+      refs.normalMap != null ||
+      refs.emissiveMap != null ||
+      refs.aoMap != null
+    ) {
+      matTexRefs.set(m.name, refs);
+    }
   }
 
   // Decode each referenced embedded image directly from BIN bytes into THREE.Texture
@@ -135,11 +220,28 @@ async function loadGLBNoBlobRequests(loader, url) {
           mat.map = t;
           mat.color.set(0xffffff);
         }
+        if (ref.metallicRoughnessMap != null && decoded.has(ref.metallicRoughnessMap)) {
+          const t = decoded.get(ref.metallicRoughnessMap);
+          t.colorSpace = THREE.NoColorSpace;
+          mat.metalnessMap = t;
+          mat.roughnessMap = t;
+        }
         if (ref.normalMap != null && decoded.has(ref.normalMap)) {
           const t = decoded.get(ref.normalMap);
           t.colorSpace = THREE.NoColorSpace;
           mat.normalMap = t;
           if (mat.normalScale) mat.normalScale.setScalar(ref.normalScale);
+        }
+        if (ref.emissiveMap != null && decoded.has(ref.emissiveMap)) {
+          const t = decoded.get(ref.emissiveMap);
+          t.colorSpace = THREE.SRGBColorSpace;
+          mat.emissiveMap = t;
+        }
+        if (ref.aoMap != null && decoded.has(ref.aoMap)) {
+          const t = decoded.get(ref.aoMap);
+          t.colorSpace = THREE.NoColorSpace;
+          mat.aoMap = t;
+          if (ref.aoMapIntensity != null) mat.aoMapIntensity = ref.aoMapIntensity;
         }
         mat.needsUpdate = true;
       }
@@ -150,11 +252,13 @@ async function loadGLBNoBlobRequests(loader, url) {
 
 /**
  * Dynamically import local GLTFLoader (once) and fetch/cache a same-origin GLB.
+ * Pass `{ cache: false }` for one-shot lazy bundles whose nodes/attributes are
+ * mutated directly by the consumer (e.g. sleigh.js).
  * Returns the parsed glTF object or null on any error without throwing.
  */
-export function loadGLB(url) {
+export function loadGLB(url, { cache = true } = {}) {
   if (!url) return Promise.resolve(null);
-  if (_glbCache.has(url)) return _glbCache.get(url);
+  if (cache && _glbCache.has(url)) return _glbCache.get(url);
   const promise = (async () => {
     try {
       const loader = await getGLTFLoader();
@@ -165,8 +269,25 @@ export function loadGLB(url) {
       return null;
     }
   })();
-  _glbCache.set(url, promise);
+  if (cache) _glbCache.set(url, promise);
   return promise;
+}
+
+/**
+ * Release all geometries, materials, and textures held in the GLB cache
+ * (including any still-pending promises when they resolve) and empty it.
+ */
+export function clearAssetCaches(seenTextures = new Set()) {
+  const pending = [..._glbCache.values()];
+  _glbCache.clear();
+  for (const promise of pending) {
+    promise
+      .then((gltf) => {
+        if (!gltf || !gltf.scene) return;
+        disposeObjectResources(gltf.scene, seenTextures);
+      })
+      .catch(() => {});
+  }
 }
 
 /** Dispose all BufferGeometries inside a group or array of meshes. */

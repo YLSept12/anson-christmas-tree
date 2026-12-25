@@ -6,6 +6,7 @@ import { createSantaRig, SANTA_FLIGHT_DUR } from './sleigh.js';
 import { surfacePoint, TREE } from './tree.js';
 
 export function burst(ctx, position, colors, count = 130, speed = 3.2, life = 1.7, size = 0.09, gravity = -2.4) {
+    if (!ctx || ctx.disposed || !ctx.scene) return;
     // A non-finite origin would build a NaN geometry and spam the console.
     if (!Number.isFinite(position.x + position.y + position.z)) return;
     const pos = new Float32Array(count * 3);
@@ -36,9 +37,11 @@ export function burst(ctx, position, colors, count = 130, speed = 3.2, life = 1.
   }
 
 export function fireworks(ctx) {
+    if (!ctx || ctx.disposed) return;
     const palette = [0xffd98a, 0xff8fa3, 0x8fd0ff, 0xb8ffb0, 0xe3b34e, 0xff6b6b];
     for (let i = 0; i < 5; i++) {
       setTimeout(() => {
+        if (ctx.disposed) return;
         const p = new THREE.Vector3(
           (Math.random() - 0.5) * 9, 7.6 + Math.random() * 3.4, -3 - Math.random() * 4);
         burst(ctx, p, palette, 170, 3.6, 2.1, 0.1, -2.1);
@@ -46,8 +49,10 @@ export function fireworks(ctx) {
     }
   }
 export function goldenRain(ctx) {
+    if (!ctx || ctx.disposed) return;
     for (let i = 0; i < 6; i++) {
       setTimeout(() => {
+        if (ctx.disposed) return;
         const p = new THREE.Vector3((Math.random() - 0.5) * 7, 8.6, (Math.random() - 0.5) * 4);
         burst(ctx, p, [0xffd98a, 0xe3b34e, 0xfff3d6], 90, 1.1, 2.8, 0.075, -1.5);
       }, i * 260);

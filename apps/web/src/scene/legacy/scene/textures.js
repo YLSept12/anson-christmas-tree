@@ -510,3 +510,28 @@ export function roofShingleTextures() {
   _shingleTex = { map, normalMap };
   return _shingleTex;
 }
+
+export function clearSharedTextures() {
+  const singles = [_glowTex, _dotTex, _flakeTex, _snowTex, _poolTex, _shadowTex, _logEndTex];
+  for (const tex of singles) {
+    if (tex && typeof tex.dispose === 'function') tex.dispose();
+  }
+  _glowTex = null;
+  _dotTex = null;
+  _flakeTex = null;
+  _snowTex = null;
+  _poolTex = null;
+  _shadowTex = null;
+  _logEndTex = null;
+
+  const pairs = [_snowGround, _cabinLogTex, _stoneTex, _shingleTex];
+  for (const pair of pairs) {
+    if (!pair) continue;
+    if (pair.map && typeof pair.map.dispose === 'function') pair.map.dispose();
+    if (pair.normalMap && typeof pair.normalMap.dispose === 'function') pair.normalMap.dispose();
+  }
+  _snowGround = null;
+  _cabinLogTex = null;
+  _stoneTex = null;
+  _shingleTex = null;
+}

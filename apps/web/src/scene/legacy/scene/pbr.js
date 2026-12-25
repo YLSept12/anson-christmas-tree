@@ -28,6 +28,11 @@ export function registerEnvMaterial(m) {
   return m;
 }
 
+export function clearEnvMaterials() {
+  ENV_MATS.clear();
+  ENV_TEX = null;
+}
+
 export class GeoBucket {
   constructor() { this.map = new Map(); }
   add(mat, geo, { pos = [0, 0, 0], rot = [0, 0, 0], scale = 1 } = {}) {
