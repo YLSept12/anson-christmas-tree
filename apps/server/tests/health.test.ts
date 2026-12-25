@@ -1,4 +1,4 @@
-import { apiErrorResponseSchema, healthResponseSchema } from '@anson-tree/shared';
+import { SERVER_VERSION, apiErrorResponseSchema, healthResponseSchema } from '@anson-tree/shared';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { parseConfig } from '../src/config.js';
@@ -32,7 +32,7 @@ describe('GET /api/health and security middleware', () => {
       const body = await res.json();
       expect(healthResponseSchema.parse(body)).toEqual({
         ok: true,
-        version: '2.0.0-alpha',
+        version: SERVER_VERSION,
         db: 'ok',
         count: 1,
         letterCount: 0,

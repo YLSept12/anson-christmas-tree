@@ -6,6 +6,7 @@ import {
   ERROR_CODES,
   MAX_PHOTO_BYTES,
   QUIZ_COOKIE_NAME,
+  SERVER_VERSION,
   publicOrnamentsResponseSchema,
   publicQuizResponseSchema,
   visitorMeResponseSchema,
@@ -162,7 +163,7 @@ describe('Core API v2 (quiz, ornaments, multipart photos, letters, cabin, SSE)',
       expect(health.status).toBe(200);
       expect(await health.json()).toEqual({
         ok: true,
-        version: '2.0.0-alpha',
+        version: SERVER_VERSION,
         db: 'ok',
         count: 1,
         letterCount: 0,

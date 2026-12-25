@@ -95,7 +95,7 @@ npm run assets:optimize              # 使用 Meshopt 压缩 runtime GLB 资产�
 
 ## 生产部署（Docker Compose + Caddy HTTPS）
 
-生产编排位于 `docker/` 目录，使用 `caddy`（自动 HTTPS、非 SSE 路由 `zstd/gzip` 压缩、清洗伪造 `X-Forwarded-For`、`/api/events` 独立 `flush_interval -1` 无缓冲反代）+ `app`（基于 `node:24-slim` 多阶段构建，非 root 运行，内置 healthcheck、日志轮转与 CPU/内存上限）。
+生产编排位于 `docker/` 目录，使用 `caddy`（自动 HTTPS、非 SSE 路由 `zstd/gzip` 压缩、清洗伪造 `X-Forwarded-For`、`/api/events` 独立 `flush_interval -1` 无缓冲反代，内置 healthcheck、日志轮转与 CPU/内存上限）+ `app`（基于 `node:24-slim` 多阶段构建，非 root 运行，内置 healthcheck、日志轮转与 CPU/内存上限）。
 
 1. **准备配置**：复制 [docker/.env.example](docker/.env.example) 为 `docker/.env`，填入真实 `SITE_DOMAIN`、`RP_ID`、`RP_ORIGIN` 与可选密钥（保持 `TRUST_PROXY=1`），严禁将 `.env` 提交到 git。
 2. **启动服务**：
@@ -161,6 +161,7 @@ anson-christmas-tree/
 ├── package.json              # npm workspaces 根配置与统一脚本
 ├── tsconfig.base.json        # TypeScript strict 公共基线
 ├── biome.json                # 代码格式化与 Lint 规则
+├── .gitattributes            # 跨平台统一 LF 换行符与二进制资产规则
 ├── packages/
 │   └── shared/               # 前后端唯一契约（常量 / Zod schema / 分档算法）
 ├── apps/

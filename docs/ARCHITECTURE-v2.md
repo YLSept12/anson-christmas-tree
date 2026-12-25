@@ -29,9 +29,9 @@ v2 在**完整保留 v1 全部功能、3D 画面、13 个彩蛋、4 套主题与
 | 实时同步 | SSE 推送增量事件（`/api/events`） | 25s 心跳、单 IP（6）/ 全局（200）并发连接上限、断线重连与 `visibilitychange` 回前台拉全量快照、`SIGTERM` 主动关闭连接；GET 保留 `ETag`；SSE 异常自动降级 15s 轮询；Caddy 对 SSE 路由关闭压缩缓冲并设 `flush_interval -1` |
 | 管理员认证 | **Passkey 主力** + **密码 + TOTP 兜底** + **8 个一次性恢复码** | 首次启动向导完成初始化（错码保留 `setupToken` 并受限流保护）；支持绑定手机 + 电脑多把 Passkey；微信内置浏览器等不支持 WebAuthn 环境自动折叠 Passkey、直出密码 + TOTP；密码哈希采用 Node 24 原生 `crypto.scrypt`；TOTP 6 位码防重放并严格限流；session 使用 `HttpOnly + Secure + SameSite=Strict` Cookie、登录自动清理过期会话并校验 `Origin`/`Sec-Fetch-Site`；服务端提供 `admin:reset` CLI 命令作 SSH 终极兜底 |
 | 访客身份 | 服务端签发 `HttpOnly` 设备 Cookie | 设 `SameSite=Lax`（兼容微信聊天跳转首跳携带 Cookie）；装饰/信件配额与答题通过令牌绑定其上，替代客户端自造 `deviceId`；通过轻量接口回显 `{ canDecorate, maxTier, remainingQuota }`，绝不向前端暴露原始 `deviceId` |
-| 质量与测试 | Vitest + Playwright + Biome + `tsc --noEmit` | Vitest 覆盖领域单测与 Hono `app.request()` 路由集成；Playwright 覆盖 `360×640 / 390×844 / 430×932 / 1280×800` 截图基线与移动触控仿真 |
-| CI/CD | GitHub Actions | `typecheck → Biome → Vitest → Playwright → 构建镜像推 GHCR`；生产服务器仅执行 `docker compose pull && docker compose up -d` |
-| 部署架构 | 单台小 VPS + Docker Compose（`caddy` + `app`） | `caddy` 负责自动 HTTPS、`encode zstd gzip`（排除 SSE）、清洗伪造 `X-Forwarded-For`；`app` 基于 `node:24-slim`（Debian glibc，避免 native addon 在 Alpine 下编译问题），配 healthcheck、`init: true`、`stop_grace_period`、日志轮转与 CPU/内存上限；密钥走 `.env`，应用侧设 `TRUST_PROXY=1` |
+| 质量与测试 | Vitest + Playwright + Biome + `tsc --noEmit` | Vitest 覆盖领域单测与 Hono `app.request()` 路由集成；Playwright 覆盖 `360×640 / 390×844 / 430×932 / 1280×800` 跨平台结构化视觉基线、首屏网络预算门禁、13/13 彩蛋、4 项微交互、CDP 虚拟 Passkey 与移动触控仿真 |
+| CI/CD | GitHub Actions | `typecheck → Biome → Vitest → Playwright（含浏览器缓存） → 构建镜像推 GHCR`；生产服务器仅执行 `docker compose pull && docker compose up -d` |
+| 部署架构 | 单台小 VPS + Docker Compose（`caddy` + `app`） | `caddy` 负责自动 HTTPS、`encode zstd gzip`（排除 SSE）、清洗伪造 `X-Forwarded-For`，并配 healthcheck、`init: true`、`stop_grace_period`、日志轮转与资源限额；`app` 基于 `node:24-slim`（Debian glibc，避免 native addon 在 Alpine 下编译问题），配 healthcheck、`init: true`、`stop_grace_period`、日志轮转与 CPU/内存上限；密钥走 `.env`，应用侧设 `TRUST_PROXY=1` |
 | 备份与迁移 | 每晚 `sqlite3 .backup` / `VACUUM INTO` + `photos/` 归档上传对象存储 | 可选 Litestream 持续流式备份；阶段 4 提供幂等 `JSON → SQLite` 迁移脚本，无损承接 v1 线上装饰、信件、相片与题库 |
 
 ---
@@ -73,8 +73,9 @@ anson-christmas-tree/
 ├── tools/                      # Blender 5.2 无头资产脚本与 CC0 源清单（SOURCES.md）
 ├── docker/
 │   ├── Dockerfile              # 多阶段构建（node:24-slim）
-│   ├── compose.yml             # caddy + app 生产编排
-│   └── Caddyfile               # 自动 HTTPS、压缩（排除 SSE）、代理头清洗
+│   ├── compose.yml             # caddy + app 生产编排（双 healthcheck 与资源限额）
+│   ├── Caddyfile               # 自动 HTTPS、压缩（排除 SSE）、代理头清洗
+│   └── backup.sh               # 每晚 SQLite WAL 热备、照片归档与非 root 恢复演练脚本
 ├── tests/                      # Playwright 端到端测试与多视口截图基线
 └── docs/
     ├── screenshot.png          # README 主视觉封面图

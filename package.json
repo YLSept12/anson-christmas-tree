@@ -1,6 +1,6 @@
 {
   "name": "anson-christmas-tree",
-  "version": "2.0.0-alpha",
+  "version": "2.1.0",
   "description": "一起装饰这棵圣诞树 — shared 3D Christmas tree with quiz gate and mailbox letters",
   "private": true,
   "workspaces": ["packages/*", "apps/*"],

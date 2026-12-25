@@ -10,11 +10,12 @@
 # Restore drill:
 #   1. Stop app:       docker compose -f docker/compose.yml stop app
 #   2. Copy DB back:   docker compose -f docker/compose.yml cp backups/xtree-YYYYMMDD-HHMMSS.db app:/data/xtree.db
-#      (remove stale /data/xtree.db-wal and /data/xtree.db-shm if present)
-#   3. Restore photos: tar -xzf backups/photos-YYYYMMDD-HHMMSS.tar.gz -C /tmp/restore-photos
-#      docker compose -f docker/compose.yml cp /tmp/restore-photos/. app:/data/photos/
-#   4. Start app:      docker compose -f docker/compose.yml start app
-#   5. Verify health:  curl -fsS https://YOUR_DOMAIN/api/health
+#   3. Restore photos: mkdir -p /tmp/restore-photos && tar -xzf backups/photos-YYYYMMDD-HHMMSS.tar.gz -C /tmp/restore-photos
+#      docker compose -f docker/compose.yml cp /tmp/restore-photos/photos/. app:/data/photos/
+#   4. Fix WAL & owner (required because app runs as USER node):
+#      docker compose -f docker/compose.yml run --rm --user root --no-deps --entrypoint sh app -c "rm -f /data/xtree.db-wal /data/xtree.db-shm && chown -R node:node /data"
+#   5. Start app:      docker compose -f docker/compose.yml start app
+#   6. Verify health:  curl -fsS https://YOUR_DOMAIN/api/health
 
 set -euo pipefail
 
@@ -27,24 +28,43 @@ TIMESTAMP="$(date -u +%Y%m%d-%H%M%S)"
 
 DB_BACKUP="${BACKUP_DIR}/xtree-${TIMESTAMP}.db"
 PHOTOS_BACKUP="${BACKUP_DIR}/photos-${TIMESTAMP}.tar.gz"
+TMP_DB_BACKUP="${DB_BACKUP}.tmp"
+TMP_PHOTOS_BACKUP="${PHOTOS_BACKUP}.tmp"
 TMP_DB_IN_CONTAINER="/tmp/xtree-backup-${TIMESTAMP}.db"
+
+cleanup() {
+  local exit_code=$?
+  docker compose -f "${COMPOSE_FILE}" exec -T app rm -f "${TMP_DB_IN_CONTAINER}" >/dev/null 2>&1 || true
+  rm -f "${TMP_DB_BACKUP}" "${TMP_PHOTOS_BACKUP}"
+  if [[ ${exit_code} -ne 0 ]]; then
+    echo "[backup] ERROR: backup aborted (exit ${exit_code})" >&2
+  fi
+}
+trap cleanup EXIT
 
 mkdir -p "${BACKUP_DIR}"
 
 echo "[backup] ${TIMESTAMP} starting SQLite WAL hot snapshot..."
 docker compose -f "${COMPOSE_FILE}" exec -T app \
   sqlite3 /data/xtree.db ".backup '${TMP_DB_IN_CONTAINER}'"
-docker compose -f "${COMPOSE_FILE}" cp "app:${TMP_DB_IN_CONTAINER}" "${DB_BACKUP}"
-docker compose -f "${COMPOSE_FILE}" exec -T app rm -f "${TMP_DB_IN_CONTAINER}"
+docker compose -f "${COMPOSE_FILE}" cp "app:${TMP_DB_IN_CONTAINER}" "${TMP_DB_BACKUP}"
 
-echo "[backup] archiving /data/photos..."
-docker compose -f "${COMPOSE_FILE}" exec -T app \
-  tar -czf - -C /data photos > "${PHOTOS_BACKUP}"
-
-if [[ ! -s "${DB_BACKUP}" ]]; then
+if [[ ! -s "${TMP_DB_BACKUP}" ]]; then
   echo "[backup] ERROR: database snapshot is empty: ${DB_BACKUP}" >&2
   exit 1
 fi
+
+echo "[backup] archiving /data/photos..."
+docker compose -f "${COMPOSE_FILE}" exec -T app \
+  sh -c 'mkdir -p /data/photos && tar -czf - -C /data photos' > "${TMP_PHOTOS_BACKUP}"
+
+if [[ ! -s "${TMP_PHOTOS_BACKUP}" ]]; then
+  echo "[backup] ERROR: photos archive is empty: ${PHOTOS_BACKUP}" >&2
+  exit 1
+fi
+
+mv "${TMP_DB_BACKUP}" "${DB_BACKUP}"
+mv "${TMP_PHOTOS_BACKUP}" "${PHOTOS_BACKUP}"
 
 if [[ -n "${RCLONE_REMOTE}" ]]; then
   if command -v rclone >/dev/null 2>&1; then

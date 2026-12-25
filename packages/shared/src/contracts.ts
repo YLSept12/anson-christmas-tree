@@ -1,4 +1,4 @@
-export const SERVER_VERSION = '2.0.0-alpha';
+export const SERVER_VERSION = '2.1.0';
 
 export const STANDARD_ORNAMENT_TYPES = [
   'ball',
