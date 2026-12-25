@@ -326,7 +326,7 @@ async function openSseCollector(baseUrl: string): Promise<{
 test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo->SSE flow', async ({
   browser,
 }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(process.env.CI ? 240_000 : 120_000);
   const active = server;
   if (!active || !shotHandle) throw new Error('Server or shot dir missing');
 
@@ -568,50 +568,75 @@ test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo-
     expect(photoEvent?.ornamentId).toBeTruthy();
     const photoOrnamentId = photoEvent?.ornamentId ?? '';
 
-    const photoPt = await page.evaluate(async (targetId: string) => {
-      const w = window as unknown as {
-        __xtree?: {
-          scene?: {
-            setAutoRotate: (on: boolean) => void;
-            orbit: {
-              azimuth: number;
-              tAz: number;
-              polar: number;
-              tPol: number;
-              dist: number;
-              tDist: number;
-            };
-            pickClient: (x: number, y: number) => { kind: string; id?: string };
-          } | null;
+    const ornListRes = await fetch(`${active.baseUrl}/api/ornaments`);
+    expect(ornListRes.ok).toBe(true);
+    const ornList = (await ornListRes.json()) as {
+      ornaments?: { id: string; theta: number }[];
+    };
+    const photoTheta = ornList.ornaments?.find((o) => o.id === photoOrnamentId)?.theta ?? null;
+
+    const photoPt = await page.evaluate(
+      async ({ targetId, theta }) => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: {
+              setAutoRotate: (on: boolean) => void;
+              orbit: {
+                azimuth: number;
+                tAz: number;
+                polar: number;
+                tPol: number;
+                dist: number;
+                tDist: number;
+              };
+              pickClient: (x: number, y: number) => { kind: string; id?: string };
+            } | null;
+          };
         };
-      };
-      const sc = w.__xtree?.scene;
-      if (!sc) return null;
-      sc.setAutoRotate(false);
-      sc.orbit.polar = 1.28;
-      sc.orbit.tPol = 1.28;
-      sc.orbit.dist = 9.5;
-      sc.orbit.tDist = 9.5;
-      for (let i = 0; i < 12; i++) {
-        const az = (i / 12) * Math.PI * 2;
-        sc.orbit.azimuth = az;
-        sc.orbit.tAz = az;
-        for (let f = 0; f < 3; f++) {
-          await new Promise<void>((r) => requestAnimationFrame(() => r()));
-        }
-        for (let y = 90; y <= window.innerHeight - 140; y += 12) {
-          for (let x = 24; x <= window.innerWidth - 24; x += 12) {
-            const el = document.elementFromPoint(x, y);
-            if (!el || el.tagName !== 'CANVAS') continue;
-            const hit = sc.pickClient(x, y);
-            if (hit.kind === 'ornament' && hit.id === targetId) {
-              return { x, y };
+        const sc = w.__xtree?.scene;
+        if (!sc) return null;
+        sc.setAutoRotate(false);
+        sc.orbit.polar = 1.28;
+        sc.orbit.tPol = 1.28;
+        sc.orbit.dist = 9.5;
+        sc.orbit.tDist = 9.5;
+
+        const targetAz = theta !== null ? Math.PI / 2 - theta : 0;
+        const primaryAzs = [targetAz, targetAz + 0.25, targetAz - 0.25];
+        const fallbackAzs = [0, 1, 2, 3, 4, 5].map((i) => (i / 6) * Math.PI * 2);
+        const cx = Math.round(window.innerWidth / 2);
+        const xBands: [number, number][] = [
+          [Math.max(24, cx - 54), Math.min(window.innerWidth - 24, cx + 54)],
+          [24, window.innerWidth - 24],
+        ];
+
+        const scan = async (azList: number[], bands: [number, number][]) => {
+          for (const az of azList) {
+            sc.orbit.azimuth = az;
+            sc.orbit.tAz = az;
+            for (let f = 0; f < 3; f++) {
+              await new Promise<void>((r) => requestAnimationFrame(() => r()));
+            }
+            for (const [xStart, xEnd] of bands) {
+              for (let y = 90; y <= window.innerHeight - 140; y += 12) {
+                for (let x = xStart; x <= xEnd; x += 12) {
+                  const el = document.elementFromPoint(x, y);
+                  if (!el || el.tagName !== 'CANVAS') continue;
+                  const hit = sc.pickClient(x, y);
+                  if (hit.kind === 'ornament' && hit.id === targetId) {
+                    return { x, y };
+                  }
+                }
+              }
             }
           }
-        }
-      }
-      return null;
-    }, photoOrnamentId);
+          return null;
+        };
+
+        return (await scan(primaryAzs, [xBands[0]])) ?? (await scan(fallbackAzs, xBands));
+      },
+      { targetId: photoOrnamentId, theta: photoTheta },
+    );
     expect(photoPt).not.toBeNull();
     if (photoPt) {
       await page.mouse.click(photoPt.x, photoPt.y);

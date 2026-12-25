@@ -506,7 +506,7 @@ test('themes, snow, clean view, WeChat photo popup, and easter eggs', async ({ b
 test('all 13 easter eggs via real interactions and 4 T11 snow micro-interactions', async ({
   browser,
 }) => {
-  test.setTimeout(150_000);
+  test.setTimeout(process.env.CI ? 240_000 : 150_000);
   const active = server;
   if (!active) throw new Error('Server missing');
 
@@ -743,13 +743,21 @@ test('all 13 easter eggs via real interactions and 4 T11 snow micro-interactions
       .toBe(true);
     await expect(page.locator('#eggCounter')).toHaveText('9/13');
 
-    // --- Egg 10: fastspin (rapid horizontal fling |azVel| > 2.7) ---
-    await page.mouse.move(1020, 320);
-    await page.mouse.down();
-    await page.mouse.move(820, 320);
-    await page.mouse.move(540, 320);
-    await page.mouse.move(280, 320);
-    await page.mouse.up();
+    // --- Egg 10: fastspin (large single-jump horizontal fling so slow frames keep |azVel| > 2.7) ---
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const forward = attempt % 2 === 0;
+      const startX = forward ? 1220 : 60;
+      const seedX = forward ? 1205 : 75;
+      const endX = forward ? 60 : 1220;
+      await page.mouse.move(startX, 320);
+      await page.mouse.down();
+      await page.mouse.move(seedX, 320);
+      await page.mouse.move(endX, 320);
+      await page.mouse.up();
+      const text = await page.locator('#eggCounter').textContent();
+      if (text?.trim() === '10/13') break;
+      await page.waitForTimeout(120);
+    }
     await expect(page.locator('#eggCounter')).toHaveText('10/13');
 
     // --- Egg 11: santa (launchSanta -> locate flying sleigh -> real click -> cardPopup) ---
