@@ -302,6 +302,8 @@ export class ChristmasScene {
     if (this.mailboxHit) targets.push(this.mailboxHit);
     if (this.mascotHit) targets.push(this.mascotHit);
     if (this.chimneyHit) targets.push(this.chimneyHit);
+    if (this.cabinDoorHit) targets.push(this.cabinDoorHit);
+    if (this.cabinWindowHits) for (const w of this.cabinWindowHits) targets.push(w);
     if (this.cabinHit) targets.push(this.cabinHit);
     if (this.signHit) targets.push(this.signHit);
     if (this.streetlampHit) targets.push(this.streetlampHit);
@@ -325,16 +327,35 @@ export class ChristmasScene {
       return { kind: 'tree', theta, height: h, radius: 1.06, point: p };
     }
     if (prop) {
-      // Chimney top sits inside cabinHit's bounding box: prioritize chimney only when directly hit.
-      if (this.chimneyHit && hits.some((h) => h.object === this.chimneyHit)) {
-        return { kind: 'chimney' };
-      }
       const o = prop.object;
+      const isCabinHit = (obj) =>
+        obj === this.chimneyHit ||
+        obj === this.cabinDoorHit ||
+        obj === this.cabinHit ||
+        (Array.isArray(this.cabinWindowHits) && this.cabinWindowHits.includes(obj));
+      if (isCabinHit(o)) {
+        // Chimney top sits inside cabinHit's bounding box: keep chimney top priority intact.
+        if (this.chimneyHit && hits.some((h) => h.object === this.chimneyHit)) {
+          return { kind: 'chimney' };
+        }
+        // Check only near-face hits so tapping the back wall does not falsely trigger the front door.
+        const nearCabinHits = hits.filter(
+          (h) => isCabinHit(h.object) && h.distance <= prop.distance + 0.55,
+        );
+        if (this.cabinDoorHit && nearCabinHits.some((h) => h.object === this.cabinDoorHit)) {
+          return { kind: 'cabin-door' };
+        }
+        if (
+          Array.isArray(this.cabinWindowHits) &&
+          nearCabinHits.some((h) => this.cabinWindowHits.includes(h.object))
+        ) {
+          return { kind: 'cabin-window' };
+        }
+        return { kind: 'cabin' };
+      }
       if (o.name === 'ornament-hit') return { kind: 'ornament', id: o.userData.ornamentId };
       if (o.name === 'mailbox-hit') return { kind: 'mailbox' };
       if (o.name === 'mascot-hit') return { kind: 'mascot' };
-      if (o.name === 'chimney-hit') return { kind: 'chimney' };
-      if (o.name === 'cabin-hit') return { kind: 'cabin' };
       if (o.name === 'sign-hit') return { kind: 'sign' };
       if (o.name === 'streetlamp-hit') return { kind: 'streetlamp' };
       if (o.name === 'cocoa-hit') return { kind: 'cocoa' };
@@ -429,6 +450,14 @@ export class ChristmasScene {
       burst(this, origin, [0xffa94a, 0xff6e2b, 0xffe29c], n, 1.55, 1.65, 0.06, 0.42);
     }
     return true;
+  }
+  /** Subtle porch-lantern flash & sway feedback when tapping the cabin door. */
+  triggerCabinDoorFeedback() {
+    this.cabinDoorFlashUntil = this.elapsed + 0.78;
+  }
+  /** Subtle warm window glow feedback when tapping a cabin window. */
+  triggerCabinWindowFeedback() {
+    this.cabinWindowFlashUntil = this.elapsed + 0.85;
   }
 
   // Easter-egg helpers -------------------------------------------------
@@ -545,7 +574,9 @@ export class ChristmasScene {
     this._savedDecorate = null;
   }
   focusCabin() {
-    this._savedOrbit = { tAz: this.orbit.tAz, tPol: this.orbit.tPol, tDist: this.orbit.tDist };
+    if (!this._savedOrbit) {
+      this._savedOrbit = { tAz: this.orbit.tAz, tPol: this.orbit.tPol, tDist: this.orbit.tDist };
+    }
     this.autoRotate = false;
     this.spinVel = 0;
     this.polVel = 0;
@@ -874,9 +905,15 @@ export class ChristmasScene {
     }
 
     // cabin + path lanterns
+    const doorRem = (this.cabinDoorFlashUntil || 0) - t;
+    const doorBoost = doorRem > 0 ? Math.sin((doorRem / 0.78) * Math.PI) : 0;
+    const winRem = (this.cabinWindowFlashUntil || 0) - t;
+    const winBoost = winRem > 0 ? Math.sin((winRem / 0.85) * Math.PI) : 0;
     if (this.cabinWindowMats) {
       this.cabinWindowMats.forEach((m, i) => {
-        const f = 0.95 + Math.sin(t * 5.3 + i * 2.1) * 0.03 + Math.sin(t * 11.7 + i) * 0.018;
+        const isLamp = m === this.porchLampCoreMat;
+        const boost = isLamp ? doorBoost * 0.65 : winBoost * 0.42;
+        const f = 0.95 + Math.sin(t * 5.3 + i * 2.1) * 0.03 + Math.sin(t * 11.7 + i) * 0.018 + boost;
         if (m.userData && m.userData.flicker) {
           m.emissiveIntensity = m.userData.baseEmissive * f;
         } else if (m.userData && m.userData.baseColor) {
@@ -885,6 +922,10 @@ export class ChristmasScene {
         } else m.color.setRGB(0.86 * f, 0.8 * f, 0.72 * f);
       });
     }
+    if (this.porchLampGlow) {
+      this.porchLampGlow.material.opacity = 0.3 + doorBoost * 0.32;
+      this.porchLampGlow.scale.setScalar(1.15 + doorBoost * 0.45);
+    }
     if (this.pathLanternMats) {
       this.pathLanternMats.forEach((m, i) => {
         const f = 0.92 + Math.sin(t * 5.1 + i * 1.7) * 0.07;
@@ -892,7 +933,10 @@ export class ChristmasScene {
         m.color.setRGB(b[0] * f, b[1] * f, b[2] * f);
       });
     }
-    if (this.porchLantern) this.porchLantern.rotation.z = Math.sin(t * 1.3) * 0.07;
+    if (this.porchLantern) {
+      this.porchLantern.rotation.z =
+        Math.sin(t * 1.3) * 0.07 + (doorBoost > 0 ? Math.sin(t * 18) * 0.14 * doorBoost : 0);
+    }
     if (this.signpost) {
       if (this.signSwing > 0) {
         this.signSwing = Math.max(0, this.signSwing - dt);

@@ -81,19 +81,31 @@ let toastTimer: ReturnType<typeof setTimeout> | null = null;
 let hintTimer: ReturnType<typeof setTimeout> | null = null;
 let hintSeq = 0;
 let bubbleTimer: ReturnType<typeof setTimeout> | null = null;
-let hopTimer: ReturnType<typeof setTimeout> | null = null;
-let mascotIdx = 0;
+let lastMascotIdx = -1;
+let lastMascotAt = 0;
 let cabinOpenTimer: ReturnType<typeof setTimeout> | null = null;
+let cabinFocusing = false;
+let pushedPhotoHistory = false;
 let autoResumeTimer: ReturnType<typeof setTimeout> | null = null;
 let eggCelebrateTimer: ReturnType<typeof setTimeout> | null = null;
+let unsubscribeMusicState: (() => void) | null = null;
+
+const MASCOT_COOLDOWN_MS = 1200;
 
 export function bindRuntime(scene: SceneFacade | null, music: MusicEngine): void {
+  unsubscribeMusicState?.();
   activeScene = scene;
   activeMusic = music;
+  unsubscribeMusicState = music.onStateChange(syncMusicState);
+  syncMusicState();
   if (scene) {
     quality.value = scene.quality;
     treeLightMode.value = scene.treeLightMode;
   }
+}
+
+export function isCabinFocusing(): boolean {
+  return cabinFocusing || cabinOpenTimer !== null;
 }
 
 export function getScene(): SceneFacade | null {
@@ -121,6 +133,7 @@ export const treeLightMode = signal<TreeLightMode>(0);
 
 export const activeSheet = signal<SheetName | null>(null);
 export const cleanMode = signal<boolean>(false);
+export const photoMode = signal<boolean>(false);
 export const foundEggs = signal<Set<string>>(loadFoundEggs());
 export const eggPillPop = signal<number>(0);
 export const boxUnlocked = signal<boolean>(loadBoxUnlocked());
@@ -147,7 +160,6 @@ export const selPhotoBytes = signal<number>(0);
 export const placement = signal<OrnamentPlacement | null>(null);
 
 export const mascotBubble = signal<string | null>(null);
-export const mascotHopping = signal<boolean>(false);
 
 export const cabinLetters = signal<readonly CabinLetter[]>([]);
 export const cabinError = signal<string | null>(null);
@@ -163,14 +175,14 @@ export function blurTyping(): void {
 
 export function uiTick(midi = 81, vel = 0.1): void {
   const music = activeMusic;
-  if (music?.ctx && !music.muted) {
+  if (music?.ctx && !music.muted && music.ctx.state === 'running') {
     music.bell(midi, music.ctx.currentTime, vel, 0.55);
   }
 }
 
 export function playHangSound(): void {
   const music = activeMusic;
-  if (music?.ctx && !music.muted) {
+  if (music?.ctx && !music.muted && music.ctx.state === 'running') {
     const t = music.ctx.currentTime;
     [84, 88, 91].forEach((n, i) => music.bell(n, t + i * 0.07, 0.14, 1.1));
   }
@@ -231,8 +243,9 @@ export function showHint(text: string, ms = 12000): void {
 
 export function scheduleAutoRotateResume(): void {
   if (autoResumeTimer !== null) clearTimeout(autoResumeTimer);
+  if (photoMode.value) return;
   autoResumeTimer = setTimeout(() => {
-    if (activeScene && activeSheet.value === null) {
+    if (activeScene && activeSheet.value === null && !photoMode.value) {
       activeScene.setAutoRotate(true);
     }
   }, 6000);
@@ -338,10 +351,20 @@ export function switchQuality(next: QualityTier, options: { force?: boolean } = 
   }, 180);
 }
 
+export function clearMascotBubble(): void {
+  if (bubbleTimer !== null) {
+    clearTimeout(bubbleTimer);
+    bubbleTimer = null;
+  }
+  mascotBubble.value = null;
+}
+
 export function setCleanMode(on: boolean): void {
   if (on) {
     if (!entered.value) return;
-    if (activeSheet.value !== null) closeSheet();
+    if (photoMode.value) exitPhotoMode();
+    if (activeSheet.value !== null || isCabinFocusing()) closeSheet();
+    clearMascotBubble();
     cleanMode.value = true;
     document.body.classList.add('clean');
     uiTick(84, 0.08);
@@ -353,12 +376,87 @@ export function setCleanMode(on: boolean): void {
   }
 }
 
+function clearPhotoHistory(): void {
+  if (!pushedPhotoHistory) return;
+  pushedPhotoHistory = false;
+  try {
+    const state = history.state as { xtreePhotoMode?: boolean } | null;
+    if (state?.xtreePhotoMode) {
+      history.back();
+    }
+  } catch {
+    // Ignore history API failures in restricted webviews
+  }
+}
+
+export function enterPhotoMode(): void {
+  if (!entered.value || photoMode.value) return;
+  if (cleanMode.value) {
+    cleanMode.value = false;
+    document.body.classList.remove('clean');
+  }
+  clearMascotBubble();
+  if (activeSheet.value !== null || isCabinFocusing()) {
+    closeSheet();
+  }
+  clearAutoRotateTimer();
+  activeScene?.setAutoRotate(false);
+  photoMode.value = true;
+  document.body.classList.add('photo-mode');
+  if (!pushedPhotoHistory) {
+    try {
+      history.pushState({ xtreePhotoMode: true }, '', location.href);
+      pushedPhotoHistory = true;
+    } catch {
+      // Ignore history API failures in restricted webviews
+    }
+  }
+  uiTick(84, 0.08);
+}
+
+export function exitPhotoMode(options: { fromPopState?: boolean } = {}): void {
+  const wasActive = photoMode.value;
+  photoMode.value = false;
+  document.body.classList.remove('photo-mode');
+
+  if (activeSheet.value === 'photoSave' || photoSaveUrl.value !== null) {
+    photoSaveUrl.value = null;
+    if (activeSheet.value === 'photoSave') {
+      activeSheet.value = null;
+    }
+  }
+
+  if (options.fromPopState) {
+    pushedPhotoHistory = false;
+  } else {
+    clearPhotoHistory();
+  }
+
+  if (!wasActive) return;
+
+  activeMusic?.setDucked(false);
+  showHint(HINT_BROWSE);
+  scheduleAutoRotateResume();
+  uiTick(76, 0.08);
+}
+
 // ---------- sheet lifecycle (single active sheet) ----------
 export function openSheet(name: SheetName): void {
   blurTyping();
+  clearMascotBubble();
+
+  if (photoMode.value && name !== 'photoSave') {
+    exitPhotoMode();
+  }
+
+  const wasCabinFocusing = isCabinFocusing();
   if (cabinOpenTimer !== null) {
     clearTimeout(cabinOpenTimer);
     cabinOpenTimer = null;
+  }
+  cabinFocusing = false;
+  if (wasCabinFocusing && name !== 'cabin' && name !== 'cabinInside') {
+    activeScene?.restoreOrbit();
   }
 
   const prev = activeSheet.value;
@@ -384,11 +482,13 @@ export function openSheet(name: SheetName): void {
     activeMusic?.setDucked(true);
   } else if (name === 'cabin') {
     cabinError.value = null;
+    cabinFocusing = true;
     activeMusic?.setDucked(true);
     activeScene?.focusCabin();
     activeSheet.value = null;
     cabinOpenTimer = setTimeout(() => {
       cabinOpenTimer = null;
+      cabinFocusing = false;
       activeSheet.value = 'cabin';
     }, 360);
     return;
@@ -406,13 +506,25 @@ export function openSheet(name: SheetName): void {
 
 export function closeSheet(): void {
   blurTyping();
+  const wasCabinFocusing = isCabinFocusing();
   if (cabinOpenTimer !== null) {
     clearTimeout(cabinOpenTimer);
     cabinOpenTimer = null;
   }
+  cabinFocusing = false;
+
   const prev = activeSheet.value;
   if (prev === null) {
-    activeScene?.restoreOrbit();
+    if (wasCabinFocusing) {
+      activeScene?.restoreOrbit();
+      activeMusic?.setDucked(false);
+      if (!photoMode.value && !cleanMode.value) {
+        showHint(HINT_BROWSE);
+        scheduleAutoRotateResume();
+      }
+    } else if (!photoMode.value) {
+      activeScene?.restoreOrbit();
+    }
     return;
   }
 
@@ -435,8 +547,10 @@ export function closeSheet(): void {
 
   activeSheet.value = null;
   activeMusic?.setDucked(false);
-  showHint(HINT_BROWSE);
-  scheduleAutoRotateResume();
+  if (!photoMode.value) {
+    showHint(HINT_BROWSE);
+    scheduleAutoRotateResume();
+  }
   uiTick(76, 0.08);
 }
 
@@ -603,24 +717,27 @@ export function showCard(data: CardData): void {
   openSheet('card');
 }
 
-export function triggerMascot(): void {
-  mascotHopping.value = false;
-  requestAnimationFrame(() => {
-    mascotHopping.value = true;
-  });
-  if (hopTimer !== null) clearTimeout(hopTimer);
-  hopTimer = setTimeout(() => {
-    mascotHopping.value = false;
-  }, 560);
+export function triggerMascot(): boolean {
+  const now = Date.now();
+  if (now - lastMascotAt < MASCOT_COOLDOWN_MS) return false;
+  lastMascotAt = now;
 
-  const line = MASCOT_LINES[mascotIdx % MASCOT_LINES.length] ?? MASCOT_LINES[0] ?? '';
-  mascotIdx += 1;
+  const len = MASCOT_LINES.length;
+  if (len === 0) return false;
+  let idx = Math.floor(Math.random() * len);
+  if (len > 1 && idx === lastMascotIdx) {
+    idx = (idx + 1 + Math.floor(Math.random() * (len - 1))) % len;
+  }
+  lastMascotIdx = idx;
+  const line = MASCOT_LINES[idx] ?? '';
   mascotBubble.value = line;
   if (bubbleTimer !== null) clearTimeout(bubbleTimer);
   bubbleTimer = setTimeout(() => {
     mascotBubble.value = null;
+    bubbleTimer = null;
   }, 3200);
   uiTick(88, 0.16);
+  return true;
 }
 
 // ---------- photo export ----------
@@ -672,15 +789,17 @@ export function resetAllTimers(): void {
   if (toastTimer !== null) clearTimeout(toastTimer);
   if (hintTimer !== null) clearTimeout(hintTimer);
   if (bubbleTimer !== null) clearTimeout(bubbleTimer);
-  if (hopTimer !== null) clearTimeout(hopTimer);
   if (cabinOpenTimer !== null) clearTimeout(cabinOpenTimer);
   if (autoResumeTimer !== null) clearTimeout(autoResumeTimer);
   if (eggCelebrateTimer !== null) clearTimeout(eggCelebrateTimer);
+  unsubscribeMusicState?.();
+  unsubscribeMusicState = null;
   toastTimer = null;
   hintTimer = null;
   bubbleTimer = null;
-  hopTimer = null;
   cabinOpenTimer = null;
+  cabinFocusing = false;
+  pushedPhotoHistory = false;
   autoResumeTimer = null;
   eggCelebrateTimer = null;
 }

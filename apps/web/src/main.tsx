@@ -15,6 +15,7 @@ import {
   handleSseOrnamentDeleted,
   letterCount,
   openSheet,
+  photoMode,
   refreshOrnaments,
   refreshVisitorMe,
   resetAllTimers,
@@ -67,7 +68,7 @@ const handleLowFps = (cur: QualityTier): void => {
   if (!next) return;
   const attempt = (): void => {
     if (lifecycleAbort.signal.aborted) return;
-    if (activeSheet.value !== null || cleanMode.value) {
+    if (activeSheet.value !== null || cleanMode.value || photoMode.value) {
       setTimeout(attempt, 1500);
       return;
     }
@@ -144,7 +145,14 @@ for (const evt of ['pointerdown', 'touchend'] as const) {
   window.addEventListener(
     evt,
     () => {
-      if (!entered.value || music.muted || music.isAudible()) return;
+      if (
+        !entered.value ||
+        document.visibilityState !== 'visible' ||
+        music.muted ||
+        music.isAudible()
+      ) {
+        return;
+      }
       void music.ensurePlaying().then(syncMusicState);
     },
     { passive: true, signal: lifecycleAbort.signal },

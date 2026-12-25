@@ -1,18 +1,14 @@
-import { EGG_TOTAL } from '@anson-tree/shared';
 import { TRACK_NAMES, type TrackId } from '../audio/music.js';
 import {
   activeSheet,
   applyTheme,
   boxUnlocked,
   closeSheet,
-  foundEggs,
+  enterPhotoMode,
   getMusic,
-  musicAudible,
+  musicMuted,
   musicTrack,
-  openSheet,
   quality,
-  savePhoto,
-  setCleanMode,
   setSnowLevel,
   showToast,
   snowLevel,
@@ -38,42 +34,32 @@ const SNOW_OPTIONS: readonly { readonly val: SnowLevel; readonly label: string }
   { val: 2, label: '大雪' },
 ] as const;
 
+const TRACK_OPTIONS: readonly TrackId[] = ['snow', 'cocoa', 'box'] as const;
+
 export function ArrangeDrawer() {
   if (activeSheet.value !== 'arrange') return null;
 
   const activeTheme = themeId.value;
   const activeQuality = quality.value;
   const activeSnow = snowLevel.value;
-  const audible = musicAudible.value;
   const currentTrack = musicTrack.value;
+  const isBoxUnlocked = boxUnlocked.value;
+  const isMuted = musicMuted.value;
 
-  const handleMusicToggle = () => {
+  const handleSelectTrack = (track: TrackId) => {
+    if (track === 'box' && !isBoxUnlocked) return;
     const music = getMusic();
     if (!music) return;
-    if (!music.playing || (music.ctx && music.ctx.state !== 'running')) {
-      music.setMuted(false);
+
+    music.switchTrack(track);
+    if (!music.muted && (!music.playing || (music.ctx && music.ctx.state !== 'running'))) {
       void music.ensurePlaying().then(syncMusicState);
-      syncMusicState();
-      return;
     }
-    music.setMuted(!music.muted);
     syncMusicState();
-    uiTick(76, 0.1);
-  };
-
-  const handleTrackCycle = () => {
-    const music = getMusic();
-    if (!music) return;
-    const order: readonly TrackId[] = boxUnlocked.value
-      ? ['snow', 'cocoa', 'box']
-      : ['snow', 'cocoa'];
-    const idx = order.indexOf(currentTrack);
-    const next = order[(idx + 1) % order.length] ?? 'snow';
-    music.setMuted(false);
-    music.switchTrack(next);
-    void music.ensurePlaying().then(syncMusicState);
-    syncMusicState();
-    showToast(`BGM：${TRACK_NAMES[next]}`);
+    uiTick(82, 0.08);
+    showToast(
+      music.muted ? `已选曲：${TRACK_NAMES[track]}（静音中）` : `BGM：${TRACK_NAMES[track]}`,
+    );
   };
 
   return (
@@ -160,60 +146,45 @@ export function ArrangeDrawer() {
           </div>
         </section>
 
-        <section class="arrange-sec arrange-row">
-          <span class="arrange-label">
-            <Icon name="volume" />
-            音乐
-          </span>
-          <div class="music-row">
-            <button
-              id="musicToggle"
-              class="btn btn-ghost btn-sm"
-              type="button"
-              aria-pressed={audible}
-              onClick={handleMusicToggle}
-            >
-              {audible ? '音乐开' : '已静音'}
-            </button>
-            <button
-              id="trackBtn"
-              class="btn btn-ghost btn-sm"
-              type="button"
-              aria-label="切换BGM"
-              title="切换BGM"
-              onClick={handleTrackCycle}
-            >
-              {TRACK_NAMES[currentTrack]}
-            </button>
+        <section class="arrange-sec">
+          <div class="arrange-track-head">
+            <span class="arrange-label">
+              <Icon name="music" />
+              选曲
+            </span>
+            {isMuted ? <span class="track-muted-tag">静音中</span> : null}
+          </div>
+          <div id="trackSeg" class="segmented track-seg" role="radiogroup" aria-label="选曲">
+            {TRACK_OPTIONS.map((track) => {
+              const locked = track === 'box' && !isBoxUnlocked;
+              const active = !locked && currentTrack === track;
+              const label = locked ? '尚未发现' : TRACK_NAMES[track];
+              return (
+                <button
+                  key={track}
+                  type="button"
+                  data-track={track}
+                  // biome-ignore lint/a11y/useSemanticElements: segmented control button intentionally uses role="radio" for touch layout
+                  role="radio"
+                  class={locked ? 'seg seg-locked' : active ? 'seg active' : 'seg'}
+                  aria-checked={active}
+                  aria-label={label}
+                  disabled={locked}
+                  onClick={() => handleSelectTrack(track)}
+                >
+                  {label}
+                </button>
+              );
+            })}
           </div>
         </section>
 
         <section class="arrange-actions">
           <button
-            id="cleanBtn"
-            class="btn btn-ghost"
-            type="button"
-            onClick={() => setCleanMode(true)}
-          >
-            <Icon name="eye-off" />
-            <span>净屏</span>
-          </button>
-          <button
-            id="arrangeEggsBtn"
-            class="btn btn-ghost"
-            type="button"
-            onClick={() => openSheet('eggs')}
-          >
-            <Icon name="sparkle" />
-            <span>
-              {foundEggs.value.size}/{EGG_TOTAL}
-            </span>
-          </button>
-          <button
             id="savePhotoBtn"
             class="btn btn-primary"
             type="button"
-            onClick={() => savePhoto()}
+            onClick={() => enterPhotoMode()}
           >
             <Icon name="camera" />
             <span>拍照</span>

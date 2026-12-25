@@ -13,9 +13,12 @@ import {
   clearAutoRotateTimer,
   closeSheet,
   entered,
+  exitPhotoMode,
   findEgg,
+  isCabinFocusing,
   openSheet,
   ornamentsMap,
+  photoMode,
   placement,
   refreshScenePreview,
   scheduleAutoRotateResume,
@@ -155,6 +158,7 @@ export function attachSceneInteractions(
     _clientY: number,
     ndcY: number,
   ): void => {
+    if (photoMode.value) return;
     const sheet = activeSheet.value;
 
     if (sheet === 'decorate') {
@@ -178,13 +182,13 @@ export function attachSceneInteractions(
         showToast('那里已经有装饰啦，换个位置试试');
       } else if (hit.kind === 'mailbox') {
         showToast('这是信箱，先把装饰挂好，再来写信吧');
-      } else if (hit.kind === 'cabin') {
+      } else if (hit.kind === 'cabin' || hit.kind === 'cabin-door' || hit.kind === 'cabin-window') {
         showToast('这是Anson的小屋，先把装饰挂好吧');
       }
       return;
     }
 
-    if (sheet !== null) return;
+    if (sheet !== null || isCabinFocusing()) return;
 
     switch (hit.kind) {
       case 'ornament':
@@ -193,6 +197,16 @@ export function attachSceneInteractions(
       case 'mailbox':
         scene.mailboxCelebrate();
         openSheet('letter');
+        break;
+      case 'cabin-door':
+        scene.triggerCabinDoorFeedback();
+        music.playDoorKnock();
+        openSheet('cabin');
+        break;
+      case 'cabin-window':
+        scene.triggerCabinWindowFeedback();
+        music.playWindowChime();
+        openSheet('cabin');
         break;
       case 'cabin':
         openSheet('cabin');
@@ -247,8 +261,9 @@ export function attachSceneInteractions(
         findEgg('santa', '抓到圣诞老人啦！');
         break;
       case 'mascot':
-        scene.characterWave();
-        triggerMascot();
+        if (triggerMascot()) {
+          scene.characterWave();
+        }
         break;
       case 'snowman':
         scene.spinSnowman();
@@ -329,21 +344,23 @@ export function attachSceneInteractions(
     scene,
     {
       isActive: () => entered.value,
-      isBrowseMode: () => activeSheet.value === null,
+      isBrowseMode: () => activeSheet.value === null && !photoMode.value && !isCabinFocusing(),
       onInteractionStart: clearAutoRotateTimer,
       onInteractionEnd: scheduleAutoRotateResume,
       onLongPress: () => {
+        if (photoMode.value) return;
         const next = !scene.candleMode;
         scene.setCandleMode(next);
         findEgg('candle', next ? '烛光模式，晚安雪夜' : '灯光恢复啦');
         if (navigator.vibrate) navigator.vibrate(30);
       },
       onFastSpin: () => {
+        if (photoMode.value) return;
         scene.snowAvalanche();
         findEgg('fastspin', '转太快啦，雪都飞起来了！');
       },
       onZoom: (targetDist) => {
-        if (entered.value && activeSheet.value === null && targetDist <= 7.3) {
+        if (entered.value && activeSheet.value === null && !photoMode.value && targetDist <= 7.3) {
           findEgg('zoom', '凑近看，星星在对你眨眼睛');
         }
       },
@@ -362,7 +379,18 @@ export function attachSceneInteractions(
       if (activeSheet.value === 'cabin') return;
 
       const k = e.key.toLowerCase();
-      if (k === 'escape' && activeSheet.value !== null) {
+      if (photoMode.value) {
+        if (k === 'escape') {
+          e.preventDefault();
+          if (activeSheet.value === 'photoSave') {
+            closeSheet();
+          } else {
+            exitPhotoMode();
+          }
+        }
+        return;
+      }
+      if (k === 'escape' && (activeSheet.value !== null || isCabinFocusing())) {
         e.preventDefault();
         closeSheet();
         return;
@@ -386,11 +414,22 @@ export function attachSceneInteractions(
     { signal },
   );
 
+  // Browser back button closes photo mode cleanly without leaving stale overlays
+  window.addEventListener(
+    'popstate',
+    () => {
+      if (photoMode.value) {
+        exitPhotoMode({ fromPopState: true });
+      }
+    },
+    { signal },
+  );
+
   // DeviceMotion shake easter egg
   window.addEventListener(
     'devicemotion',
     (e: DeviceMotionEvent) => {
-      if (!entered.value) return;
+      if (!entered.value || photoMode.value) return;
       const a = e.accelerationIncludingGravity;
       if (!a) return;
       const ax = a.x ?? 0;
