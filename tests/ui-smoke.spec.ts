@@ -1,15 +1,17 @@
 import { type ChildProcess, spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
+import { createShotDir } from './helpers/shots.js';
 
 const ROOT = process.cwd();
-const SHOTS_DIR = path.join(ROOT, 'test-shots', 'v2-p3b');
 const SERVER_ENTRY = path.join(ROOT, 'apps', 'server', 'dist', 'index.js');
 const WEB_DIST_DIR = path.join(ROOT, 'apps', 'web', 'dist');
 const QUIZ_EXAMPLE_PATH = path.join(ROOT, 'config', 'quiz.example.json');
+const TEST_CABIN_PIN = '246810';
 
 interface StartedServer {
   readonly baseUrl: string;
@@ -43,6 +45,13 @@ function getFreePort(): Promise<number> {
 async function startV2Server(): Promise<StartedServer> {
   const port = await getFreePort();
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xtree-v2-ui-smoke-'));
+  const cabinFile = path.join(dataDir, 'cabin.json');
+  fs.writeFileSync(
+    cabinFile,
+    JSON.stringify({
+      passwordHash: crypto.createHash('sha256').update(TEST_CABIN_PIN).digest('hex'),
+    }),
+  );
   const proc: ChildProcess = spawn(process.execPath, [SERVER_ENTRY], {
     cwd: ROOT,
     env: {
@@ -53,6 +62,7 @@ async function startV2Server(): Promise<StartedServer> {
       DATA_DIR: dataDir,
       WEB_DIST_DIR,
       QUIZ_FILE: QUIZ_EXAMPLE_PATH,
+      CABIN_FILE: cabinFile,
       RP_ID: '127.0.0.1',
       RP_ORIGIN: `http://127.0.0.1:${port}`,
     },
@@ -146,9 +156,10 @@ async function lockHeroAngle(page: import('@playwright/test').Page): Promise<voi
 }
 
 let server: StartedServer | null = null;
+let shotHandle: ReturnType<typeof createShotDir> | null = null;
 
 test.beforeAll(async () => {
-  fs.mkdirSync(SHOTS_DIR, { recursive: true });
+  shotHandle = createShotDir('v2-p3b');
   server = await startV2Server();
 });
 
@@ -156,6 +167,10 @@ test.afterAll(async () => {
   if (server) {
     await server.stop();
     server = null;
+  }
+  if (shotHandle) {
+    shotHandle.cleanup();
+    shotHandle = null;
   }
 });
 
@@ -239,8 +254,8 @@ for (const vp of VIEWPORTS) {
       expect(undersized).toEqual([]);
 
       await lockHeroAngle(page);
-      if (vp.shot) {
-        await page.screenshot({ path: path.join(SHOTS_DIR, vp.shot), fullPage: false });
+      if (vp.shot && shotHandle) {
+        await page.screenshot({ path: path.join(shotHandle.dir, vp.shot), fullPage: false });
       }
 
       expect(externalRequests).toEqual([]);
@@ -311,8 +326,9 @@ async function openSseCollector(baseUrl: string): Promise<{
 test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo->SSE flow', async ({
   browser,
 }) => {
+  test.setTimeout(120_000);
   const active = server;
-  if (!active) throw new Error('Server missing');
+  if (!active || !shotHandle) throw new Error('Server or shot dir missing');
 
   const quizCfg = JSON.parse(fs.readFileSync(QUIZ_EXAMPLE_PATH, 'utf8')) as QuizExampleConfig;
   const contextA = await browser.newContext({
@@ -332,7 +348,10 @@ test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo-
   page.on('pageerror', (err) => pageErrors.push(err.message));
 
   try {
-    await page.goto(active.baseUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+    await page.goto(`${active.baseUrl}/?quality=saver`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30_000,
+    });
     await waitSceneReady(page);
 
     await page.locator('#enterBtn').click();
@@ -367,12 +386,19 @@ test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo-
     expect(arrangeCheck.noScroll).toBe(true);
     expect(arrangeCheck.bad).toEqual([]);
     expect(arrangeCheck.opacity).toBeGreaterThanOrEqual(0.99);
-    await page.screenshot({ path: path.join(SHOTS_DIR, 'arrange-360x640.png'), fullPage: false });
+    await page.screenshot({
+      path: path.join(shotHandle.dir, 'arrange-360x640.png'),
+      fullPage: false,
+    });
     await page.locator('#arrangePanel .close-btn').click();
 
-    // 2. Cabin PIN pad: no focusable <input> (single keyboard guarantee)
+    // 2. Cabin PIN pad: no focusable <input>, settled opacity shot, and wrong PIN rejection
     await page.locator('#cabinBtn').click();
     await expect(page.locator('#cabinPanel')).toBeVisible();
+    await page.waitForFunction(() => {
+      const el = document.getElementById('cabinPanel');
+      return el !== null && Number.parseFloat(getComputedStyle(el).opacity) >= 0.99;
+    });
     const cabinCheck = await page.evaluate(() => {
       const panel = document.getElementById('cabinPanel');
       const inputs = panel ? panel.querySelectorAll('input, textarea').length : -1;
@@ -382,17 +408,46 @@ test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo-
     expect(cabinCheck.inputs).toBe(0);
     expect(cabinCheck.activeTag).not.toBe('INPUT');
     expect(cabinCheck.activeTag).not.toBe('TEXTAREA');
-    await page.screenshot({ path: path.join(SHOTS_DIR, 'cabin-pin-360x640.png'), fullPage: false });
+    await page.screenshot({
+      path: path.join(shotHandle.dir, 'cabin-pin-360x640.png'),
+      fullPage: false,
+    });
+
+    for (let i = 0; i < 6; i++) {
+      await page.locator('#cabinKeypad button[data-key="0"]').click();
+    }
+    await expect(page.locator('#cabinError')).toBeVisible();
+    await expect(page.locator('#cabinPanel')).toBeVisible();
     await page.locator('#cabinCancelBtn').click();
 
-    // 3. Letter input: clean unlined background
+    // 3. Letter input: clean unlined background + write 1 named letter for cabin envelope test
     await page.locator('#letterBtn').click();
     await expect(page.locator('#letterPanel')).toBeVisible();
     const bgImage = await page
       .locator('#letterInput')
       .evaluate((el) => getComputedStyle(el).backgroundImage);
     expect(bgImage).toBe('none');
-    await page.locator('#letterCancelBtn').click();
+    await page.locator('#letterInput').fill('写给树主人的冬夜测试信！');
+    await page.locator('#letterIdentitySeg button', { hasText: '实名' }).click();
+    await page.locator('#letterNameInput').fill('小林');
+    await page.locator('#letterSubmitBtn').click();
+    await expect(page.locator('#letterCount')).toHaveText('1', { timeout: 10_000 });
+
+    // Re-open cabin, enter correct 6-digit PIN via UI keypad, open envelope & leave cabin
+    await page.locator('#cabinBtn').click();
+    await expect(page.locator('#cabinPanel')).toBeVisible();
+    for (const digit of TEST_CABIN_PIN) {
+      await page.locator(`#cabinKeypad button[data-key="${digit}"]`).click();
+    }
+    await expect(page.locator('#cabinInside')).toBeVisible({ timeout: 10_000 });
+    const firstEnvelope = page.locator('#cabinLetters .envelope').first();
+    await expect(firstEnvelope).toBeVisible();
+    await firstEnvelope.click();
+    await expect(firstEnvelope).toHaveClass(/\bopen\b/);
+    await expect(firstEnvelope).toContainText('冬夜测试信');
+    await expect(firstEnvelope).toContainText('小林');
+    await page.locator('#cabinLeaveBtn2').click();
+    await expect(page.locator('#cabinInside')).toBeHidden();
 
     // 4. Quiz gate -> HttpOnly cookie -> /api/me canDecorate: true (no quizToken/deviceId in localStorage)
     await page.locator('#decorateBtn').click();
@@ -447,7 +502,10 @@ test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo-
     });
     expect(decorateCheck.noScroll).toBe(true);
     expect(decorateCheck.bad).toEqual([]);
-    await page.screenshot({ path: path.join(SHOTS_DIR, 'decorate-360x640.png'), fullPage: false });
+    await page.screenshot({
+      path: path.join(shotHandle.dir, 'decorate-360x640.png'),
+      fullPage: false,
+    });
 
     // Verify radio roles on decorate mode segmented buttons
     const modeRoles = await page
@@ -480,7 +538,8 @@ test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo-
       })
       .toBe(true);
 
-    // 7. Hang 1 photo ornament (multipart/form-data) and verify SSE pushes ornament:created (count=3)
+    // 7. Hang 1 named photo ornament (multipart/form-data), verify SSE, then click it in 3D -> #cardPopup
+    const photoAuthor = '小相框';
     await page.locator('#decorateBtn').click();
     await expect(page.locator('#decoratePanel')).toBeVisible();
     await page.locator('#decorateModeSeg button', { hasText: '相框' }).click();
@@ -493,6 +552,8 @@ test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo-
     await expect(page.locator('#confirmPlaceBtn')).toBeEnabled();
     await page.locator('#confirmPlaceBtn').click();
     await expect(page.locator('#signPanel')).toBeVisible();
+    await page.locator('#identitySeg button', { hasText: '实名' }).click();
+    await page.locator('#nameInput').fill(photoAuthor);
     await page.locator('#submitBtn').click();
     await expect(page.locator('#ornamentCount')).toHaveText('3');
     await expect
@@ -500,6 +561,79 @@ test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo-
         timeout: 10_000,
       })
       .toBe(true);
+
+    const photoEvent = [...sse.events]
+      .reverse()
+      .find((e) => e.type === 'ornament:created' && e.count === 3 && Boolean(e.ornamentId));
+    expect(photoEvent?.ornamentId).toBeTruthy();
+    const photoOrnamentId = photoEvent?.ornamentId ?? '';
+
+    const photoPt = await page.evaluate(async (targetId: string) => {
+      const w = window as unknown as {
+        __xtree?: {
+          scene?: {
+            setAutoRotate: (on: boolean) => void;
+            orbit: {
+              azimuth: number;
+              tAz: number;
+              polar: number;
+              tPol: number;
+              dist: number;
+              tDist: number;
+            };
+            pickClient: (x: number, y: number) => { kind: string; id?: string };
+          } | null;
+        };
+      };
+      const sc = w.__xtree?.scene;
+      if (!sc) return null;
+      sc.setAutoRotate(false);
+      sc.orbit.polar = 1.28;
+      sc.orbit.tPol = 1.28;
+      sc.orbit.dist = 9.5;
+      sc.orbit.tDist = 9.5;
+      for (let i = 0; i < 12; i++) {
+        const az = (i / 12) * Math.PI * 2;
+        sc.orbit.azimuth = az;
+        sc.orbit.tAz = az;
+        for (let f = 0; f < 3; f++) {
+          await new Promise<void>((r) => requestAnimationFrame(() => r()));
+        }
+        for (let y = 90; y <= window.innerHeight - 140; y += 12) {
+          for (let x = 24; x <= window.innerWidth - 24; x += 12) {
+            const el = document.elementFromPoint(x, y);
+            if (!el || el.tagName !== 'CANVAS') continue;
+            const hit = sc.pickClient(x, y);
+            if (hit.kind === 'ornament' && hit.id === targetId) {
+              return { x, y };
+            }
+          }
+        }
+      }
+      return null;
+    }, photoOrnamentId);
+    expect(photoPt).not.toBeNull();
+    if (photoPt) {
+      await page.mouse.click(photoPt.x, photoPt.y);
+      await expect(page.locator('#cardPopup')).toBeVisible();
+      await expect(page.locator('#cardPhoto')).toBeVisible();
+      const photoLoaded = await page
+        .locator('#cardPhoto')
+        .evaluate(async (img: HTMLImageElement) => {
+          if (!img.complete) {
+            await new Promise((resolve) => {
+              img.addEventListener('load', resolve, { once: true });
+              img.addEventListener('error', resolve, { once: true });
+            });
+          }
+          return img.naturalWidth > 0;
+        });
+      expect(photoLoaded).toBe(true);
+      await expect(page.locator('#cardText')).toContainText(photoAuthor);
+      await expect(page.locator('#cardBadge')).toContainText(photoAuthor);
+      await page.locator('#cardClose').click();
+      await expect(page.locator('#cardPopup')).toBeHidden();
+    }
 
     // 8. Hang 3rd user ornament (fills 3-per-device cap -> total count=4), then verify #decorateBtn blocks quiz loop
     await page.locator('#decorateBtn').click();
@@ -526,7 +660,10 @@ test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo-
     await expect(page.locator('#decoratePanel')).toBeHidden();
     await expect(page.locator('.toast-text')).toContainText('已经挂满');
 
-    expect(consoleErrors).toEqual([]);
+    const wrongPin401s = consoleErrors.filter((m) => m.includes('401 (Unauthorized)'));
+    const unexpectedConsoleErrors = consoleErrors.filter((m) => !m.includes('401 (Unauthorized)'));
+    expect(wrongPin401s).toHaveLength(1);
+    expect(unexpectedConsoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
   } finally {
     sse.close();
