@@ -172,6 +172,8 @@ export function DecorateSheet() {
           <div class="segmented" id="identitySeg" role="radiogroup" aria-label="署名方式">
             <button
               type="button"
+              // biome-ignore lint/a11y/useSemanticElements: segmented control button intentionally uses role="radio" for touch layout
+              role="radio"
               class={anonymous ? 'seg active' : 'seg'}
               aria-checked={anonymous}
               onClick={() => setAnonymous(true)}
@@ -180,6 +182,8 @@ export function DecorateSheet() {
             </button>
             <button
               type="button"
+              // biome-ignore lint/a11y/useSemanticElements: segmented control button intentionally uses role="radio" for touch layout
+              role="radio"
               class={!anonymous ? 'seg active' : 'seg'}
               aria-checked={!anonymous}
               onClick={() => setAnonymous(false)}
@@ -250,6 +254,8 @@ export function DecorateSheet() {
         >
           <button
             type="button"
+            // biome-ignore lint/a11y/useSemanticElements: segmented control button intentionally uses role="radio" for touch layout
+            role="radio"
             class={!isPhoto ? 'seg active' : 'seg'}
             aria-checked={!isPhoto}
             onClick={() => switchMode('ornament')}
@@ -258,6 +264,8 @@ export function DecorateSheet() {
           </button>
           <button
             type="button"
+            // biome-ignore lint/a11y/useSemanticElements: segmented control button intentionally uses role="radio" for touch layout
+            role="radio"
             class={isPhoto ? 'seg active' : 'seg'}
             aria-checked={isPhoto}
             onClick={() => switchMode('photo')}

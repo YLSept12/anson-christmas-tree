@@ -1,5 +1,5 @@
 import { type AdminSetupBeginResponse, MIN_ADMIN_PASSWORD_LENGTH } from '@anson-tree/shared';
-import { useEffect, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { beginAdminSetup, completeAdminSetup } from '../../core/admin-api.js';
 import { Icon } from '../../ui/Icons.js';
 import { QrCanvas } from './QrCanvas.js';
@@ -22,21 +22,35 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
   const [recoveryCodes, setRecoveryCodes] = useState<readonly string[] | null>(null);
   const [copiedCodes, setCopiedCodes] = useState(false);
   const [savedChecked, setSavedChecked] = useState(false);
+  const setupAbortRef = useRef<AbortController | null>(null);
+
+  const loadSetup = useCallback(async () => {
+    setupAbortRef.current?.abort();
+    const controller = new AbortController();
+    setupAbortRef.current = controller;
+    setLoading(true);
+    setError(null);
+    setSetup(null);
+    setTotpCode('');
+    setCopiedSecret(false);
+    try {
+      const data = await beginAdminSetup(controller.signal);
+      if (controller.signal.aborted) return;
+      setSetup(data);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setError(err instanceof Error ? err.message : '初始化失败');
+    } finally {
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
+    }
+  }, []);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void beginAdminSetup(controller.signal)
-      .then((data) => {
-        setSetup(data);
-        setLoading(false);
-      })
-      .catch((err) => {
-        if (controller.signal.aborted) return;
-        setError(err instanceof Error ? err.message : '初始化失败');
-        setLoading(false);
-      });
-    return () => controller.abort();
-  }, []);
+    void loadSetup();
+    return () => setupAbortRef.current?.abort();
+  }, [loadSetup]);
 
   const handleCopySecret = async () => {
     if (!setup) return;
@@ -229,6 +243,17 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
         <p class="msg msg-err" role="alert" id="setupError">
           {error}
         </p>
+      ) : null}
+
+      {!loading && (!setup || (error && /过期|重新开始/.test(error))) ? (
+        <button
+          id="setupRetryBtn"
+          type="button"
+          class="btn btn-ghost btn-block"
+          onClick={() => void loadSetup()}
+        >
+          重新生成二维码
+        </button>
       ) : null}
     </section>
   );

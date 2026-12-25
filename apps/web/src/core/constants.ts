@@ -83,7 +83,7 @@ export const KEYWORD_EGGS: readonly KeywordEggRule[] = [
 ] as const;
 
 export const MASCOT_LINES: readonly string[] = [
-  '圣诞快乐！答对 5 道以上才能挂装饰，分数越高挂得越高哦',
+  '圣诞快乐！先答对关于树主人的小测验才能挂装饰，分数越高挂得越高哦',
   '答得越好，装饰挂得越高，满分到树顶！',
   '树旁的红色信箱，点它可以写信',
   '信只有主人能看到，放心写',

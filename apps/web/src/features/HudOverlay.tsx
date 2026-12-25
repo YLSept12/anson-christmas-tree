@@ -4,6 +4,7 @@ import { XMAS_TIMESTAMP } from '../core/constants.js';
 import {
   activeSheet,
   cleanMode,
+  closeSheet,
   eggPillPop,
   entered,
   findEgg,
@@ -158,7 +159,7 @@ export function HudOverlay({ onShakeEgg }: HudOverlayProps) {
 
   const handleArrangeTap = () => {
     if (activeSheet.value === 'arrange') {
-      activeSheet.value = null;
+      closeSheet();
       return;
     }
     openSheet('arrange');

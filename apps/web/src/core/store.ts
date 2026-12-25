@@ -1,6 +1,7 @@
 import {
   type CabinLetter,
   EGG_TOTAL,
+  MAX_PER_DEVICE,
   type OrnamentColor,
   type PublicOrnament,
   type StandardOrnamentType,
@@ -84,6 +85,7 @@ let hopTimer: ReturnType<typeof setTimeout> | null = null;
 let mascotIdx = 0;
 let cabinOpenTimer: ReturnType<typeof setTimeout> | null = null;
 let autoResumeTimer: ReturnType<typeof setTimeout> | null = null;
+let eggCelebrateTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function bindRuntime(scene: SceneFacade | null, music: MusicEngine): void {
   activeScene = scene;
@@ -258,7 +260,9 @@ export function findEgg(key: string, toastText?: string): void {
     const tail = `新彩蛋 ${next.size}/${EGG_TOTAL}`;
     showToast(toastText ? `${toastText}（${tail}）` : tail, 3200);
     if (next.size === EGG_TOTAL) {
-      setTimeout(() => {
+      if (eggCelebrateTimer !== null) clearTimeout(eggCelebrateTimer);
+      eggCelebrateTimer = setTimeout(() => {
+        eggCelebrateTimer = null;
         showToast('彩蛋全收集！圣诞老人说你今年很乖', 4200);
         if (activeScene) {
           activeScene.fireworks();
@@ -559,19 +563,34 @@ export async function refreshVisitorMe(signal?: AbortSignal): Promise<VisitorMeR
   }
 }
 
+const FULL_QUOTA_TOAST = `每个人最多挂 ${MAX_PER_DEVICE} 个装饰，你的已经挂满啦`;
+
 export function openDecorateOrQuiz(): void {
   uiTick(84, 0.1);
-  const me = visitorMe.value;
-  if (!me?.canDecorate) {
-    openSheet('quiz');
-    void refreshVisitorMe().then((fresh) => {
-      if (fresh?.canDecorate && activeSheet.value === 'quiz') {
-        // Keep quiz open if user just clicked to retry; only auto-gate on initial click
-      }
-    });
+  const handle = (me: VisitorMeResponse | null): void => {
+    if (me && me.remainingQuota.ornaments <= 0) {
+      showToast(FULL_QUOTA_TOAST);
+      return;
+    }
+    if (!me?.canDecorate) {
+      openSheet('quiz');
+      void refreshVisitorMe().then((fresh) => {
+        if (fresh && fresh.remainingQuota.ornaments <= 0 && activeSheet.value === 'quiz') {
+          closeSheet();
+          showToast(FULL_QUOTA_TOAST);
+        }
+      });
+      return;
+    }
+    openSheet('decorate');
+  };
+
+  const cached = visitorMe.value;
+  if (!cached) {
+    void refreshVisitorMe().then(handle);
     return;
   }
-  openSheet('decorate');
+  handle(cached);
 }
 
 // ---------- card & mascot ----------
@@ -629,6 +648,14 @@ export function savePhoto(): string | null {
   const url = scene.capturePhoto({ title: 'Anson的圣诞树', subtitle: photoSubtitle() });
   if (!url) return null;
 
+  if (needsPhotoSavePopup()) {
+    photoSaveUrl.value = url;
+    openSheet('photoSave');
+    showToast('长按图片即可保存', 2600);
+    uiTick(88, 0.14);
+    return url;
+  }
+
   const anchor = document.createElement('a');
   anchor.href = url;
   anchor.download = `Anson的圣诞树-${theme.name}.png`;
@@ -636,10 +663,6 @@ export function savePhoto(): string | null {
   anchor.click();
   anchor.remove();
 
-  if (needsPhotoSavePopup()) {
-    photoSaveUrl.value = url;
-    openSheet('photoSave');
-  }
   showToast('照片已保存', 2400);
   uiTick(88, 0.14);
   return url;
@@ -652,10 +675,12 @@ export function resetAllTimers(): void {
   if (hopTimer !== null) clearTimeout(hopTimer);
   if (cabinOpenTimer !== null) clearTimeout(cabinOpenTimer);
   if (autoResumeTimer !== null) clearTimeout(autoResumeTimer);
+  if (eggCelebrateTimer !== null) clearTimeout(eggCelebrateTimer);
   toastTimer = null;
   hintTimer = null;
   bubbleTimer = null;
   hopTimer = null;
   cabinOpenTimer = null;
   autoResumeTimer = null;
+  eggCelebrateTimer = null;
 }

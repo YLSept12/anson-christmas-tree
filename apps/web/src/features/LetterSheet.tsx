@@ -102,6 +102,8 @@ export function LetterSheet() {
         <div class="segmented" id="letterIdentitySeg" role="radiogroup" aria-label="写信署名方式">
           <button
             type="button"
+            // biome-ignore lint/a11y/useSemanticElements: segmented control button intentionally uses role="radio" for touch layout
+            role="radio"
             class={anonymous ? 'seg active' : 'seg'}
             aria-checked={anonymous}
             onClick={() => setAnonymous(true)}
@@ -110,6 +112,8 @@ export function LetterSheet() {
           </button>
           <button
             type="button"
+            // biome-ignore lint/a11y/useSemanticElements: segmented control button intentionally uses role="radio" for touch layout
+            role="radio"
             class={!anonymous ? 'seg active' : 'seg'}
             aria-checked={!anonymous}
             onClick={() => setAnonymous(false)}

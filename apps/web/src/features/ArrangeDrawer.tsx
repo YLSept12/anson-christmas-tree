@@ -123,6 +123,8 @@ export function ArrangeDrawer() {
               <button
                 key={opt.val}
                 type="button"
+                // biome-ignore lint/a11y/useSemanticElements: segmented control button intentionally uses role="radio" for touch layout
+                role="radio"
                 class={activeQuality === opt.val ? 'seg active' : 'seg'}
                 aria-checked={activeQuality === opt.val}
                 onClick={() => switchQuality(opt.val)}
@@ -143,6 +145,8 @@ export function ArrangeDrawer() {
               <button
                 key={opt.val}
                 type="button"
+                // biome-ignore lint/a11y/useSemanticElements: segmented control button intentionally uses role="radio" for touch layout
+                role="radio"
                 class={activeSnow === opt.val ? 'seg active' : 'seg'}
                 aria-checked={activeSnow === opt.val}
                 onClick={() => {

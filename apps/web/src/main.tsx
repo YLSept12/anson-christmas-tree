@@ -195,7 +195,19 @@ const cleanup = (): void => {
   music.dispose();
 };
 
-window.addEventListener('pagehide', cleanup, { once: true, signal: lifecycleAbort.signal });
+const handlePageHide = (e: PageTransitionEvent): void => {
+  if (e.persisted) return;
+  cleanup();
+};
+
+const handlePageShow = (e: PageTransitionEvent): void => {
+  if (e.persisted) {
+    scene?.resize();
+  }
+};
+
+window.addEventListener('pagehide', handlePageHide, { signal: lifecycleAbort.signal });
+window.addEventListener('pageshow', handlePageShow, { signal: lifecycleAbort.signal });
 window.addEventListener('beforeunload', cleanup, { once: true, signal: lifecycleAbort.signal });
 
 const appRoot = document.getElementById('app');

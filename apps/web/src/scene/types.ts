@@ -71,6 +71,11 @@ export interface SceneDebugSnapshot {
   readonly assetsReady: boolean;
   readonly sleighLoaded: boolean;
   readonly reindeerLegWeightCount: number;
+  readonly shootingBounds: {
+    readonly startY: number;
+    readonly endY: number;
+    readonly headY: number;
+  } | null;
 }
 
 /**
