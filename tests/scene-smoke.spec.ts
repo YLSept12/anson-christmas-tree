@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { comparePngStructure, decodePng } from './helpers/png-diff.js';
-import { createShotDir } from './helpers/shots.js';
+import { KEEP_TEST_SHOTS, createShotDir } from './helpers/shots.js';
 
 const ROOT = process.cwd();
 const BASELINES_DIR = path.join(ROOT, 'tests', 'baselines', 'v1');
@@ -112,12 +112,14 @@ let p3aShots: ReturnType<typeof createShotDir> | null = null;
 let p4Shots: ReturnType<typeof createShotDir> | null = null;
 let t3Shots: ReturnType<typeof createShotDir> | null = null;
 let t35Shots: ReturnType<typeof createShotDir> | null = null;
+let t36Shots: ReturnType<typeof createShotDir> | null = null;
 
 test.beforeAll(async () => {
   p3aShots = createShotDir('v2-p3a');
   p4Shots = createShotDir('v2-p4');
   t3Shots = createShotDir('v2-t3');
   t35Shots = createShotDir('v2-t35');
+  t36Shots = KEEP_TEST_SHOTS ? createShotDir('v2-t36') : null;
   server = await startV2Server();
 });
 
@@ -141,6 +143,10 @@ test.afterAll(async () => {
   if (t35Shots) {
     t35Shots.cleanup();
     t35Shots = null;
+  }
+  if (t36Shots) {
+    t36Shots.cleanup();
+    t36Shots = null;
   }
 });
 
@@ -1090,6 +1096,9 @@ test('T3 day-night cycle: 5 desktop periods & capturePhoto', async ({ browser })
         if (t35Shots) {
           fs.copyFileSync(outPath, path.join(t35Shots.dir, 'day-1280x800.png'));
         }
+        if (t36Shots) {
+          fs.copyFileSync(outPath, path.join(t36Shots.dir, 'day-1280x800.png'));
+        }
         dayPhotoLuma = await waitDataUrlLuma(page);
         // Reuse the already-loaded daytime page for the T3.5 foreground spruce closeup
         // (avoids a redundant software-WebGL cold start on CI).
@@ -1140,6 +1149,73 @@ test('T3 day-night cycle: 5 desktop periods & capturePhoto', async ({ browser })
             fullPage: false,
           });
         }
+        // Only when KEEP_TEST_SHOTS=1: reuse the loaded daytime page for T3.6 cabin gable closeups.
+        if (t36Shots) {
+          const cabinViews = [
+            {
+              file: 'cabin-left-side-1280x800.png',
+              az: 0.14,
+              pol: 1.4,
+              dist: 9.2,
+              targetY: 2.1,
+            },
+            {
+              file: 'cabin-right-side-1280x800.png',
+              az: -2.62,
+              pol: 1.43,
+              dist: 15.2,
+              targetY: 1.25,
+            },
+          ] as const;
+          for (const view of cabinViews) {
+            await page.evaluate(
+              (v) =>
+                new Promise<void>((resolve) => {
+                  const w = window as unknown as {
+                    __xtree?: {
+                      scene?: {
+                        autoRotate: boolean;
+                        orbit: {
+                          tAz: number;
+                          azimuth: number;
+                          polar: number;
+                          tPol: number;
+                          dist: number;
+                          tDist: number;
+                        };
+                        viewTargetY: number;
+                        tViewTargetY: number;
+                      };
+                    };
+                  };
+                  const sc = w.__xtree?.scene;
+                  if (sc) {
+                    sc.autoRotate = false;
+                    sc.orbit.tAz = v.az;
+                    sc.orbit.azimuth = v.az;
+                    sc.orbit.tPol = v.pol;
+                    sc.orbit.polar = v.pol;
+                    sc.orbit.tDist = v.dist;
+                    sc.orbit.dist = v.dist;
+                    sc.tViewTargetY = v.targetY;
+                    sc.viewTargetY = v.targetY;
+                  }
+                  let n = 0;
+                  const step = () => {
+                    n += 1;
+                    if (n >= 8) resolve();
+                    else requestAnimationFrame(step);
+                  };
+                  requestAnimationFrame(step);
+                }),
+              view,
+            );
+            await page.screenshot({
+              path: path.join(t36Shots.dir, view.file),
+              fullPage: false,
+            });
+          }
+        }
       } else if (p.key === 'dusk') {
         if (t35Shots) {
           fs.copyFileSync(outPath, path.join(t35Shots.dir, 'dusk-1280x800.png'));
@@ -1147,6 +1223,9 @@ test('T3 day-night cycle: 5 desktop periods & capturePhoto', async ({ browser })
       } else if (p.key === 'night') {
         if (t35Shots) {
           fs.copyFileSync(outPath, path.join(t35Shots.dir, 'night-1280x800.png'));
+        }
+        if (t36Shots) {
+          fs.copyFileSync(outPath, path.join(t36Shots.dir, 'night-1280x800.png'));
         }
         nightPhotoLuma = await waitDataUrlLuma(page);
       }

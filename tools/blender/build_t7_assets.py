@@ -615,10 +615,9 @@ def roof_eave_droop(x, side):
 def build_main_roof_snow():
     """Closed sculpted thick snow blanket with drifts, rounded ridge pillow, scalloped eaves & chimney bank."""
     bm = bmesh.new()
-    nx = 46
-    nv = 30  # closed loop cross-section around the pitched roof profile
+    top_n = 20  # 21 paired stations from back eave (s=-1) through ridge (s=0) to front eave (s=+1)
 
-    def sample_top_point(x, s):
+    def sample_top_point(x, s, edge_thin=1.0, edge_drape=0.0):
         """s in [-1, 1]: -1 back eave, 0 ridge, +1 front eave."""
         side = 1.0 if s >= 0 else -1.0
         az = abs(s)
@@ -646,87 +645,130 @@ def build_main_roof_snow():
         # Melt dip right at the front-warm stone edge.
         melt_dip = -0.038 * math.exp(-((dx - 0.0) ** 2 + (dz - 0.28) ** 2) / 0.08)
 
-        # End gable gentle roll-off so side edges read lush and smoothly rounded.
-        ex = abs(x) / 2.46
-        end_roll = 1.0 - 0.48 * smoothstep(0.76, 1.0, ex)
-        thickness = (body + ridge_pillow + drift1 + drift2 + lip_puff + chim_bank + melt_dip) * end_roll
-        thickness = max(0.055, thickness)
+        # End gable gentle roll-off so side edges read lush and smoothly rounded over the bargeboards.
+        ex = clamp(abs(x) / 2.46, 0.0, 1.0)
+        end_roll = 1.0 - 0.45 * smoothstep(0.76, 1.0, ex)
+        min_thick = 0.055 if edge_thin >= 0.99 else 0.018
+        thickness = (body + ridge_pillow + drift1 + drift2 + lip_puff + chim_bank + melt_dip) * end_roll * edge_thin
+        thickness = max(min_thick, thickness)
 
-        # Droop softly over the eave edge past the wooden roof slab.
+        # Droop softly over the front/back eave edge past the wooden roof slab.
         droop = 0.0
         if az > 0.85:
             dt = smoothstep(0.85, 1.0, az)
             droop = roof_eave_droop(x, side) * dt * dt
 
-        y = y_base + thickness - droop
+        y = y_base + thickness - droop - edge_drape
         return x, y, z, thickness, az
 
-    # Build a closed cross-sectional profile at each x slice (top slope + rounded front lip + underside + rounded back lip).
+    # Build X slices: dense interior across the wooden roof slab [-2.40, +2.40] plus two
+    # rounded gable bevel shoulders per side wrapping softly over the wooden bargeboards (x = ±2.4275).
+    nx_main = 44
+    x_specs = [
+        (-2.458, 0.30, 0.026, 0.44, 0.028),
+        (-2.435, 0.64, 0.014, 0.72, 0.034),
+    ]
+    for ix in range(nx_main + 1):
+        u = ix / nx_main
+        x = -CAB_ROOF_HALF_X + u * (2.0 * CAB_ROOF_HALF_X)
+        x_specs.append((x, 1.0, 0.0, 1.0, 0.030))
+    x_specs.extend([
+        (2.435, 0.64, 0.014, 0.72, 0.034),
+        (2.458, 0.30, 0.026, 0.44, 0.028),
+    ])
+
+    # Build a closed inverted-V cross-sectional profile at each X slice:
+    #   [0 .. top_n]             : top surface T[0..top_n] (back s=-1 -> ridge s=0 -> front s=+1)
+    #   [top_n + 1]              : front cornice nose midpoint F_mid
+    #   [top_n + 2 .. 2*top_n+2] : paired underside B[top_n..0] (front -> ridge -> back)
+    #   [2*top_n + 3]            : back cornice nose midpoint K_mid
     rings = []
     front_eave_meta = []
-    for ix in range(nx + 1):
-        u = ix / nx
-        # Slight inward round at ends.
-        x = -2.47 + u * 4.94
-        end_k = smoothstep(0.88, 1.0, abs(x) / 2.47)
+    for x, edge_thin, edge_drape, lip_scale, under_inset in x_specs:
+        end_k = smoothstep(0.86, 1.0, clamp(abs(x) / 2.46, 0.0, 1.0))
 
         ring = []
-        # 1) Top surface from back (-1) to front (+1) across 21 points.
-        top_n = 20
+        # 1) Top surface from back (-1) to front (+1) across top_n + 1 points.
         top_pts = []
         for j in range(top_n + 1):
             s = -1.0 + 2.0 * (j / top_n)
-            px, py, pz, th, az = sample_top_point(x, s)
+            px, py, pz, th, az = sample_top_point(x, s, edge_thin=edge_thin, edge_drape=edge_drape)
             top_pts.append((px, py, pz, s, th))
             ring.append(bm.verts.new(t2b(px, py, pz)))
 
         # 2) Front rolled cornice lip down and tucking back under the slab edge.
         fpx, fpy, fpz, _, _ = top_pts[-1]
-        fdroop = roof_eave_droop(x, 1.0)
-        lip_low_y = fpy - (0.105 + 0.045 * (1.0 - end_k))
+        lip_low_y = fpy - (0.105 + 0.045 * (1.0 - end_k)) * lip_scale
         lip_mid_y = 0.5 * (fpy + lip_low_y)
-        lip_mid_z = fpz + 0.048 * (1.0 - end_k * 0.6)
+        lip_mid_z = fpz + 0.048 * (1.0 - end_k * 0.6) * lip_scale
         ring.append(bm.verts.new(t2b(x, lip_mid_y, lip_mid_z)))
-        ring.append(bm.verts.new(t2b(x, lip_low_y, fpz - 0.025)))
-        # Save low front cornice point for icicle anchoring (exclude extreme end caps).
+        ring.append(bm.verts.new(t2b(x, lip_low_y, fpz - 0.025 * lip_scale)))
+        # Save low front cornice point for icicle anchoring (exclude extreme gable bevels).
         if abs(x) < 2.24:
             front_eave_meta.append([round(x, 4), round(lip_low_y + 0.015, 4), round(fpz - 0.015, 4)])
 
-        # 3) Underside hugging snugly inside the roof slab (zero gap/floating).
-        ring.append(bm.verts.new(t2b(x, roof_slab_top_y(CAB_EAVE_Z) - 0.035, CAB_EAVE_Z - 0.04)))
-        ring.append(bm.verts.new(t2b(x, roof_slab_top_y(CAB_EAVE_Z * 0.45) - 0.025, CAB_EAVE_Z * 0.45)))
-        ring.append(bm.verts.new(t2b(x, roof_slab_top_y(0.0) - 0.02, 0.0)))
-        ring.append(bm.verts.new(t2b(x, roof_slab_top_y(CAB_EAVE_Z * 0.45) - 0.025, -CAB_EAVE_Z * 0.45)))
-        ring.append(bm.verts.new(t2b(x, roof_slab_top_y(CAB_EAVE_Z) - 0.035, -CAB_EAVE_Z + 0.04)))
+        # 3) Paired underside B[top_n-1 .. 1] hugging snugly inside the wooden roof slab
+        #    (strictly matching s stations so the inverted-V cross-section stays thick and non-self-intersecting).
+        min_gap = 0.026 if edge_thin >= 0.99 else 0.020
+        for j in range(top_n - 1, 0, -1):
+            s = -1.0 + 2.0 * (j / top_n)
+            z_bot = s * (CAB_EAVE_Z + 0.03)
+            y_slab = roof_slab_top_y(min(abs(z_bot), CAB_EAVE_Z + 0.06))
+            y_bot = y_slab - (under_inset * (0.78 + 0.34 * abs(s)))
+            y_bot = min(y_bot, top_pts[j][1] - min_gap)
+            ring.append(bm.verts.new(t2b(x, y_bot, z_bot)))
 
-        # 4) Back rolled cornice lip closing up to top_pts[0].
+        # 4) Back rolled cornice lip B[0] and K_mid closing up to T[0].
         bpx, bpy_, bpz, _, _ = top_pts[0]
-        blip_low_y = bpy_ - (0.105 + 0.045 * (1.0 - end_k))
+        blip_low_y = bpy_ - (0.105 + 0.045 * (1.0 - end_k)) * lip_scale
         blip_mid_y = 0.5 * (bpy_ + blip_low_y)
-        blip_mid_z = bpz - 0.048 * (1.0 - end_k * 0.6)
-        ring.append(bm.verts.new(t2b(x, blip_low_y, bpz + 0.025)))
+        blip_mid_z = bpz - 0.048 * (1.0 - end_k * 0.6) * lip_scale
+        ring.append(bm.verts.new(t2b(x, blip_low_y, bpz + 0.025 * lip_scale)))
         ring.append(bm.verts.new(t2b(x, blip_mid_y, blip_mid_z)))
         rings.append(ring)
 
     rlen = len(rings[0])
-    for ix in range(nx):
+    for ix in range(len(rings) - 1):
         r0, r1 = rings[ix], rings[ix + 1]
         for j in range(rlen):
             jn = (j + 1) % rlen
             bm.faces.new((r0[j], r1[j], r1[jn], r0[jn]))
 
-    # Smooth gable end caps connected to a central spine vertex at each side.
-    for side_idx, x_end in ((0, -2.51), (-1, 2.51)):
+    # Rounded paired-spine inverted-V gable end caps (zero concave centroid fan, zero cavity fill).
+    # Each top station T[k] pairs cleanly with underside station B[k] across a curved midline spine C[k].
+    idx_f_mid = top_n + 1
+    idx_k_mid = 2 * top_n + 3
+    for side_idx, x_end in ((0, -2.468), (-1, 2.468)):
         ring = rings[side_idx]
-        avg_y = sum(b2t(v.co)[1] for v in ring) / len(ring)
-        avg_z = sum(b2t(v.co)[2] for v in ring) / len(ring)
-        center = bm.verts.new(t2b(x_end, avg_y, avg_z))
-        for j in range(rlen):
-            jn = (j + 1) % rlen
-            if side_idx == 0:
-                bm.faces.new((ring[jn], ring[j], center))
-            else:
-                bm.faces.new((ring[j], ring[jn], center))
+        t_verts = [ring[k] for k in range(top_n + 1)]
+        b_verts = [ring[2 * top_n + 2 - k] for k in range(top_n + 1)]
+        f_mid = ring[idx_f_mid]
+        k_mid = ring[idx_k_mid]
+
+        spine = []
+        for k in range(top_n + 1):
+            t_co = b2t(t_verts[k].co)
+            b_co = b2t(b_verts[k].co)
+            cy = 0.45 * t_co[1] + 0.55 * b_co[1]
+            cz = 0.5 * (t_co[2] + b_co[2])
+            spine.append(bm.verts.new(t2b(x_end, cy, cz)))
+
+        def add_cap_face(verts):
+            bm.faces.new(tuple(reversed(verts)) if side_idx == 0 else verts)
+
+        for k in range(top_n):
+            add_cap_face((t_verts[k + 1], t_verts[k], spine[k], spine[k + 1]))
+            add_cap_face((b_verts[k], b_verts[k + 1], spine[k + 1], spine[k]))
+
+        # Close front cornice nose (k = top_n) and back cornice nose (k = 0).
+        add_cap_face((f_mid, t_verts[top_n], spine[top_n]))
+        add_cap_face((b_verts[top_n], f_mid, spine[top_n]))
+        add_cap_face((k_mid, b_verts[0], spine[0]))
+        add_cap_face((t_verts[0], k_mid, spine[0]))
+
+    non_manifold = [e for e in bm.edges if not e.is_manifold]
+    if non_manifold:
+        raise RuntimeError(f"main-roof-snow has {len(non_manifold)} non-manifold edges")
 
     def snow_ao(tx, ty, tz, nx_, ny_, nz_):
         # Cool blue-slate shadow under overhangs, valleys & near chimney base.
@@ -780,8 +822,8 @@ def build_porch_snow():
     porch_eave_meta = []
     for ix in range(nx + 1):
         u = -1.0 + 2.0 * (ix / nx)
-        lx = u * (PORCH_HALF_X + 0.075)
-        edge_round = smoothstep(0.84, 1.0, abs(u))
+        lx = u * (PORCH_HALF_X + 0.045)
+        edge_round = smoothstep(0.80, 1.0, abs(u))
         ring = []
 
         # Top surface from back (-1) to front (+1)
@@ -790,9 +832,9 @@ def build_porch_snow():
         for j in range(top_n + 1):
             v = -1.0 + 2.0 * (j / top_n)
             lz = v * (PORCH_HALF_Z + (front_ext if v > 0 else 0.02))
-            th = porch_top_h(u, v) * (1.0 - 0.45 * edge_round)
+            th = porch_top_h(u, v) * (1.0 - 0.50 * edge_round)
             droop = (0.038 + 0.022 * (0.5 + 0.5 * math.sin(lx * 4.1))) * smoothstep(0.72, 1.0, v) ** 2 * (1.0 - 0.4 * edge_round)
-            ly = PORCH_THICK * 0.5 + th - droop
+            ly = PORCH_THICK * 0.5 + th - droop - 0.006 * edge_round
             ring.append(bm.verts.new(t2b(*to_cabin(lx, ly, lz))))
 
         # Rounded front lip curving under the porch slab.
@@ -804,9 +846,10 @@ def build_porch_snow():
         if abs(lx) < PORCH_HALF_X - 0.04:
             porch_eave_meta.append([round(p, 4) for p in to_cabin(lx, lip_low + 0.008, f_lz - 0.01)])
 
-        # Flat underside tucked inside the wooden porch roof.
-        ring.append(bm.verts.new(t2b(*to_cabin(lx, PORCH_THICK * 0.5 - 0.018, 0.0))))
-        ring.append(bm.verts.new(t2b(*to_cabin(lx, PORCH_THICK * 0.5 - 0.018, -PORCH_HALF_Z))))
+        # Flat underside tucked snugly inside the wooden porch roof.
+        under_y = PORCH_THICK * 0.5 - 0.018 - 0.008 * edge_round
+        ring.append(bm.verts.new(t2b(*to_cabin(lx, under_y, 0.0))))
+        ring.append(bm.verts.new(t2b(*to_cabin(lx, under_y, -PORCH_HALF_Z))))
         rings.append(ring)
 
     rlen = len(rings[0])
@@ -816,7 +859,7 @@ def build_porch_snow():
             jn = (j + 1) % rlen
             bm.faces.new((r0[j], r1[j], r1[jn], r0[jn]))
 
-    for side_idx, lx_end in ((0, -(PORCH_HALF_X + 0.095)), (-1, PORCH_HALF_X + 0.095)):
+    for side_idx, lx_end in ((0, -(PORCH_HALF_X + 0.060)), (-1, PORCH_HALF_X + 0.060)):
         ring = rings[side_idx]
         avg_y = sum(b2t(v.co)[1] for v in ring) / len(ring)
         avg_z = sum(b2t(v.co)[2] for v in ring) / len(ring)
@@ -827,6 +870,10 @@ def build_porch_snow():
                 bm.faces.new((ring[jn], ring[j], center))
             else:
                 bm.faces.new((ring[j], ring[jn], center))
+
+    non_manifold = [e for e in bm.edges if not e.is_manifold]
+    if non_manifold:
+        raise RuntimeError(f"porch-snow has {len(non_manifold)} non-manifold edges")
 
     def porch_ao(tx, ty, tz, nx_, ny_, nz_):
         up_k = clamp(ny_ * 0.5 + 0.5, 0.0, 1.0)
