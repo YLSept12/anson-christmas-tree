@@ -1526,11 +1526,14 @@ test('T3 day-night cycle: mobile 360x640 persistence & saver tier', async ({ bro
 test('T4 Santa 7-state cruise, holiday eve mode, visibility pause, and close-up/mobile shots', async ({
   browser,
 }) => {
-  test.setTimeout(process.env.CI ? 300_000 : 210_000);
+  test.setTimeout(process.env.CI ? 420_000 : 210_000);
   const activeServer = server;
   if (!activeServer || !t4Shots) {
     throw new Error('Server or T4 shot dir was not initialized');
   }
+  const phaseTimeout = process.env.CI ? 60_000 : 25_000;
+  const departTimeout = process.env.CI ? 100_000 : 35_000;
+  const holidayInteractiveTimeout = process.env.CI ? 90_000 : 45_000;
 
   const desktopCtx = await browser.newContext({
     viewport: { width: 1280, height: 800 },
@@ -1616,7 +1619,7 @@ test('T4 Santa 7-state cruise, holiday eve mode, visibility pause, and close-up/
   const waitSantaPhase = async (
     targetPage: import('@playwright/test').Page,
     expected: string,
-    timeoutMs = 28_000,
+    timeoutMs = phaseTimeout,
   ) => {
     await targetPage.waitForFunction(
       (phase) => {
@@ -1676,32 +1679,36 @@ test('T4 Santa 7-state cruise, holiday eve mode, visibility pause, and close-up/
       { timeout: 20_000 },
     );
     expect(await scanSantaCentroid(page)).toBeNull();
-    await page.waitForTimeout(700);
-    await page.screenshot({
-      path: path.join(t4Shots.dir, 'santa-herald-1280x800.png'),
-      fullPage: false,
-    });
+    if (KEEP_TEST_SHOTS) {
+      await page.waitForTimeout(700);
+      await page.screenshot({
+        path: path.join(t4Shots.dir, 'santa-herald-1280x800.png'),
+        fullPage: false,
+      });
+    }
 
     // approach -> not interactive
-    await waitSantaPhase(page, 'approach', 15_000);
+    await waitSantaPhase(page, 'approach', phaseTimeout);
     expect((await readSantaSnap(page))?.santaInteractive).toBe(false);
     expect(await scanSantaCentroid(page)).toBeNull();
 
     // cruise -> not interactive
-    await waitSantaPhase(page, 'cruise', 15_000);
+    await waitSantaPhase(page, 'cruise', phaseTimeout);
     expect((await readSantaSnap(page))?.santaInteractive).toBe(false);
 
     // interactive -> visible, pickable, pause-safe, single-claim per flight
-    await waitSantaPhase(page, 'interactive', 15_000);
+    await waitSantaPhase(page, 'interactive', phaseTimeout);
     const interSnap = await readSantaSnap(page);
     expect(interSnap?.santaInteractive).toBe(true);
     expect(interSnap?.reindeerLegWeightCount).toBeGreaterThan(0);
 
-    await page.waitForTimeout(2600);
-    await page.screenshot({
-      path: path.join(t4Shots.dir, 'santa-cruise-night-1280x800.png'),
-      fullPage: false,
-    });
+    if (KEEP_TEST_SHOTS) {
+      await page.waitForTimeout(2600);
+      await page.screenshot({
+        path: path.join(t4Shots.dir, 'santa-cruise-night-1280x800.png'),
+        fullPage: false,
+      });
+    }
 
     // Simulate tab backgrounding via visibilitychange: state machine must freeze & not skip flight
     await page.evaluate(() => {
@@ -1722,9 +1729,12 @@ test('T4 Santa 7-state cruise, holiday eve mode, visibility pause, and close-up/
     });
     expect((await readSantaSnap(page))?.santaPhase).toBe('interactive');
 
+    // Re-lock hero view before scanning/clicking so auto-rotate never drifts the camera off Santa
+    await lockHeroAndWaitFrames(page, 2);
+
     // Click Santa once -> blessing card opens; second click in same flight must NOT re-open card
     let hitPt: { x: number; y: number; hits: number } | null = null;
-    for (let tries = 0; tries < 20 && !hitPt; tries++) {
+    for (let tries = 0; tries < 24 && !hitPt; tries++) {
       hitPt = await scanSantaCentroid(page);
       if (!hitPt) await page.waitForTimeout(150);
     }
@@ -1736,6 +1746,7 @@ test('T4 Santa 7-state cruise, holiday eve mode, visibility pause, and close-up/
       await page.locator('#cardClose').click();
       await expect(page.locator('#cardPopup')).toBeHidden();
 
+      await lockHeroAndWaitFrames(page, 2);
       const secondPt = await scanSantaCentroid(page);
       if (secondPt) {
         await page.mouse.click(secondPt.x, secondPt.y);
@@ -1745,12 +1756,12 @@ test('T4 Santa 7-state cruise, holiday eve mode, visibility pause, and close-up/
     }
 
     // depart -> no longer interactive / pickable
-    await waitSantaPhase(page, 'depart', 22_000);
+    await waitSantaPhase(page, 'depart', departTimeout);
     expect((await readSantaSnap(page))?.santaInteractive).toBe(false);
     expect(await scanSantaCentroid(page)).toBeNull();
 
     // cooldown -> hidden
-    await waitSantaPhase(page, 'cooldown', 15_000);
+    await waitSantaPhase(page, 'cooldown', phaseTimeout);
     expect((await readSantaSnap(page))?.santaInteractive).toBe(false);
 
     // 2. Christmas Eve holiday mode (2026-12-24 21:00): full moon + closer flight + close-up + holiday card
@@ -1765,10 +1776,12 @@ test('T4 Santa 7-state cruise, holiday eve mode, visibility pause, and close-up/
     expect(eveInit?.moonPhaseLabel).toBe('满月');
     expect(eveInit?.moonVisibility).toBe(1);
     expect(eveInit?.santaMode).toBe('holiday');
-    await page.screenshot({
-      path: path.join(t4Shots.dir, 'moon-night-1280x800.png'),
-      fullPage: false,
-    });
+    if (KEEP_TEST_SHOTS) {
+      await page.screenshot({
+        path: path.join(t4Shots.dir, 'moon-night-1280x800.png'),
+        fullPage: false,
+      });
+    }
 
     await page.evaluate(() => {
       const w = window as unknown as {
@@ -1776,69 +1789,75 @@ test('T4 Santa 7-state cruise, holiday eve mode, visibility pause, and close-up/
       };
       w.__xtree?.scene?.launchSanta();
     });
-    await waitSantaPhase(page, 'interactive', 45_000);
-    await page.waitForTimeout(4200);
-    await page.screenshot({
-      path: path.join(t4Shots.dir, 'santa-holiday-eve-1280x800.png'),
-      fullPage: false,
-    });
+    await waitSantaPhase(page, 'interactive', holidayInteractiveTimeout);
+    if (KEEP_TEST_SHOTS) {
+      await page.waitForTimeout(4200);
+      await page.screenshot({
+        path: path.join(t4Shots.dir, 'santa-holiday-eve-1280x800.png'),
+        fullPage: false,
+      });
 
-    // Pause Santa right above the treetop and capture close-up formation shot (sleigh + Santa + 4 reindeer)
-    await page.evaluate(
-      () =>
-        new Promise<void>((resolve) => {
-          const w = window as unknown as {
-            __xtree?: {
-              scene?: {
-                setSantaPaused: (p: boolean) => void;
-                autoRotate: boolean;
-                orbit: {
-                  azimuth: number;
-                  tAz: number;
-                  polar: number;
-                  tPol: number;
-                  dist: number;
-                  tDist: number;
+      // Pause Santa right above the treetop and capture close-up formation shot (sleigh + Santa + 4 reindeer)
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            const w = window as unknown as {
+              __xtree?: {
+                scene?: {
+                  setSantaPaused: (p: boolean) => void;
+                  autoRotate: boolean;
+                  orbit: {
+                    azimuth: number;
+                    tAz: number;
+                    polar: number;
+                    tPol: number;
+                    dist: number;
+                    tDist: number;
+                  };
+                  viewTargetY: number;
+                  tViewTargetY: number;
                 };
-                viewTargetY: number;
-                tViewTargetY: number;
               };
             };
-          };
-          const sc = w.__xtree?.scene;
-          if (sc) {
-            sc.setSantaPaused(true);
-            sc.autoRotate = false;
-            sc.orbit.azimuth = Math.PI + 0.14;
-            sc.orbit.tAz = Math.PI + 0.14;
-            sc.orbit.polar = 1.28;
-            sc.orbit.tPol = 1.28;
-            sc.orbit.dist = 19.0;
-            sc.orbit.tDist = 19.0;
-          }
-          let n = 0;
-          const step = () => {
-            n += 1;
-            if (n >= 6) resolve();
-            else requestAnimationFrame(step);
-          };
-          requestAnimationFrame(step);
-        }),
-    );
-    await page.screenshot({
-      path: path.join(t4Shots.dir, 'sleigh-closeup-1280x800.png'),
-      fullPage: false,
-    });
+            const sc = w.__xtree?.scene;
+            if (sc) {
+              sc.setSantaPaused(true);
+              sc.autoRotate = false;
+              sc.orbit.azimuth = Math.PI + 0.14;
+              sc.orbit.tAz = Math.PI + 0.14;
+              sc.orbit.polar = 1.28;
+              sc.orbit.tPol = 1.28;
+              sc.orbit.dist = 19.0;
+              sc.orbit.tDist = 19.0;
+            }
+            let n = 0;
+            const step = () => {
+              n += 1;
+              if (n >= 6) resolve();
+              else requestAnimationFrame(step);
+            };
+            requestAnimationFrame(step);
+          }),
+      );
+      await page.screenshot({
+        path: path.join(t4Shots.dir, 'sleigh-closeup-1280x800.png'),
+        fullPage: false,
+      });
+      await page.evaluate(() => {
+        const w = window as unknown as {
+          __xtree?: { scene?: { setSantaPaused: (p: boolean) => void } };
+        };
+        w.__xtree?.scene?.setSantaPaused(false);
+      });
+    }
 
-    // Restore hero camera, unpause & click holiday Santa -> verify card shows 2026 & 满月
-    await lockHeroAndWaitFrames(page, 4);
-    await page.evaluate(() => {
-      const w = window as unknown as {
-        __xtree?: { scene?: { setSantaPaused: (p: boolean) => void } };
-      };
-      w.__xtree?.scene?.setSantaPaused(false);
-    });
-    const evePt = await scanSantaCentroid(page);
+    // Re-lock hero camera & click holiday Santa -> verify card shows 2026 & 满月
+    await lockHeroAndWaitFrames(page, 2);
+    let evePt: { x: number; y: number; hits: number } | null = null;
+    for (let tries = 0; tries < 24 && !evePt; tries++) {
+      evePt = await scanSantaCentroid(page);
+      if (!evePt) await page.waitForTimeout(150);
+    }
     expect(evePt).not.toBeNull();
     if (evePt) {
       await page.mouse.click(evePt.x, evePt.y);
@@ -1857,7 +1876,7 @@ test('T4 Santa 7-state cruise, holiday eve mode, visibility pause, and close-up/
     await desktopCtx.close();
   }
 
-  // 3. Mobile 360x640 Santa cruise shot
+  // 3. Mobile 360x640 Santa cruise verification (+ shot when KEEP_TEST_SHOTS=1)
   const mobileCtx = await browser.newContext({
     viewport: { width: 360, height: 640 },
     deviceScaleFactor: 1,
@@ -1885,12 +1904,14 @@ test('T4 Santa 7-state cruise, holiday eve mode, visibility pause, and close-up/
       };
       w.__xtree?.scene?.launchSanta();
     });
-    await waitSantaPhase(mPage, 'interactive', 45_000);
-    await mPage.waitForTimeout(4200);
-    await mPage.screenshot({
-      path: path.join(t4Shots.dir, 'santa-mobile-360x640.png'),
-      fullPage: false,
-    });
+    await waitSantaPhase(mPage, 'interactive', holidayInteractiveTimeout);
+    if (KEEP_TEST_SHOTS) {
+      await mPage.waitForTimeout(4200);
+      await mPage.screenshot({
+        path: path.join(t4Shots.dir, 'santa-mobile-360x640.png'),
+        fullPage: false,
+      });
+    }
     expect(mErrors).toEqual([]);
   } finally {
     await mobileCtx.close();

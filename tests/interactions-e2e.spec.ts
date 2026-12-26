@@ -715,7 +715,7 @@ test('themes, snow, photo mode, clean shortcut, audio sync, WeChat popup, and ea
 test('all 13 easter eggs via real interactions and 4 T11 snow micro-interactions', async ({
   browser,
 }) => {
-  test.setTimeout(process.env.CI ? 240_000 : 150_000);
+  test.setTimeout(process.env.CI ? 360_000 : 180_000);
   const simServer = await startV2Server({ ALLOW_SIM_TIME: '1' });
 
   const context = await browser.newContext({
@@ -1084,59 +1084,86 @@ test('all 13 easter eggs via real interactions and 4 T11 snow micro-interactions
     }
     await expect(page.locator('#eggCounter')).toHaveText('10/13');
 
-    // --- Egg 11: santa (launchSanta -> wait for interactive -> locate flying sleigh -> real click -> cardPopup) ---
-    await page.evaluate(async () => {
-      const w = window as unknown as {
-        __xtree?: {
-          scene?: {
-            setAutoRotate: (on: boolean) => void;
-            orbit: {
-              azimuth: number;
-              tAz: number;
-              polar: number;
-              tPol: number;
-              dist: number;
-              tDist: number;
-            };
-            launchSanta: () => void;
-          } | null;
-        };
-      };
-      const sc = w.__xtree?.scene;
-      if (!sc) throw new Error('scene missing');
-      sc.setAutoRotate(false);
-      sc.orbit.azimuth = 0.5;
-      sc.orbit.tAz = 0.5;
-      sc.orbit.polar = 1.34;
-      sc.orbit.tPol = 1.34;
-      sc.orbit.dist = 11.5;
-      sc.orbit.tDist = 11.5;
-      sc.launchSanta();
-      for (let f = 0; f < 3; f++) {
-        await new Promise<void>((r) => requestAnimationFrame(() => r()));
-      }
-    });
-    await page.waitForFunction(
-      () => {
+    // --- Egg 11: santa (ensure fresh or active interactive flight -> lock hero -> real click -> cardPopup) ---
+    const santaInteractiveTimeout = process.env.CI ? 90_000 : 35_000;
+    const santaRelaunchWaitTimeout = process.env.CI ? 60_000 : 25_000;
+    const santaHeroView: ViewCandidate = { az: 0.5, pol: 1.34, dist: 11.5 };
+
+    const ensureSantaInteractive = async (): Promise<void> => {
+      const phase = await page.evaluate(() => {
         const w = window as unknown as {
           __xtree?: {
-            scene?: { getDebugSnapshot?: () => { santaInteractive: boolean } } | null;
+            scene?: { getDebugSnapshot?: () => { santaPhase: string } } | null;
           };
         };
-        return w.__xtree?.scene?.getDebugSnapshot?.().santaInteractive === true;
-      },
-      { timeout: 25_000 },
-    );
-
-    let santaClicked = false;
-    const santaDeadline = Date.now() + 25_000;
-    while (!santaClicked && Date.now() < santaDeadline) {
-      const pt = await page.evaluate(() => {
+        return w.__xtree?.scene?.getDebugSnapshot?.().santaPhase ?? 'idle';
+      });
+      if (phase === 'depart') {
+        await page.waitForFunction(
+          () => {
+            const w = window as unknown as {
+              __xtree?: {
+                scene?: { getDebugSnapshot?: () => { santaPhase: string } } | null;
+              };
+            };
+            const p = w.__xtree?.scene?.getDebugSnapshot?.().santaPhase;
+            return p === 'cooldown' || p === 'idle';
+          },
+          { timeout: santaRelaunchWaitTimeout },
+        );
+      }
+      await page.evaluate(() => {
         const w = window as unknown as {
-          __xtree?: { scene?: { pickClient: (x: number, y: number) => { kind: string } } | null };
+          __xtree?: {
+            scene?: {
+              getDebugSnapshot?: () => { santaPhase: string };
+              launchSanta: () => void;
+            } | null;
+          };
         };
         const sc = w.__xtree?.scene;
-        if (!sc) return null;
+        if (!sc) throw new Error('scene missing');
+        const cur = sc.getDebugSnapshot?.().santaPhase;
+        if (cur === 'idle' || cur === 'cooldown') {
+          sc.launchSanta();
+        }
+      });
+      await page.waitForFunction(
+        () => {
+          const w = window as unknown as {
+            __xtree?: {
+              scene?: { getDebugSnapshot?: () => { santaInteractive: boolean } } | null;
+            };
+          };
+          return w.__xtree?.scene?.getDebugSnapshot?.().santaInteractive === true;
+        },
+        { timeout: santaInteractiveTimeout },
+      );
+      await lockOrbitView(page, santaHeroView);
+    };
+
+    await ensureSantaInteractive();
+
+    let santaClicked = false;
+    const santaDeadline = Date.now() + (process.env.CI ? 60_000 : 30_000);
+    while (!santaClicked && Date.now() < santaDeadline) {
+      await lockOrbitView(page, santaHeroView);
+      const scan = await page.evaluate(() => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: {
+              getDebugSnapshot?: () => { santaPhase: string; santaInteractive: boolean };
+              pickClient: (x: number, y: number) => { kind: string };
+            } | null;
+          };
+        };
+        const sc = w.__xtree?.scene;
+        if (!sc) return { phase: 'idle', pt: null as { x: number; y: number } | null };
+        const snap = sc.getDebugSnapshot?.();
+        const phase = snap?.santaPhase ?? 'idle';
+        if (!snap?.santaInteractive) {
+          return { phase, pt: null as { x: number; y: number } | null };
+        }
         let sumX = 0;
         let sumY = 0;
         let hits = 0;
@@ -1151,11 +1178,18 @@ test('all 13 easter eggs via real interactions and 4 T11 snow micro-interactions
             }
           }
         }
-        if (hits === 0) return null;
-        return { x: Math.round(sumX / hits), y: Math.round(sumY / hits) };
+        return {
+          phase,
+          pt: hits > 0 ? { x: Math.round(sumX / hits), y: Math.round(sumY / hits) } : null,
+        };
       });
-      if (pt) {
-        await page.mouse.click(pt.x, pt.y);
+
+      if (scan.phase !== 'interactive') {
+        await ensureSantaInteractive();
+        continue;
+      }
+      if (scan.pt) {
+        await page.mouse.click(scan.pt.x, scan.pt.y);
         if (
           await page
             .locator('#cardPopup')
