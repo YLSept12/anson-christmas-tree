@@ -1,4 +1,10 @@
-import type { OrnamentColor, OrnamentType, PublicOrnament } from '@anson-tree/shared';
+import type {
+  OrnamentColor,
+  OrnamentType,
+  PublicOrnament,
+  SantaMode,
+  SantaPhase,
+} from '@anson-tree/shared';
 import { ChristmasScene } from './legacy/scene/index.js';
 import type {
   QualityTier,
@@ -8,6 +14,8 @@ import type {
   SceneMountOptions,
   ScenePickResult,
   ScenePreviewOptions,
+  SceneSantaBlessingClaim,
+  SceneSantaLaunchOptions,
   SceneTimeOfDayOptions,
   SnowLevel,
   ThemeId,
@@ -77,8 +85,17 @@ class ChristmasSceneFacade implements SceneFacade {
     if (options.snowLevel !== undefined) {
       this.inner.setSnowLevel(options.snowLevel);
     }
+    if (options.moonDateMs !== undefined) {
+      this.inner.setMoonDate(options.moonDateMs);
+    }
+    if (options.isHolidayWindow !== undefined) {
+      this.inner.setSantaHolidayWindow(options.isHolidayWindow);
+    }
     if (options.onLowFps) {
       this.inner.onLowFps = options.onLowFps;
+    }
+    if (options.onSantaEvent) {
+      this.inner.onSantaEvent = options.onSantaEvent;
     }
     if (options.startEntryMode) {
       this.inner.startEntryMode();
@@ -380,9 +397,30 @@ class ChristmasSceneFacade implements SceneFacade {
     this.inner.shootingStar(options);
   }
 
-  launchSanta(): void {
+  launchSanta(options?: SceneSantaLaunchOptions): void {
     if (this.disposed) return;
-    this.inner.launchSanta();
+    this.inner.launchSanta(options);
+  }
+
+  setSantaHolidayWindow(isHoliday: boolean): void {
+    if (this.disposed) return;
+    this.inner.setSantaHolidayWindow(isHoliday);
+  }
+
+  setSantaPaused(paused: boolean): void {
+    if (this.disposed) return;
+    this.inner.setSantaPaused(paused);
+  }
+
+  claimSantaBlessing(): SceneSantaBlessingClaim {
+    if (this.disposed) {
+      return {
+        claimed: false,
+        mode: 'regular',
+        moonPhaseLabel: this.inner.moonPhaseInfo?.label ?? '满月',
+      };
+    }
+    return this.inner.claimSantaBlessing();
   }
 
   characterWave(): void {
@@ -504,6 +542,12 @@ class ChristmasSceneFacade implements SceneFacade {
       spruceAssetLoaded: Boolean(extras.spruceAssetLoaded),
       sleighLoaded: Boolean(extras.santaRig?.loaded),
       reindeerLegWeightCount,
+      santaPhase: (this.inner.santaMachine?.phase ?? 'idle') as SantaPhase,
+      santaMode: (this.inner.santaMachine?.mode ?? 'regular') as SantaMode,
+      santaInteractive: this.inner.santaMachine?.phase === 'interactive',
+      santaFlightCount: this.inner.santaMachine?.flightCount ?? 0,
+      moonPhaseLabel: this.inner.moonPhaseInfo?.label ?? '',
+      moonVisibility: this.inner._moonVisibility ?? 1,
       shootingBounds,
     };
   }

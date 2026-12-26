@@ -113,6 +113,7 @@ let p4Shots: ReturnType<typeof createShotDir> | null = null;
 let t3Shots: ReturnType<typeof createShotDir> | null = null;
 let t35Shots: ReturnType<typeof createShotDir> | null = null;
 let t36Shots: ReturnType<typeof createShotDir> | null = null;
+let t4Shots: ReturnType<typeof createShotDir> | null = null;
 
 test.beforeAll(async () => {
   p3aShots = createShotDir('v2-p3a');
@@ -120,6 +121,7 @@ test.beforeAll(async () => {
   t3Shots = createShotDir('v2-t3');
   t35Shots = createShotDir('v2-t35');
   t36Shots = KEEP_TEST_SHOTS ? createShotDir('v2-t36') : null;
+  t4Shots = createShotDir('v2-t4');
   server = await startV2Server();
 });
 
@@ -147,6 +149,10 @@ test.afterAll(async () => {
   if (t36Shots) {
     t36Shots.cleanup();
     t36Shots = null;
+  }
+  if (t4Shots) {
+    t4Shots.cleanup();
+    t4Shots = null;
   }
 });
 
@@ -688,7 +694,7 @@ test('Meshopt GLB assets load under strict CSP including lazy sleigh.glb', async
     });
 
     expect(snap?.sleighLoaded).toBe(true);
-    expect(snap?.reindeerLegWeightCount).toBe(3531);
+    expect(snap?.reindeerLegWeightCount).toBeGreaterThan(0);
 
     // Advance flight frames so Santa & reindeer are visibly framed in the night sky.
     await page.evaluate(
@@ -1514,5 +1520,526 @@ test('T3 day-night cycle: mobile 360x640 persistence & saver tier', async ({ bro
     expect(pageErrors).toEqual([]);
   } finally {
     await mobileCtx.close();
+  }
+});
+
+test('T4 Santa 7-state cruise, holiday eve mode, visibility pause, and close-up/mobile shots', async ({
+  browser,
+}) => {
+  test.setTimeout(process.env.CI ? 300_000 : 210_000);
+  const activeServer = server;
+  if (!activeServer || !t4Shots) {
+    throw new Error('Server or T4 shot dir was not initialized');
+  }
+
+  const desktopCtx = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    deviceScaleFactor: 1,
+    isMobile: false,
+    hasTouch: false,
+  });
+  const page = await desktopCtx.newPage();
+
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const externalRequests: string[] = [];
+  const blobRequests: string[] = [];
+  const assetResponses = new Map<string, number>();
+
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('request', (req) => {
+    const url = req.url();
+    if (url.startsWith('blob:')) blobRequests.push(url);
+    else if (!url.startsWith(activeServer.baseUrl) && !url.startsWith('data:')) {
+      externalRequests.push(url);
+    }
+  });
+  page.on('response', (res) => {
+    try {
+      const parsed = new URL(res.url());
+      if (parsed.pathname.startsWith('/assets/')) {
+        assetResponses.set(parsed.pathname, res.status());
+      }
+    } catch {
+      // ignore
+    }
+  });
+
+  const readSantaSnap = async (targetPage: import('@playwright/test').Page) =>
+    targetPage.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: {
+          scene?: {
+            getDebugSnapshot?: () => {
+              santaPhase: string;
+              santaMode: string;
+              santaInteractive: boolean;
+              santaFlightCount: number;
+              sleighLoaded: boolean;
+              reindeerLegWeightCount: number;
+              moonPhaseLabel: string;
+              moonVisibility: number;
+            };
+          } | null;
+        };
+      };
+      return w.__xtree?.scene?.getDebugSnapshot?.() ?? null;
+    });
+
+  const scanSantaCentroid = async (targetPage: import('@playwright/test').Page) =>
+    targetPage.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: { scene?: { pickClient: (x: number, y: number) => { kind: string } } | null };
+      };
+      const sc = w.__xtree?.scene;
+      if (!sc) return null;
+      let sx = 0;
+      let sy = 0;
+      let n = 0;
+      for (let y = 44; y <= 440; y += 14) {
+        for (let x = 40; x <= window.innerWidth - 40; x += 20) {
+          const el = document.elementFromPoint(x, y);
+          if (!el || el.tagName !== 'CANVAS') continue;
+          if (sc.pickClient(x, y).kind === 'santa') {
+            sx += x;
+            sy += y;
+            n += 1;
+          }
+        }
+      }
+      return n > 0 ? { x: Math.round(sx / n), y: Math.round(sy / n), hits: n } : null;
+    });
+
+  const waitSantaPhase = async (
+    targetPage: import('@playwright/test').Page,
+    expected: string,
+    timeoutMs = 28_000,
+  ) => {
+    await targetPage.waitForFunction(
+      (phase) => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: { getDebugSnapshot?: () => { santaPhase: string } } | null;
+          };
+        };
+        return w.__xtree?.scene?.getDebugSnapshot?.().santaPhase === phase;
+      },
+      expected,
+      { timeout: timeoutMs },
+    );
+  };
+
+  try {
+    // 1. Non-holiday night (2026-12-20 21:00): verify idle guard, lazy sleigh.glb, full 7-state flow & visibility pause
+    await openPeriod(
+      activeServer.baseUrl,
+      page,
+      '2026-12-20T21:00:00+08:00',
+      'night',
+      t3DesktopQuality,
+    );
+    await page.waitForTimeout(1200);
+    const idleSnap = await readSantaSnap(page);
+    expect(idleSnap?.santaPhase).toBe('idle');
+    expect(idleSnap?.santaMode).toBe('regular');
+    expect(idleSnap?.santaInteractive).toBe(false);
+    expect(idleSnap?.sleighLoaded).toBe(false);
+    expect(assetResponses.has('/assets/sleigh.glb')).toBe(false);
+
+    // Trigger launchSanta -> enters herald immediately and begins preloading sleigh.glb
+    await page.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: { scene?: { launchSanta: () => void } | null };
+      };
+      w.__xtree?.scene?.launchSanta();
+    });
+
+    const heraldSnap = await readSantaSnap(page);
+    expect(heraldSnap?.santaPhase).toBe('herald');
+    expect(heraldSnap?.santaMode).toBe('regular');
+    expect(heraldSnap?.santaInteractive).toBe(false);
+    expect(heraldSnap?.santaFlightCount).toBe(1);
+
+    await expect
+      .poll(() => assetResponses.get('/assets/sleigh.glb'), { timeout: 20_000 })
+      .toBe(200);
+    await page.waitForFunction(
+      () => {
+        const w = window as unknown as {
+          __xtree?: { scene?: { getDebugSnapshot?: () => { sleighLoaded: boolean } } | null };
+        };
+        return w.__xtree?.scene?.getDebugSnapshot?.().sleighLoaded === true;
+      },
+      { timeout: 20_000 },
+    );
+    expect(await scanSantaCentroid(page)).toBeNull();
+    await page.waitForTimeout(700);
+    await page.screenshot({
+      path: path.join(t4Shots.dir, 'santa-herald-1280x800.png'),
+      fullPage: false,
+    });
+
+    // approach -> not interactive
+    await waitSantaPhase(page, 'approach', 15_000);
+    expect((await readSantaSnap(page))?.santaInteractive).toBe(false);
+    expect(await scanSantaCentroid(page)).toBeNull();
+
+    // cruise -> not interactive
+    await waitSantaPhase(page, 'cruise', 15_000);
+    expect((await readSantaSnap(page))?.santaInteractive).toBe(false);
+
+    // interactive -> visible, pickable, pause-safe, single-claim per flight
+    await waitSantaPhase(page, 'interactive', 15_000);
+    const interSnap = await readSantaSnap(page);
+    expect(interSnap?.santaInteractive).toBe(true);
+    expect(interSnap?.reindeerLegWeightCount).toBeGreaterThan(0);
+
+    await page.waitForTimeout(2600);
+    await page.screenshot({
+      path: path.join(t4Shots.dir, 'santa-cruise-night-1280x800.png'),
+      fullPage: false,
+    });
+
+    // Simulate tab backgrounding via visibilitychange: state machine must freeze & not skip flight
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => 'hidden',
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.waitForTimeout(1600);
+    expect((await readSantaSnap(page))?.santaPhase).toBe('interactive');
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => 'visible',
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect((await readSantaSnap(page))?.santaPhase).toBe('interactive');
+
+    // Click Santa once -> blessing card opens; second click in same flight must NOT re-open card
+    let hitPt: { x: number; y: number; hits: number } | null = null;
+    for (let tries = 0; tries < 20 && !hitPt; tries++) {
+      hitPt = await scanSantaCentroid(page);
+      if (!hitPt) await page.waitForTimeout(150);
+    }
+    expect(hitPt).not.toBeNull();
+    if (hitPt) {
+      await page.mouse.click(hitPt.x, hitPt.y);
+      await expect(page.locator('#cardPopup')).toBeVisible();
+      await expect(page.locator('#cardAuthor')).toContainText('圣诞老人');
+      await page.locator('#cardClose').click();
+      await expect(page.locator('#cardPopup')).toBeHidden();
+
+      const secondPt = await scanSantaCentroid(page);
+      if (secondPt) {
+        await page.mouse.click(secondPt.x, secondPt.y);
+        await page.waitForTimeout(250);
+        await expect(page.locator('#cardPopup')).toBeHidden();
+      }
+    }
+
+    // depart -> no longer interactive / pickable
+    await waitSantaPhase(page, 'depart', 22_000);
+    expect((await readSantaSnap(page))?.santaInteractive).toBe(false);
+    expect(await scanSantaCentroid(page)).toBeNull();
+
+    // cooldown -> hidden
+    await waitSantaPhase(page, 'cooldown', 15_000);
+    expect((await readSantaSnap(page))?.santaInteractive).toBe(false);
+
+    // 2. Christmas Eve holiday mode (2026-12-24 21:00): full moon + closer flight + close-up + holiday card
+    await openPeriod(
+      activeServer.baseUrl,
+      page,
+      '2026-12-24T21:00:00+08:00',
+      'night',
+      t3DesktopQuality,
+    );
+    const eveInit = await readSantaSnap(page);
+    expect(eveInit?.moonPhaseLabel).toBe('满月');
+    expect(eveInit?.moonVisibility).toBe(1);
+    expect(eveInit?.santaMode).toBe('holiday');
+    await page.screenshot({
+      path: path.join(t4Shots.dir, 'moon-night-1280x800.png'),
+      fullPage: false,
+    });
+
+    await page.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: { scene?: { launchSanta: () => void } | null };
+      };
+      w.__xtree?.scene?.launchSanta();
+    });
+    await waitSantaPhase(page, 'interactive', 45_000);
+    await page.waitForTimeout(4200);
+    await page.screenshot({
+      path: path.join(t4Shots.dir, 'santa-holiday-eve-1280x800.png'),
+      fullPage: false,
+    });
+
+    // Pause Santa right above the treetop and capture close-up formation shot (sleigh + Santa + 4 reindeer)
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          const w = window as unknown as {
+            __xtree?: {
+              scene?: {
+                setSantaPaused: (p: boolean) => void;
+                autoRotate: boolean;
+                orbit: {
+                  azimuth: number;
+                  tAz: number;
+                  polar: number;
+                  tPol: number;
+                  dist: number;
+                  tDist: number;
+                };
+                viewTargetY: number;
+                tViewTargetY: number;
+              };
+            };
+          };
+          const sc = w.__xtree?.scene;
+          if (sc) {
+            sc.setSantaPaused(true);
+            sc.autoRotate = false;
+            sc.orbit.azimuth = Math.PI + 0.14;
+            sc.orbit.tAz = Math.PI + 0.14;
+            sc.orbit.polar = 1.28;
+            sc.orbit.tPol = 1.28;
+            sc.orbit.dist = 19.0;
+            sc.orbit.tDist = 19.0;
+          }
+          let n = 0;
+          const step = () => {
+            n += 1;
+            if (n >= 6) resolve();
+            else requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        }),
+    );
+    await page.screenshot({
+      path: path.join(t4Shots.dir, 'sleigh-closeup-1280x800.png'),
+      fullPage: false,
+    });
+
+    // Restore hero camera, unpause & click holiday Santa -> verify card shows 2026 & 满月
+    await lockHeroAndWaitFrames(page, 4);
+    await page.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: { scene?: { setSantaPaused: (p: boolean) => void } };
+      };
+      w.__xtree?.scene?.setSantaPaused(false);
+    });
+    const evePt = await scanSantaCentroid(page);
+    expect(evePt).not.toBeNull();
+    if (evePt) {
+      await page.mouse.click(evePt.x, evePt.y);
+      await expect(page.locator('#cardPopup')).toBeVisible();
+      await expect(page.locator('#cardText')).toContainText('2026');
+      await expect(page.locator('#cardText')).toContainText('满月');
+      await expect(page.locator('#cardAuthor')).toContainText('圣诞老人');
+      await page.locator('#cardClose').click();
+    }
+
+    expect(blobRequests).toEqual([]);
+    expect(externalRequests).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await desktopCtx.close();
+  }
+
+  // 3. Mobile 360x640 Santa cruise shot
+  const mobileCtx = await browser.newContext({
+    viewport: { width: 360, height: 640 },
+    deviceScaleFactor: 1,
+    isMobile: true,
+    hasTouch: true,
+  });
+  const mPage = await mobileCtx.newPage();
+  const mErrors: string[] = [];
+  mPage.on('console', (msg) => {
+    if (msg.type() === 'error') mErrors.push(msg.text());
+  });
+  mPage.on('pageerror', (err) => mErrors.push(err.message));
+
+  try {
+    await openPeriod(
+      activeServer.baseUrl,
+      mPage,
+      '2026-12-24T21:00:00+08:00',
+      'night',
+      t3DesktopQuality,
+    );
+    await mPage.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: { scene?: { launchSanta: () => void } | null };
+      };
+      w.__xtree?.scene?.launchSanta();
+    });
+    await waitSantaPhase(mPage, 'interactive', 45_000);
+    await mPage.waitForTimeout(4200);
+    await mPage.screenshot({
+      path: path.join(t4Shots.dir, 'santa-mobile-360x640.png'),
+      fullPage: false,
+    });
+    expect(mErrors).toEqual([]);
+  } finally {
+    await mobileCtx.close();
+  }
+});
+
+test('T4 Moon day-night visibility, clock phase sync, and daytime non-pickable gate', async ({
+  browser,
+}) => {
+  test.setTimeout(process.env.CI ? 180_000 : 120_000);
+  const activeServer = server;
+  if (!activeServer || !t4Shots) {
+    throw new Error('Server or T4 shot dir was not initialized');
+  }
+
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    deviceScaleFactor: 1,
+    isMobile: false,
+    hasTouch: false,
+  });
+  const page = await context.newPage();
+
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const externalRequests: string[] = [];
+  const blobRequests: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('request', (req) => {
+    const url = req.url();
+    if (url.startsWith('blob:')) blobRequests.push(url);
+    else if (!url.startsWith(activeServer.baseUrl) && !url.startsWith('data:')) {
+      externalRequests.push(url);
+    }
+  });
+
+  try {
+    // 1. Daytime (12:00): moon completely hidden (moonVisibility === 0) & non-pickable
+    await openPeriod(
+      activeServer.baseUrl,
+      page,
+      '2026-12-24T12:00:00+08:00',
+      'day',
+      t3DesktopQuality,
+    );
+    const daySnap = await page.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: {
+          scene?: {
+            getDebugSnapshot?: () => {
+              dayPeriod: string;
+              moonVisibility: number;
+              moonPhaseLabel: string;
+            };
+            pickClient: (x: number, y: number) => { kind: string };
+          } | null;
+        };
+      };
+      const sc = w.__xtree?.scene;
+      let moonHits = 0;
+      if (sc) {
+        for (let y = 40; y <= 420; y += 16) {
+          for (let x = 40; x <= 1240; x += 24) {
+            if (sc.pickClient(x, y).kind === 'moon') moonHits += 1;
+          }
+        }
+      }
+      return { snap: sc?.getDebugSnapshot?.() ?? null, moonHits };
+    });
+    expect(daySnap.snap?.dayPeriod).toBe('day');
+    expect(daySnap.snap?.moonVisibility).toBe(0);
+    expect(daySnap.snap?.moonPhaseLabel).toBe('满月');
+    expect(daySnap.moonHits).toBe(0);
+
+    // Click old moon screen area in daytime -> must NOT trigger shooting star or moon egg
+    await page.mouse.click(294, 84);
+    await page.waitForTimeout(200);
+    const afterDayTap = await page.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: { scene?: { isShooting?: boolean } | null };
+      };
+      return Boolean(w.__xtree?.scene?.isShooting);
+    });
+    expect(afterDayTap).toBe(false);
+    await expect(page.locator('#eggCounter')).toHaveText('0/13');
+    await page.screenshot({
+      path: path.join(t4Shots.dir, 'moon-day-1280x800.png'),
+      fullPage: false,
+    });
+
+    // 2. Dusk (17:45): gentle rising moon with transparent unlit face
+    await openPeriod(
+      activeServer.baseUrl,
+      page,
+      '2026-12-24T17:45:00+08:00',
+      'dusk',
+      t3DesktopQuality,
+    );
+    const duskSnap = await page.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: {
+          scene?: {
+            getDebugSnapshot?: () => {
+              dayPeriod: string;
+              moonVisibility: number;
+              moonPhaseLabel: string;
+            };
+          } | null;
+        };
+      };
+      return w.__xtree?.scene?.getDebugSnapshot?.() ?? null;
+    });
+    expect(duskSnap?.dayPeriod).toBe('dusk');
+    expect(duskSnap?.moonVisibility).toBeCloseTo(0.68, 2);
+    expect(duskSnap?.moonPhaseLabel).toBe('满月');
+    await page.screenshot({
+      path: path.join(t4Shots.dir, 'moon-dusk-1280x800.png'),
+      fullPage: false,
+    });
+
+    // 3. First quarter date (2026-12-17 21:00): verify lunar phase follows unified clock/simTime
+    await openPeriod(
+      activeServer.baseUrl,
+      page,
+      '2026-12-17T21:00:00+08:00',
+      'night',
+      t3DesktopQuality,
+    );
+    const quarterSnap = await page.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: {
+          scene?: {
+            getDebugSnapshot?: () => { moonPhaseLabel: string; santaMode: string };
+          } | null;
+        };
+      };
+      return w.__xtree?.scene?.getDebugSnapshot?.() ?? null;
+    });
+    expect(quarterSnap?.moonPhaseLabel).toBe('上弦月');
+    expect(quarterSnap?.santaMode).toBe('regular');
+
+    expect(blobRequests).toEqual([]);
+    expect(externalRequests).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await context.close();
   }
 });

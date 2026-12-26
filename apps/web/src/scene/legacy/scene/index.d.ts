@@ -2,12 +2,17 @@ import type {
   DayNightState,
   OrnamentColor,
   OrnamentType,
+  SantaMachineState,
+  SantaMode,
   TimeOfDayMode,
 } from '@anson-tree/shared';
 import type {
   InternalPickKind,
   QualityTier,
   SceneCaptureOptions,
+  SceneSantaBlessingClaim,
+  SceneSantaEvent,
+  SceneSantaLaunchOptions,
   SnowLevel,
   ThemeId,
   TreeLightMode,
@@ -98,6 +103,12 @@ export class ChristmasScene {
   isMobile: boolean;
   treeLightUniforms?: { uIgnite: { value: number } };
   onLowFps?: (currentQuality: QualityTier) => void;
+  onSantaEvent?: (event: SceneSantaEvent) => void;
+  santaMachine: SantaMachineState;
+  santaHolidayWindow: boolean;
+  santaPaused: boolean;
+  moonPhaseInfo?: { readonly label: string } | null;
+  _moonVisibility: number;
 
   animate(): void;
   resize(): void;
@@ -132,7 +143,10 @@ export class ChristmasScene {
   rainbowWave(): void;
   sparkleAt(theta: number, height: number, radius: number): void;
   shootingStar(opts?: Record<string, unknown>): void;
-  launchSanta(): void;
+  launchSanta(opts?: SceneSantaLaunchOptions): void;
+  setSantaHolidayWindow(isHoliday: boolean): void;
+  setSantaPaused(paused: boolean): void;
+  claimSantaBlessing(): SceneSantaBlessingClaim;
   characterWave(): void;
   mailboxCelebrate(): void;
   setCandleMode(on: boolean): void;

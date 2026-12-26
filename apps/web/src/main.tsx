@@ -5,6 +5,8 @@ import {
   type ClockSnapshot,
   getAutoTimeHour,
   getClockSnapshot,
+  getFestivalClock,
+  getNowMs,
   startClockSync,
 } from './core/clock.js';
 import { HINT_BROWSE } from './core/constants.js';
@@ -28,6 +30,7 @@ import {
   showHint,
   switchQuality,
   syncMusicState,
+  syncSceneClockState,
   themeId,
   timeMode,
   webglFailed,
@@ -86,8 +89,19 @@ if (canvas) {
       snowLevel: initialSnow,
       timeMode: initialTimeMode,
       hour: initialHour,
+      moonDateMs: getNowMs(),
+      isHolidayWindow: getFestivalClock().isHolidayWindow,
       startEntryMode: true,
       onLowFps: handleLowFps,
+      onSantaEvent: (ev) => {
+        if (ev.type === 'herald') {
+          music.playSleighBells(ev.mode === 'holiday' ? 0.8 : 0.65, 'herald');
+        } else if (ev.type === 'pass' || ev.type === 'treetop-pulse') {
+          music.playSleighBells(ev.mode === 'holiday' ? 1.0 : 0.85, 'pass');
+        } else if (ev.type === 'depart') {
+          music.playSleighBells(0.55, 'depart');
+        }
+      },
     });
   } catch (err) {
     console.error('WebGL init failed', err);
@@ -97,18 +111,17 @@ if (canvas) {
 
 bindRuntime(scene, music);
 startClockSync(lifecycleAbort.signal, () => {
+  syncSceneClockState(false);
   if (timeMode.value === 'auto') {
     applyTimeOfDay({ instant: false });
   }
 });
 
 let triggerShakeEgg: (msg: string) => void = () => {};
-let scheduleSanta: (delayMs: number) => void = () => {};
 
 if (canvas && scene) {
   const hooks = attachSceneInteractions(canvas, scene, music, lifecycleAbort.signal);
   triggerShakeEgg = hooks.triggerShakeEgg;
-  scheduleSanta = hooks.scheduleSanta;
 }
 
 // Poll scene.ready once shaders compile & first frame paints
@@ -141,7 +154,6 @@ const doEnter = (): void => {
   showHint(HINT_BROWSE);
   void music.start('snow').then(syncMusicState);
   syncMusicState();
-  scheduleSanta(2500);
 };
 
 // Skip entry screen after a quality-tier reload

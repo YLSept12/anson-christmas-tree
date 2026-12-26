@@ -3,6 +3,8 @@ import type {
   OrnamentColor,
   OrnamentType,
   PublicOrnament,
+  SantaMode,
+  SantaPhase,
   TimeOfDayMode,
 } from '@anson-tree/shared';
 
@@ -50,13 +52,31 @@ export interface SceneCaptureOptions {
   readonly subtitle?: string;
 }
 
+export interface SceneSantaEvent {
+  readonly type: 'herald' | 'pass' | 'depart' | 'treetop-pulse';
+  readonly mode: SantaMode;
+}
+
+export interface SceneSantaLaunchOptions {
+  readonly holiday?: boolean;
+}
+
+export interface SceneSantaBlessingClaim {
+  readonly claimed: boolean;
+  readonly mode: SantaMode;
+  readonly moonPhaseLabel: string;
+}
+
 export interface SceneMountOptions {
   readonly theme?: ThemeId;
   readonly snowLevel?: SnowLevel;
   readonly timeMode?: TimeOfDayMode;
   readonly hour?: number;
+  readonly moonDateMs?: number;
+  readonly isHolidayWindow?: boolean;
   readonly startEntryMode?: boolean;
   readonly onLowFps?: (currentQuality: QualityTier) => void;
+  readonly onSantaEvent?: (event: SceneSantaEvent) => void;
 }
 
 export interface SceneTimeOfDayOptions {
@@ -97,6 +117,12 @@ export interface SceneDebugSnapshot {
   readonly spruceAssetLoaded: boolean;
   readonly sleighLoaded: boolean;
   readonly reindeerLegWeightCount: number;
+  readonly santaPhase: SantaPhase;
+  readonly santaMode: SantaMode;
+  readonly santaInteractive: boolean;
+  readonly santaFlightCount: number;
+  readonly moonPhaseLabel: string;
+  readonly moonVisibility: number;
   readonly shootingBounds: {
     readonly startY: number;
     readonly endY: number;
@@ -169,7 +195,10 @@ export interface SceneFacade {
   rainbowWave(): void;
   sparkleAt(theta: number, height: number, radius: number): void;
   shootingStar(options?: Record<string, unknown>): void;
-  launchSanta(): void;
+  launchSanta(options?: SceneSantaLaunchOptions): void;
+  setSantaHolidayWindow(isHoliday: boolean): void;
+  setSantaPaused(paused: boolean): void;
+  claimSantaBlessing(): SceneSantaBlessingClaim;
   characterWave(): void;
   mailboxCelebrate(): void;
   spinSnowman(): boolean;

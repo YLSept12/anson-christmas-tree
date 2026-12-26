@@ -23,7 +23,7 @@ import type {
 } from '../scene/types.js';
 import { applyThemeCss, themeById } from '../theme/themes.js';
 import { fetchMe, fetchOrnaments } from './api.js';
-import { getAutoTimeHour, getFestivalClock, syncClockFromServer } from './clock.js';
+import { getAutoTimeHour, getFestivalClock, getNowMs, syncClockFromServer } from './clock.js';
 import { EGG_KEYS, HINT_BROWSE, MASCOT_LINES, PHOTO_URL_RE } from './constants.js';
 import {
   loadBoxUnlocked,
@@ -97,13 +97,23 @@ let pushedPhotoHistory = false;
 let autoResumeTimer: ReturnType<typeof setTimeout> | null = null;
 let eggCelebrateTimer: ReturnType<typeof setTimeout> | null = null;
 let unsubscribeMusicState: (() => void) | null = null;
+let lastSyncedMoonDateKey: string | null = null;
 
 const MASCOT_COOLDOWN_MS = 1200;
+
+export function syncSceneClockState(force = false): void {
+  const clock = getFestivalClock();
+  activeScene?.setSantaHolidayWindow(clock.isHolidayWindow);
+  if (!force && lastSyncedMoonDateKey === clock.dateKey) return;
+  lastSyncedMoonDateKey = clock.dateKey;
+  activeScene?.setMoonDate(getNowMs());
+}
 
 export function bindRuntime(scene: SceneFacade | null, music: MusicEngine): void {
   unsubscribeMusicState?.();
   activeScene = scene;
   activeMusic = music;
+  lastSyncedMoonDateKey = null;
   unsubscribeMusicState = music.onStateChange(syncMusicState);
   syncMusicState();
   if (scene) {
@@ -111,6 +121,7 @@ export function bindRuntime(scene: SceneFacade | null, music: MusicEngine): void
     treeLightMode.value = scene.treeLightMode;
   }
   applyTimeOfDay({ instant: true });
+  syncSceneClockState(true);
 }
 
 export function isCabinFocusing(): boolean {
@@ -720,6 +731,7 @@ export async function refreshVisitorMe(signal?: AbortSignal): Promise<VisitorMeR
     if (sync.simChanged || timeMode.value === 'auto') {
       applyTimeOfDay({ instant: sync.simActivated || sync.simChanged });
     }
+    syncSceneClockState(true);
     return me;
   } catch {
     return null;
