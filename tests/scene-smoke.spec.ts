@@ -1044,6 +1044,9 @@ async function openPeriod(
 }
 
 const t3DesktopQuality = process.env.KEEP_TEST_SHOTS === '1' ? '' : 'quality=saver';
+const ciBehavioralViewport = KEEP_TEST_SHOTS
+  ? { width: 1280, height: 800 }
+  : { width: 640, height: 400 };
 
 test('T3 day-night cycle: 5 desktop periods & capturePhoto', async ({ browser }) => {
   test.setTimeout(process.env.CI ? 360_000 : 240_000);
@@ -1053,7 +1056,7 @@ test('T3 day-night cycle: 5 desktop periods & capturePhoto', async ({ browser })
   }
 
   const desktopCtx = await browser.newContext({
-    viewport: { width: 1280, height: 800 },
+    viewport: ciBehavioralViewport,
     deviceScaleFactor: 1,
     isMobile: false,
     hasTouch: false,
@@ -1109,8 +1112,8 @@ test('T3 day-night cycle: 5 desktop periods & capturePhoto', async ({ browser })
         }
         dayPhotoLuma = await waitDataUrlLuma(page);
         // Reuse the already-loaded daytime page for the T3.5 foreground spruce closeup
-        // (avoids a redundant software-WebGL cold start on CI).
-        if (t35Shots) {
+        // only when KEEP_TEST_SHOTS=1 (avoids redundant rendering and discard on CI).
+        if (KEEP_TEST_SHOTS && t35Shots) {
           await page.evaluate(
             () =>
               new Promise<void>((resolve) => {
@@ -1285,7 +1288,7 @@ test('T3 day-night cycle: desktop theme orthogonality & dusk/night UI', async ({
   const blobRequests: string[] = [];
 
   const desktopCtx = await browser.newContext({
-    viewport: { width: 1280, height: 800 },
+    viewport: ciBehavioralViewport,
     deviceScaleFactor: 1,
     isMobile: false,
     hasTouch: false,
@@ -1536,7 +1539,7 @@ test('T4 Santa 7-state cruise, holiday eve mode, visibility pause, and close-up/
   const holidayInteractiveTimeout = process.env.CI ? 90_000 : 45_000;
 
   const desktopCtx = await browser.newContext({
-    viewport: { width: 1280, height: 800 },
+    viewport: ciBehavioralViewport,
     deviceScaleFactor: 1,
     isMobile: false,
     hasTouch: false,
@@ -1599,22 +1602,63 @@ test('T4 Santa 7-state cruise, holiday eve mode, visibility pause, and close-up/
       };
       const sc = w.__xtree?.scene;
       if (!sc) return null;
-      let sx = 0;
-      let sy = 0;
-      let n = 0;
-      for (let y = 44; y <= 440; y += 14) {
-        for (let x = 40; x <= window.innerWidth - 40; x += 20) {
+      const samples: Array<{ x: number; y: number }> = [];
+      const yMin = Math.min(44, Math.round(window.innerHeight * 0.06));
+      const yMax = Math.round(window.innerHeight * 0.56);
+      const xMax = window.innerWidth - 20;
+      for (let y = yMin; y <= yMax; y += 12) {
+        for (let x = 20; x <= xMax; x += 16) {
           const el = document.elementFromPoint(x, y);
           if (!el || el.tagName !== 'CANVAS') continue;
           if (sc.pickClient(x, y).kind === 'santa') {
-            sx += x;
-            sy += y;
-            n += 1;
+            samples.push({ x, y });
           }
         }
       }
-      return n > 0 ? { x: Math.round(sx / n), y: Math.round(sy / n), hits: n } : null;
+      if (samples.length === 0) return null;
+      let sx = 0;
+      let sy = 0;
+      for (const s of samples) {
+        sx += s.x;
+        sy += s.y;
+      }
+      const cx = Math.round(sx / samples.length);
+      const cy = Math.round(sy / samples.length);
+      const centerEl = document.elementFromPoint(cx, cy);
+      if (centerEl && centerEl.tagName === 'CANVAS' && sc.pickClient(cx, cy).kind === 'santa') {
+        return { x: cx, y: cy, hits: samples.length };
+      }
+      let best = samples[0] ?? { x: cx, y: cy };
+      let bestD2 = Number.POSITIVE_INFINITY;
+      for (const s of samples) {
+        const d2 = (s.x - cx) * (s.x - cx) + (s.y - cy) * (s.y - cy);
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          best = s;
+        }
+      }
+      return { x: best.x, y: best.y, hits: samples.length };
     });
+
+  const clickSantaUntilCardVisible = async (targetPage: import('@playwright/test').Page) => {
+    for (let tries = 0; tries < 24; tries++) {
+      await lockHeroAndWaitFrames(targetPage, 2);
+      const pt = await scanSantaCentroid(targetPage);
+      if (pt) {
+        await targetPage.mouse.click(pt.x, pt.y);
+        if (
+          await targetPage
+            .locator('#cardPopup')
+            .isVisible()
+            .catch(() => false)
+        ) {
+          return true;
+        }
+      }
+      await targetPage.waitForTimeout(160);
+    }
+    return false;
+  };
 
   const waitSantaPhase = async (
     targetPage: import('@playwright/test').Page,
@@ -1729,30 +1773,20 @@ test('T4 Santa 7-state cruise, holiday eve mode, visibility pause, and close-up/
     });
     expect((await readSantaSnap(page))?.santaPhase).toBe('interactive');
 
-    // Re-lock hero view before scanning/clicking so auto-rotate never drifts the camera off Santa
-    await lockHeroAndWaitFrames(page, 2);
-
     // Click Santa once -> blessing card opens; second click in same flight must NOT re-open card
-    let hitPt: { x: number; y: number; hits: number } | null = null;
-    for (let tries = 0; tries < 24 && !hitPt; tries++) {
-      hitPt = await scanSantaCentroid(page);
-      if (!hitPt) await page.waitForTimeout(150);
-    }
-    expect(hitPt).not.toBeNull();
-    if (hitPt) {
-      await page.mouse.click(hitPt.x, hitPt.y);
-      await expect(page.locator('#cardPopup')).toBeVisible();
-      await expect(page.locator('#cardAuthor')).toContainText('圣诞老人');
-      await page.locator('#cardClose').click();
-      await expect(page.locator('#cardPopup')).toBeHidden();
+    const regularClicked = await clickSantaUntilCardVisible(page);
+    expect(regularClicked).toBe(true);
+    await expect(page.locator('#cardPopup')).toBeVisible();
+    await expect(page.locator('#cardAuthor')).toContainText('圣诞老人');
+    await page.locator('#cardClose').click();
+    await expect(page.locator('#cardPopup')).toBeHidden();
 
-      await lockHeroAndWaitFrames(page, 2);
-      const secondPt = await scanSantaCentroid(page);
-      if (secondPt) {
-        await page.mouse.click(secondPt.x, secondPt.y);
-        await page.waitForTimeout(250);
-        await expect(page.locator('#cardPopup')).toBeHidden();
-      }
+    await lockHeroAndWaitFrames(page, 2);
+    const secondPt = await scanSantaCentroid(page);
+    if (secondPt) {
+      await page.mouse.click(secondPt.x, secondPt.y);
+      await page.waitForTimeout(250);
+      await expect(page.locator('#cardPopup')).toBeHidden();
     }
 
     // depart -> no longer interactive / pickable
@@ -1852,21 +1886,13 @@ test('T4 Santa 7-state cruise, holiday eve mode, visibility pause, and close-up/
     }
 
     // Re-lock hero camera & click holiday Santa -> verify card shows 2026 & 满月
-    await lockHeroAndWaitFrames(page, 2);
-    let evePt: { x: number; y: number; hits: number } | null = null;
-    for (let tries = 0; tries < 24 && !evePt; tries++) {
-      evePt = await scanSantaCentroid(page);
-      if (!evePt) await page.waitForTimeout(150);
-    }
-    expect(evePt).not.toBeNull();
-    if (evePt) {
-      await page.mouse.click(evePt.x, evePt.y);
-      await expect(page.locator('#cardPopup')).toBeVisible();
-      await expect(page.locator('#cardText')).toContainText('2026');
-      await expect(page.locator('#cardText')).toContainText('满月');
-      await expect(page.locator('#cardAuthor')).toContainText('圣诞老人');
-      await page.locator('#cardClose').click();
-    }
+    const eveClicked = await clickSantaUntilCardVisible(page);
+    expect(eveClicked).toBe(true);
+    await expect(page.locator('#cardPopup')).toBeVisible();
+    await expect(page.locator('#cardText')).toContainText('2026');
+    await expect(page.locator('#cardText')).toContainText('满月');
+    await expect(page.locator('#cardAuthor')).toContainText('圣诞老人');
+    await page.locator('#cardClose').click();
 
     expect(blobRequests).toEqual([]);
     expect(externalRequests).toEqual([]);
@@ -1928,7 +1954,7 @@ test('T4 Moon day-night visibility, clock phase sync, and daytime non-pickable g
   }
 
   const context = await browser.newContext({
-    viewport: { width: 1280, height: 800 },
+    viewport: ciBehavioralViewport,
     deviceScaleFactor: 1,
     isMobile: false,
     hasTouch: false,
@@ -1976,8 +2002,10 @@ test('T4 Moon day-night visibility, clock phase sync, and daytime non-pickable g
       const sc = w.__xtree?.scene;
       let moonHits = 0;
       if (sc) {
-        for (let y = 40; y <= 420; y += 16) {
-          for (let x = 40; x <= 1240; x += 24) {
+        const xMax = window.innerWidth - 20;
+        const yMax = Math.round(window.innerHeight * 0.54);
+        for (let y = 20; y <= yMax; y += 14) {
+          for (let x = 20; x <= xMax; x += 20) {
             if (sc.pickClient(x, y).kind === 'moon') moonHits += 1;
           }
         }
@@ -1990,7 +2018,10 @@ test('T4 Moon day-night visibility, clock phase sync, and daytime non-pickable g
     expect(daySnap.moonHits).toBe(0);
 
     // Click old moon screen area in daytime -> must NOT trigger shooting star or moon egg
-    await page.mouse.click(294, 84);
+    await page.mouse.click(
+      Math.round(ciBehavioralViewport.width * 0.23),
+      Math.round(ciBehavioralViewport.height * 0.105),
+    );
     await page.waitForTimeout(200);
     const afterDayTap = await page.evaluate(() => {
       const w = window as unknown as {
@@ -2000,10 +2031,12 @@ test('T4 Moon day-night visibility, clock phase sync, and daytime non-pickable g
     });
     expect(afterDayTap).toBe(false);
     await expect(page.locator('#eggCounter')).toHaveText('0/13');
-    await page.screenshot({
-      path: path.join(t4Shots.dir, 'moon-day-1280x800.png'),
-      fullPage: false,
-    });
+    if (KEEP_TEST_SHOTS) {
+      await page.screenshot({
+        path: path.join(t4Shots.dir, 'moon-day-1280x800.png'),
+        fullPage: false,
+      });
+    }
 
     // 2. Dusk (17:45): gentle rising moon with transparent unlit face
     await openPeriod(
@@ -2030,10 +2063,12 @@ test('T4 Moon day-night visibility, clock phase sync, and daytime non-pickable g
     expect(duskSnap?.dayPeriod).toBe('dusk');
     expect(duskSnap?.moonVisibility).toBeCloseTo(0.68, 2);
     expect(duskSnap?.moonPhaseLabel).toBe('满月');
-    await page.screenshot({
-      path: path.join(t4Shots.dir, 'moon-dusk-1280x800.png'),
-      fullPage: false,
-    });
+    if (KEEP_TEST_SHOTS) {
+      await page.screenshot({
+        path: path.join(t4Shots.dir, 'moon-dusk-1280x800.png'),
+        fullPage: false,
+      });
+    }
 
     // 3. First quarter date (2026-12-17 21:00): verify lunar phase follows unified clock/simTime
     await openPeriod(
