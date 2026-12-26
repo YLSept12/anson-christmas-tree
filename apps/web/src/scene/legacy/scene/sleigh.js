@@ -1,14 +1,23 @@
-// 3D Santa sleigh, seated Santa Claus & 4 leaping reindeer formation.
+// 3D Santa sleigh, seated Santa Claus & 4 leaping reindeer formation driven by
+// the unified 7-state Santa cruise state machine (`@anson-tree/shared`).
 // Lazily loads /assets/sleigh.glb via shared loadGLB() (zero blob: URLs) on
-// first launchSanta() call so first-load request/byte budgets stay untouched.
+// entering `herald` so first-load request/byte budgets stay untouched and the
+// full CC0 model is ready before `approach` begins.
 import * as THREE from 'three';
+import {
+  getSantaFlightProgress,
+  getSantaModeConfig,
+  getSantaPhaseProgress,
+  isSantaVisiblePhase,
+  stepSantaState,
+} from '@anson-tree/shared';
 import { registerEnvMaterial, physical } from './pbr.js';
 import { glowSprite, dotTexture } from './textures.js';
 import { loadGLB, disposeObjectGeometries, disposeObjectResources } from './meshLoader.js';
 import { ASSET_URLS } from '../../assets.js';
+import { TREE } from './tree.js';
 
-export const SANTA_FLIGHT_DUR = 18;
-export const SANTA_Z = -22;
+export const SANTA_Z = -20;
 
 // 2x2 flying wedge (total formation length ~6.4 m along +X)
 const DEER_SLOTS = [
@@ -19,14 +28,15 @@ const DEER_SLOTS = [
 ];
 
 // Local anchor coordinates relative to each ReindeerMaster origin (Three.js space, scaled 0.86)
-const DEER_NECK_LOCAL = new THREE.Vector3(0.28, 0.16, 0.0);
-const DEER_NOSE_LOCAL = new THREE.Vector3(0.6851, 0.1598, 0.1352);
+const DEER_NECK_LOCAL = new THREE.Vector3(0.2507, 0.1754, -0.0389);
+const DEER_NOSE_LOCAL = new THREE.Vector3(0.6882, 0.1395, 0.1353);
 
 // Real-time GPU dual-joint gallop pivots (Three.js space, scaled 0.86)
-const FRONT_PIVOT = [0.0969, -0.1548];
+const FRONT_PIVOT = [0.1013, -0.1548];
 const FRONT_KNEE_Y = -0.4472;
-const BACK_PIVOT = [-0.5012, -0.1204];
+const BACK_PIVOT = [-0.4998, -0.1204];
 const BACK_HOCK_Y = -0.4214;
+
 const GALLOP_VERTEX_DECL = /* glsl */`
 attribute vec4 aLegW;
 uniform float uGallopPhase;
@@ -46,11 +56,12 @@ void deerCalcAngles(vec3 p, out float hipA, out float hipX, out float hipY, out 
   hipY=mix(${FRONT_PIVOT[1].toFixed(4)},${BACK_PIVOT[1].toFixed(4)},tB);
   kneeY=mix(${FRONT_KNEE_Y.toFixed(4)},${BACK_HOCK_Y.toFixed(4)},tB);
 }`;
+
 function createDeerGallopMaterial(baseMat, initialPhase) {
   const mat = baseMat.clone();
   mat.vertexColors = false;
   const phaseUniform = { value: initialPhase };
-  mat.customProgramCacheKey = () => 'reindeer-gallop-v1';
+  mat.customProgramCacheKey = () => 'reindeer-gallop-v2';
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uGallopPhase = phaseUniform;
     sh.vertexShader = sh.vertexShader
@@ -63,9 +74,115 @@ function createDeerGallopMaterial(baseMat, initialPhase) {
   return { mat, phaseUniform };
 }
 
+// Smooth 3D spline routes for regular vs Dec 24-25 holiday flights.
+// Both sweep from far back-left horizon, arch gracefully past the moon and hero
+// tree (closer & lower on Dec 24-25), then bank away into distant mountains.
+const FLIGHT_CURVES = {
+  regular: new THREE.CatmullRomCurve3(
+    [
+      new THREE.Vector3(-38, 10.2, -44),
+      new THREE.Vector3(-22, 8.4, -28),
+      new THREE.Vector3(-11, 7.7, -20.5),
+      new THREE.Vector3(0.5, 7.35, -18.0),
+      new THREE.Vector3(12, 7.8, -20.5),
+      new THREE.Vector3(24, 8.9, -31),
+      new THREE.Vector3(40, 11.2, -48),
+    ],
+    false,
+    'catmullrom',
+    0.5,
+  ),
+  holiday: new THREE.CatmullRomCurve3(
+    [
+      new THREE.Vector3(-34, 9.6, -40),
+      new THREE.Vector3(-18, 7.6, -22),
+      new THREE.Vector3(-8.5, 6.75, -14.5),
+      new THREE.Vector3(0.0, 6.35, -11.8),
+      new THREE.Vector3(9.5, 6.85, -14.5),
+      new THREE.Vector3(21, 8.1, -26),
+      new THREE.Vector3(36, 10.6, -46),
+    ],
+    false,
+    'catmullrom',
+    0.5,
+  ),
+};
+
+// Monotone non-uniform speed curve: brisk approach/depart, unhurried glide near moon & tree.
+function easeFlightU(u) {
+  const c = Math.max(0, Math.min(1, u));
+  return Math.max(0, Math.min(1, c + 0.075 * Math.sin(Math.PI * 2 * c)));
+}
+
 const _wPos = new THREE.Vector3();
 const _prevPos = new THREE.Vector3();
 const _tmpV = new THREE.Vector3();
+const _curvePos = new THREE.Vector3();
+const _curveTan = new THREE.Vector3();
+const _tanPrev = new THREE.Vector3();
+const _tanNext = new THREE.Vector3();
+const _heraldPos = new THREE.Vector3();
+const _camFwd = new THREE.Vector3();
+const _camRight = new THREE.Vector3();
+const _camUp = new THREE.Vector3();
+
+// ---------- Warm-gold breathing herald starlight near the moon ----------
+function createHeraldStar(ctx) {
+  const group = new THREE.Group();
+  group.name = 'santa-herald-star';
+  group.visible = false;
+
+  const core = glowSprite(0xfff5d8, 1.35, 0.92);
+  const halo = glowSprite(0xffcb70, 3.6, 0.56);
+  const rayH = glowSprite(0xffe7b0, 1.0, 0.65);
+  rayH.scale.set(3.4, 0.24, 1);
+  const rayV = glowSprite(0xffe7b0, 1.0, 0.52);
+  rayV.scale.set(0.24, 2.5, 1);
+
+  const sprites = [core, halo, rayH, rayV];
+  for (const sp of sprites) {
+    sp.material.fog = false;
+    sp.renderOrder = 3;
+    group.add(sp);
+  }
+  ctx.scene.add(group);
+  return { group, core, halo, rayH, rayV, sprites };
+}
+
+function updateHeraldStar(ctx, herald, t, phaseProgress, mode) {
+  if (!herald) return;
+  const env = Math.sin(Math.max(0, Math.min(1, phaseProgress)) * Math.PI);
+  const breathe = 0.78 + 0.22 * Math.sin(t * 7.2);
+  const boost = mode === 'holiday' ? 1.18 : 1.0;
+  const alpha = env * breathe;
+
+  // Anchor slightly below-right of the moon (or upper-left sky if moon hidden in day)
+  if (ctx.moonGroup) {
+    _heraldPos.copy(ctx.moonGroup.position).sub(ctx.camera.position);
+    const dist = Math.max(12, _heraldPos.length());
+    _heraldPos.normalize().multiplyScalar(Math.min(44, dist * 0.74));
+    ctx.camera.getWorldDirection(_camFwd);
+    _camRight.crossVectors(_camFwd, THREE.Object3D.DEFAULT_UP).normalize();
+    _camUp.crossVectors(_camRight, _camFwd).normalize();
+    herald.group.position
+      .copy(ctx.camera.position)
+      .add(_heraldPos)
+      .addScaledVector(_camRight, 2.4)
+      .addScaledVector(_camUp, -1.35);
+  } else {
+    herald.group.position.set(-16, 10.4, -30);
+  }
+
+  herald.group.visible = alpha > 0.01;
+  herald.core.scale.setScalar((1.15 + 0.45 * breathe) * boost);
+  herald.core.material.opacity = Math.min(1, alpha * 0.96);
+  herald.halo.scale.setScalar((3.2 + 0.9 * breathe) * boost);
+  herald.halo.material.opacity = alpha * 0.54;
+  herald.rayH.scale.set((3.0 + 1.1 * breathe) * boost, 0.24 * boost, 1);
+  herald.rayH.material.opacity = alpha * 0.62;
+  herald.rayV.scale.set(0.24 * boost, (2.2 + 0.8 * breathe) * boost, 1);
+  herald.rayV.material.opacity = alpha * 0.5;
+}
 
 // ---------- Delicate warm-gold stardust particle trail (ring buffer) ----------
 function createStardustTrail(ctx) {
@@ -198,7 +315,7 @@ function createStardustTrail(ctx) {
       this.geo.getAttribute('aAlpha').needsUpdate = true;
       this.geo.getAttribute('aSize').needsUpdate = true;
     },
-    update(group, t, dt, fade, pxPerUnit) {
+    update(group, t, dt, fade, pxPerUnit, rateMul = 1) {
       this.mat.uniforms.uTime.value = t;
       this.mat.uniforms.uPxPerUnit.value = pxPerUnit;
       this.mat.uniforms.uGlobalFade.value = fade;
@@ -207,7 +324,7 @@ function createStardustTrail(ctx) {
         return;
       }
       this.points.visible = true;
-      const rate = isSaver ? 9 : 16;
+      const rate = (isSaver ? 9 : 16) * rateMul;
       this.acc += dt * rate;
       while (this.acc >= 1) {
         this.acc -= 1;
@@ -229,7 +346,7 @@ function createStardustTrail(ctx) {
         this.pos[i * 3 + 1] += this.vel[i * 3 + 1] * dt;
         this.pos[i * 3 + 2] += this.vel[i * 3 + 2] * dt;
         this.vel[i * 3 + 1] += 0.04 * dt;
-        this.alpha[i] = Math.pow(1 - k, 1.45) * 0.42;
+        this.alpha[i] = Math.pow(1 - k, 1.45) * 0.44;
       }
       this.geo.getAttribute('position').needsUpdate = true;
       this.geo.getAttribute('aAlpha').needsUpdate = true;
@@ -238,7 +355,7 @@ function createStardustTrail(ctx) {
   };
 }
 
-// ---------- Lightweight fallback while GLTFLoader + sleigh.glb stream in ----------
+// ---------- Lightweight fallback if sleigh.glb ever fails to load ----------
 function buildFallbackGroup() {
   const g = new THREE.Group();
   g.name = 'sleigh-fallback';
@@ -268,23 +385,21 @@ function buildFallbackGroup() {
 // ---------- Tune GLB PBR materials for quiet winter night sky ----------
 function tuneMaterial(mat, kind) {
   if (!mat) return;
-  // Subtle albedo-mapped emissive floor preserves rich texture hues at z=-22
-  // without washing out or turning dark silhouettes into black blobs.
   if (mat.map) {
     mat.map.colorSpace = THREE.SRGBColorSpace;
     mat.emissiveMap = mat.map;
     mat.emissive = new THREE.Color(0xffffff);
-    mat.emissiveIntensity = kind === 'deer' ? 0.28 : kind === 'santa' ? 0.32 : 0.26;
+    mat.emissiveIntensity = kind === 'deer' ? 0.30 : kind === 'santa' ? 0.34 : 0.28;
   } else {
     mat.emissive = new THREE.Color(0x281812);
     mat.emissiveIntensity = 0.20;
   }
   if (kind === 'sleigh') {
-    mat.envMapIntensity = 1.05;
+    mat.envMapIntensity = 1.1;
   } else if (kind === 'santa') {
     mat.envMapIntensity = 0.55;
   } else {
-    mat.envMapIntensity = 0.55;
+    mat.envMapIntensity = 0.52;
   }
   mat.side = THREE.DoubleSide;
   mat.transparent = false;
@@ -294,7 +409,7 @@ function tuneMaterial(mat, kind) {
 }
 
 // ---------- Build delicate antique gold curved reins ----------
-function buildReins(leftAnchor, rightAnchor, deerEntries) {
+function buildReins(sleighPos, leftAnchor, rightAnchor, deerEntries) {
   const matGold = physical({
     color: 0xdab464,
     metalness: 0.92,
@@ -325,17 +440,19 @@ function buildReins(leftAnchor, rightAnchor, deerEntries) {
   const nLL = neckPos(leadL);
   const nLR = neckPos(leadR);
 
-  // Outer harness traces (cleared cleanly outside fluffy white winter mane) + steering reins
-  addCurve(leftAnchor.clone().add(new THREE.Vector3(0.55, -0.22, -0.26)), nRL.clone().add(new THREE.Vector3(-0.02, -0.14, -0.24)), 0.14, 0.011);
-  addCurve(rightAnchor.clone().add(new THREE.Vector3(0.55, -0.22, 0.26)), nRR.clone().add(new THREE.Vector3(-0.02, -0.14, 0.24)), 0.14, 0.011);
-  addCurve(nRL.clone().add(new THREE.Vector3(0.02, -0.14, -0.24)), nLL.clone().add(new THREE.Vector3(-0.02, -0.14, -0.22)), 0.09, 0.010);
-  addCurve(nRR.clone().add(new THREE.Vector3(0.02, -0.14, 0.24)), nLR.clone().add(new THREE.Vector3(-0.02, -0.14, 0.22)), 0.09, 0.010);
+  // Outer harness traces from sleigh prow sides to rear deer & onward to lead deer
+  const prowL = sleighPos.clone().add(new THREE.Vector3(0.92, -0.18, -0.34));
+  const prowR = sleighPos.clone().add(new THREE.Vector3(0.92, -0.18, 0.34));
+  addCurve(prowL, nRL.clone().add(new THREE.Vector3(-0.02, -0.14, -0.22)), 0.14, 0.011);
+  addCurve(prowR, nRR.clone().add(new THREE.Vector3(-0.02, -0.14, 0.22)), 0.14, 0.011);
+  addCurve(nRL.clone().add(new THREE.Vector3(0.02, -0.14, -0.22)), nLL.clone().add(new THREE.Vector3(-0.02, -0.14, -0.20)), 0.09, 0.010);
+  addCurve(nRR.clone().add(new THREE.Vector3(0.02, -0.14, 0.22)), nLR.clone().add(new THREE.Vector3(-0.02, -0.14, 0.20)), 0.09, 0.010);
 
-  // Steering lines from sleigh dashboard/driver hands to all 4 deer
-  addCurve(leftAnchor, nRL, 0.10, 0.008);
-  addCurve(rightAnchor, nRR, 0.10, 0.008);
-  addCurve(leftAnchor, nLL, 0.18, 0.007);
-  addCurve(rightAnchor, nLR, 0.18, 0.007);
+  // Steering lines directly from Santa's left/right gloved hands to left/right deer
+  addCurve(leftAnchor, nRL, 0.12, 0.008);
+  addCurve(rightAnchor, nRR, 0.12, 0.008);
+  addCurve(leftAnchor, nLL, 0.20, 0.007);
+  addCurve(rightAnchor, nLR, 0.20, 0.007);
 
   return { group, matGold };
 }
@@ -350,7 +467,6 @@ function buildLoadedRig(ctx, gltf) {
   const group = new THREE.Group();
   group.name = 'sleigh-cc0-rig';
 
-  // Detach SleighRoot cleanly into our rig group
   sleighRoot.parent && sleighRoot.parent.remove(sleighRoot);
   sleighRoot.traverse((o) => {
     if (o.isMesh) {
@@ -362,14 +478,13 @@ function buildLoadedRig(ctx, gltf) {
   });
   group.add(sleighRoot);
 
-  // Locate lantern & reins anchors exported from Blender
   sleighRoot.updateMatrixWorld(true);
   const lanternObj = sleighRoot.getObjectByName('LanternAnchor');
   const reinsLObj = sleighRoot.getObjectByName('ReinsLeftAnchor');
   const reinsRObj = sleighRoot.getObjectByName('ReinsRightAnchor');
-  const lanternPos = lanternObj ? lanternObj.position.clone().add(sleighRoot.position) : new THREE.Vector3(-0.73, 0.66, 0);
-  const reinsL = reinsLObj ? reinsLObj.position.clone().add(sleighRoot.position) : new THREE.Vector3(-1.57, 0.14, -0.22);
-  const reinsR = reinsRObj ? reinsRObj.position.clone().add(sleighRoot.position) : new THREE.Vector3(-1.57, 0.14, 0.22);
+  const lanternPos = lanternObj ? lanternObj.position.clone().add(sleighRoot.position) : new THREE.Vector3(-0.71, 0.68, 0);
+  const reinsL = reinsLObj ? reinsLObj.position.clone().add(sleighRoot.position) : new THREE.Vector3(-1.60, 0.42, -0.24);
+  const reinsR = reinsRObj ? reinsRObj.position.clone().add(sleighRoot.position) : new THREE.Vector3(-1.60, 0.42, 0.24);
 
   // Hanging vintage warm-amber lantern visual + short-radius local PointLight
   const lanternCore = new THREE.Mesh(
@@ -391,14 +506,12 @@ function buildLoadedRig(ctx, gltf) {
   const isSaver = ctx.q && ctx.q.name === 'saver';
   let lanternLight = null;
   if (!isSaver) {
-    // Short-radius warm amber light illuminating Santa, gold scrollwork & rear deer
     lanternLight = new THREE.PointLight(0xffbd66, 3.2, 7.5, 1.8);
     lanternLight.castShadow = false;
     lanternLight.position.set(lanternPos.x, lanternPos.y + 0.12, lanternPos.z + 0.32);
     group.add(lanternLight);
   }
 
-  // Clone single ReindeerMaster geometry into 4 staggered galloping deer
   deerMaster.parent && deerMaster.parent.remove(deerMaster);
   let deerMeshRef = null;
   deerMaster.traverse((o) => {
@@ -407,7 +520,6 @@ function buildLoadedRig(ctx, gltf) {
   let hasLegWeights = false;
   if (deerMeshRef) {
     const geo = deerMeshRef.geometry;
-    // Move baked linear 4-leg weight attribute out of `color` so vertex colors never tint fur.
     if (geo && geo.attributes && geo.attributes.color) {
       geo.setAttribute('aLegW', geo.attributes.color);
       geo.deleteAttribute('color');
@@ -475,11 +587,9 @@ function buildLoadedRig(ctx, gltf) {
     deerEntries.push({ holder, basePos, slot, gallopUniform });
   }
 
-  // Delicate antique gold reins connecting sleigh to all 4 deer
-  const reins = buildReins(reinsL, reinsR, deerEntries);
+  const reins = buildReins(sleighRoot.position, reinsL, reinsR, deerEntries);
   group.add(reins.group);
 
-  // If GLB ever carries AnimationClips, wire an AnimationMixer with staggered phase offsets
   const mixers = [];
   if (Array.isArray(gltf.animations) && gltf.animations.length > 0) {
     const clip = gltf.animations.find((a) => /gallop|run/i.test(a.name)) || gltf.animations[0];
@@ -514,6 +624,7 @@ export function createSantaRig(ctx) {
   const group = new THREE.Group();
   group.name = 'santa-sleigh';
   group.visible = false;
+  group.rotation.order = 'YZX';
 
   // Roomy invisible hitbox covering the full ~6.5m formation for easy tapping
   const hit = new THREE.Mesh(
@@ -528,6 +639,7 @@ export function createSantaRig(ctx) {
   group.add(fallback.group);
 
   const trail = createStardustTrail(ctx);
+  const herald = createHeraldStar(ctx);
   ctx.scene.add(group);
 
   ctx.santa = group;
@@ -537,6 +649,7 @@ export function createSantaRig(ctx) {
     group,
     hit,
     trail,
+    herald,
     active: fallback,
     loadedRig: null,
     loading: false,
@@ -546,8 +659,6 @@ export function createSantaRig(ctx) {
   };
   ctx.santaRig = rig;
 
-  // Truly lazy load via shared loadGLB() with cache disabled (buildLoadedRig mutates
-  // node hierarchy and remaps COLOR_0 -> aLegW on the loaded sleigh rig directly).
   rig.loading = true;
   (async () => {
     try {
@@ -572,7 +683,6 @@ export function createSantaRig(ctx) {
       rig.loaded = true;
       animateRigPose(rig, ctx.elapsed || 0, 0, 1.0);
     } catch (err) {
-      // Soft fail: keep lightweight fallback rig without blocking scene or throwing
       console.warn('[sleigh] GLB lazy load failed, using fallback:', err && err.message);
     } finally {
       rig.loading = false;
@@ -620,43 +730,125 @@ function animateRigPose(rig, t, dt, fade) {
   }
 }
 
-export function updateSantaRig(ctx, t, dt) {
-  if (!ctx.santaState) {
-    if (ctx.santaRig && ctx.santaRig.trail) ctx.santaRig.trail.points.visible = false;
+function hideRig(rig) {
+  if (!rig) return;
+  rig.group.visible = false;
+  if (rig.trail) rig.trail.points.visible = false;
+  if (rig.herald) rig.herald.group.visible = false;
+  rig.hasPrevPos = false;
+}
+
+export function updateSantaRig(ctx, t, dt, stateDt = dt) {
+  if (!ctx.santaMachine) return;
+
+  const step = stepSantaState(ctx.santaMachine, stateDt, {
+    active: !ctx.entryMode,
+    paused: Boolean(ctx.santaPaused),
+    isHolidayWindow: Boolean(ctx.santaHolidayWindow),
+    random: Math.random,
+  });
+  ctx.santaMachine = step.state;
+  const st = step.state;
+  const ev = step.events;
+
+  // Dispatch phase transition events (preload on herald, sleigh bells, holiday treetop pulse)
+  if (ev.enteredHerald) {
+    createSantaRig(ctx);
+    if (typeof ctx.onSantaEvent === 'function') {
+      ctx.onSantaEvent({ type: 'herald', mode: st.mode });
+    }
+  }
+  if (ev.enteredInteractive && typeof ctx.onSantaEvent === 'function') {
+    ctx.onSantaEvent({ type: 'pass', mode: st.mode });
+  }
+  if (ev.enteredDepart && typeof ctx.onSantaEvent === 'function') {
+    ctx.onSantaEvent({ type: 'depart', mode: st.mode });
+  }
+  if (ev.treetopPulse) {
+    ctx.pulseLights();
+    const count = ctx.quality === 'saver' ? 42 : 84;
+    if (typeof ctx.burst === 'function') {
+      ctx.burst(
+        new THREE.Vector3(0, TREE.topY + 0.55, 0),
+        [0xffdfa0, 0xfff2cc, 0xe8ba62],
+        count,
+        1.35,
+        2.6,
+        0.068,
+        -0.82,
+      );
+    }
+    if (typeof ctx.onSantaEvent === 'function') {
+      ctx.onSantaEvent({ type: 'treetop-pulse', mode: st.mode });
+    }
+  }
+
+  // Idle / cooldown: keep completely hidden and NEVER construct or fetch sleigh.glb in idle!
+  if (st.phase === 'idle' || st.phase === 'cooldown') {
+    hideRig(ctx.santaRig);
     return;
   }
+
   const rig = ctx.santaRig || createSantaRig(ctx);
-  const age = t - ctx.santaState.born;
-  const dur = ctx.santaState.dur;
-  if (age > dur) {
+
+  // Herald: sleigh stays hidden while sleigh.glb preloads; warm-gold starlight breathes near moon.
+  if (st.phase === 'herald') {
     rig.group.visible = false;
     if (rig.trail) rig.trail.points.visible = false;
     rig.hasPrevPos = false;
-    ctx.santaState = null;
+    updateHeraldStar(ctx, rig.herald, t, getSantaPhaseProgress(st), st.mode);
     return;
   }
 
-  const u = Math.max(0, Math.min(1, age / dur));
-  const x = -30 + u * 60;
-  // Glides cleanly below countdown text and above tree topper star across viewports
-  const y = 7.3 + Math.sin(u * Math.PI) * 1.3;
-  const z = SANTA_Z; // Contract: strictly -22
+  if (rig.herald) rig.herald.group.visible = false;
+  if (!isSantaVisiblePhase(st.phase)) {
+    hideRig(rig);
+    return;
+  }
 
-  const dxdu = 60;
-  const dydu = Math.cos(u * Math.PI) * Math.PI * 1.3;
-  const pitch = Math.atan2(dydu, dxdu) * 0.85;
-  const roll = Math.sin(t * 0.85) * 0.028;
+  // Visible flight phases: approach -> cruise -> interactive -> depart along smooth 3D spline
+  const cfg = getSantaModeConfig(st.mode);
+  const curve = FLIGHT_CURVES[st.mode] || FLIGHT_CURVES.regular;
+  const rawU = getSantaFlightProgress(st);
+  const s = easeFlightU(rawU);
 
-  // Smooth off-screen scale fade (keeps GLB PBR materials opaque & depth-sorted)
-  const fadeIn = Math.min(1, Math.max(0, age / 0.8));
-  const fadeOut = Math.min(1, Math.max(0, (dur - age) / 0.85));
-  const fade = fadeIn * fadeOut;
-  const sEase = 0.01 + 0.99 * (fade * fade * (3 - 2 * fade));
+  curve.getPointAt(s, _curvePos);
+  curve.getTangentAt(s, _curveTan);
+
+  const yaw = Math.atan2(-_curveTan.z, _curveTan.x);
+  const horizLen = Math.hypot(_curveTan.x, _curveTan.z);
+  const pitch = Math.atan2(_curveTan.y, Math.max(1e-4, horizLen)) * 0.85;
+
+  // Natural gentle banking into spline turns
+  const s0 = Math.max(0, s - 0.018);
+  const s1 = Math.min(1, s + 0.018);
+  curve.getTangentAt(s0, _tanPrev);
+  curve.getTangentAt(s1, _tanNext);
+  const y0 = Math.atan2(-_tanPrev.z, _tanPrev.x);
+  const y1 = Math.atan2(-_tanNext.z, _tanNext.x);
+  let dYaw = y1 - y0;
+  if (dYaw > Math.PI) dYaw -= Math.PI * 2;
+  if (dYaw < -Math.PI) dYaw += Math.PI * 2;
+  const bankRoll = THREE.MathUtils.clamp(dYaw * 0.85, -0.22, 0.22) + Math.sin(t * 0.9) * 0.022;
+
+  // Smooth fade & perspective scale during approach and depart
+  const phaseP = getSantaPhaseProgress(st);
+  let fade = 1.0;
+  let distScale = 1.0;
+  if (st.phase === 'approach') {
+    const sm = phaseP * phaseP * (3 - 2 * phaseP);
+    fade = sm;
+    distScale = 0.22 + 0.78 * sm;
+  } else if (st.phase === 'depart') {
+    const sm = 1 - phaseP * phaseP * (3 - 2 * phaseP);
+    fade = sm;
+    distScale = 0.20 + 0.80 * sm;
+  }
 
   rig.group.visible = true;
-  rig.group.position.set(x, y, z);
-  rig.group.rotation.set(roll, 0, pitch);
-  rig.group.scale.setScalar(sEase);
+  rig.group.position.copy(_curvePos);
+  rig.group.rotation.set(bankRoll, yaw, pitch, 'YZX');
+  rig.group.scale.setScalar(distScale * cfg.scale);
   rig.group.updateMatrixWorld(true);
 
   animateRigPose(rig, t, dt, fade);
@@ -668,5 +860,12 @@ export function updateSantaRig(ctx, t, dt) {
   }
   rig.lastPos.copy(rig.group.position);
 
-  rig.trail.update(rig.group, t, dt, fade, ctx.pxPerUnit || 1200);
+  rig.trail.update(
+    rig.group,
+    t,
+    dt,
+    fade,
+    ctx.pxPerUnit || 1200,
+    st.mode === 'holiday' ? 1.25 : 1.0,
+  );
 }

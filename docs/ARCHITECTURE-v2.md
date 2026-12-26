@@ -30,7 +30,7 @@ v2 在**完整保留 v1 全部功能、3D 画面、13 个彩蛋、4 套主题与
 | 管理员认证 | **Passkey 主力** + **主密码兜底** + **SSH `admin:reset`** | 首次启动一步设置 ≥8 位主密码即可进入管理台；支持绑定手机 + 电脑多把 Passkey 无密码一键登录；微信内置浏览器等不支持 WebAuthn 环境自动折叠 Passkey、直出主密码表单；密码哈希采用 Node 24 原生 `crypto.scrypt` 并严格限流（5 次/15 分钟）；session 使用 `HttpOnly + Secure + SameSite=Strict` Cookie、登录自动清理过期会话并校验 `Origin`/`Sec-Fetch-Site`；服务端提供 `admin:reset` CLI 命令作 SSH 终极兜底 |
 | 访客身份 | 服务端签发 `HttpOnly` 设备 Cookie | 设 `SameSite=Lax`（兼容微信聊天跳转首跳携带 Cookie）；装饰/信件配额与答题通过令牌绑定其上，替代客户端自造 `deviceId`；通过轻量接口回显 `{ canDecorate, maxTier, remainingQuota }`，绝不向前端暴露原始 `deviceId` |
 | 质量与测试 | Vitest + Playwright + Biome + `tsc --noEmit` | Vitest 覆盖领域单测与 Hono `app.request()` 路由集成；Playwright 覆盖 `360×640 / 390×844 / 430×932 / 1280×800` 跨平台结构化视觉基线、首屏网络预算门禁、13/13 彩蛋、4 项微交互、CDP 虚拟 Passkey 与移动触控仿真 |
-| CI/CD | GitHub Actions | `typecheck → Biome → Vitest → Playwright（含浏览器缓存） → 构建镜像推 GHCR`；生产服务器仅执行 `docker compose pull && docker compose up -d` |
+| CI/CD | GitHub Actions | `verify (typecheck / Biome / Vitest / build) → 4 路并行 E2E 矩阵（admin / ui / scene / interactions，含 Playwright 缓存） → 构建镜像推 GHCR`；生产服务器仅执行 `docker compose pull && docker compose up -d` |
 | 部署架构 | 单台小 VPS + Docker Compose（`caddy` + `app`） | `caddy` 负责自动 HTTPS、`encode zstd gzip`（排除 SSE）、清洗伪造 `X-Forwarded-For`，并配 healthcheck、`init: true`、`stop_grace_period`、日志轮转与资源限额；`app` 基于 `node:24-slim`（Debian glibc，避免 native addon 在 Alpine 下编译问题），配 healthcheck、`init: true`、`stop_grace_period`、日志轮转与 CPU/内存上限；密钥走 `.env`，应用侧设 `TRUST_PROXY=1` |
 | 备份与迁移 | 每晚 `sqlite3 .backup` / `VACUUM INTO` + `photos/` 归档上传对象存储 | 可选 Litestream 持续流式备份；阶段 4 提供幂等 `JSON → SQLite` 迁移脚本，无损承接 v1 线上装饰、信件、相片与题库 |
 
@@ -50,7 +50,8 @@ anson-christmas-tree/
 │           ├── schemas.ts      # Zod 请求/响应/配置校验 schema
 │           ├── tiers.ts        # 答题得分 → 允许挂载高度档位纯算法
 │           ├── festival.ts     # Asia/Shanghai 年度循环节日时钟纯算法
-│           └── day-night.ts    # 5 时段连续昼夜权重与大气参数纯算法
+│           ├── day-night.ts    # 5 时段连续昼夜权重与大气参数纯算法
+│           └── santa.ts        # 圣诞老人 7 态完整巡游状态机（普通/节日共用）
 ├── apps/
 │   ├── server/                 # Node 24 + Hono + SQLite 单体后端
 │   │   └── src/

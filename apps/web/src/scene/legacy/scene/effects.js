@@ -1,8 +1,9 @@
 // One-shot visual effects: bursts, fireworks, golden rain, shooting star,
 // Santa fly-by. Each one is self-cleaning.
 import * as THREE from 'three';
+import { launchSantaState } from '@anson-tree/shared';
 import { glowSprite, dotTexture } from './textures.js';
-import { createSantaRig, SANTA_FLIGHT_DUR } from './sleigh.js';
+import { createSantaRig } from './sleigh.js';
 import { surfacePoint, TREE } from './tree.js';
 
 export function burst(ctx, position, colors, count = 130, speed = 3.2, life = 1.7, size = 0.09, gravity = -2.4) {
@@ -364,11 +365,20 @@ export function updateShootingStar(ctx, t) {
   }
 }
 
-export function launchSanta(ctx) {
-    if (ctx.santaState) return;
-    if (!ctx.santaRig) createSantaRig(ctx);
-    ctx.santa.visible = true;
-    ctx.santaState = { born: ctx.elapsed, dur: SANTA_FLIGHT_DUR };
+export function launchSanta(ctx, opts = {}) {
+  if (!ctx || ctx.disposed || !ctx.santaMachine) return;
+  const launchOpts = {
+    isHolidayWindow: Boolean(ctx.santaHolidayWindow),
+    ...(opts && opts.holiday !== undefined ? { holiday: Boolean(opts.holiday) } : {}),
+  };
+  const res = launchSantaState(ctx.santaMachine, launchOpts);
+  ctx.santaMachine = res.state;
+  if (res.events.enteredHerald) {
+    createSantaRig(ctx);
+    if (typeof ctx.onSantaEvent === 'function') {
+      ctx.onSantaEvent({ type: 'herald', mode: res.state.mode });
+    }
   }
+}
 
 

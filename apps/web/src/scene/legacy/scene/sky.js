@@ -69,11 +69,14 @@ export function updateMoonPhase(ctx, date = new Date()) {
   return info;
 }
 
-export function updateMoonTheme(ctx, rimColor, snowTopColor) {
+export function updateMoonTheme(ctx, rimColor, snowTopColor, duskWeight = 0) {
   if (!ctx.moonUniforms) return;
   const tint = ctx.moonUniforms.uTint.value;
   if (snowTopColor && rimColor) {
     tint.copy(snowTopColor).lerp(rimColor, 0.22).lerp(new THREE.Color(0xf4f0e6), 0.45);
+  }
+  if (duskWeight > 0.001) {
+    tint.lerp(new THREE.Color(0xfcecd0), Math.min(1, duskWeight) * 0.45);
   }
   if (ctx.moonHalo && rimColor) {
     ctx.moonHalo.material.color.copy(rimColor).lerp(new THREE.Color(0xf5f2ea), 0.55);
@@ -325,12 +328,13 @@ export function buildSky(ctx) {
     uEarthshine: { value: new THREE.Color(0x1f3660) },
     uIllum: { value: initialPhase.illumination },
     uVisibility: { value: 1 },
+    uDaylight: { value: 0 },
   };
   const moonMat = new THREE.ShaderMaterial({
     uniforms: ctx.moonUniforms,
     fog: false,
     transparent: true,
-    depthWrite: true,
+    depthWrite: false,
     vertexShader: `varying vec3 vLocalN;
       void main() {
         vLocalN = normalize(normal);
@@ -343,7 +347,9 @@ export function buildSky(ctx) {
       uniform vec3 uEarthshine;
       uniform float uIllum;
       uniform float uVisibility;
+      uniform float uDaylight;
       void main() {
+        if (uVisibility <= 0.005) discard;
         vec3 n = normalize(vLocalN);
         // Planar camera-facing disk projection eliminates polar pinching and seams.
         vec2 diskUv = clamp(n.xy * 0.495 + 0.5, 0.0, 1.0);
@@ -370,11 +376,13 @@ export function buildSky(ctx) {
         float rimTerm = smoothstep(-0.06, 0.25, ndlSmooth) * (1.0 - smoothstep(0.25, 0.85, ndlSmooth));
         vec3 litColor = albedo * uTint * (0.76 + 0.34 * diffuse) * limb * (1.08 - 0.14 * rimTerm);
         // Quiet blue earthshine lets the dark limb rest gently inside the night sky.
+        // Under twilight/daylight (uDaylight > 0), fade the unlit face completely transparent
+        // so the sky never shows a darker grey-blue smudge.
+        float dayFade = smoothstep(0.02, 0.26, uDaylight);
         vec3 darkColor = uEarthshine * (0.65 + 0.55 * albedo) * (0.70 + 0.30 * ndv);
-        vec3 col = mix(darkColor, litColor, litMask);
-        // Anti-aliased outer limb edge + gentle transparency fade on the unlit limb so it blends into any theme sky.
-        // In daylight (uVisibility < 1), fade the dark limb out so the pale winter moon blends smoothly into bright sky.
-        float limbAlpha = mix(mix(0.04, 1.0, litMask), mix(0.28, 1.0, litMask), uVisibility);
+        vec3 col = mix(mix(darkColor, litColor, dayFade), litColor, litMask);
+        float nightDarkAlpha = mix(0.04, 0.28, uVisibility) * (1.0 - dayFade);
+        float limbAlpha = mix(nightDarkAlpha, 1.0, litMask);
         float alpha = smoothstep(0.0, 0.09, ndv) * limbAlpha * uVisibility;
         gl_FragColor = vec4(col, alpha);
         #include <tonemapping_fragment>
@@ -437,6 +445,13 @@ export function placeMoon(ctx) {
   } else {
     ndcX = -0.54;
     ndcY = 0.80;
+  }
+  const w = ctx._dayNightState && ctx._dayNightState.weights;
+  if (w) {
+    // Dawn: gently lower setting moon; Dusk: slightly lower & outward rising moon;
+    // Night / late_night: zero offset (100% v2.1 baseline identity).
+    ndcX += 0.04 * w.dawn - 0.08 * w.dusk;
+    ndcY -= 0.12 * w.dawn + 0.14 * w.dusk;
   }
   const a = ndcX * tanH * aspect;
   const b = ndcY * tanH;

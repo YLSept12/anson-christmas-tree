@@ -44,7 +44,13 @@ import { updateSantaRig } from './sleigh.js';
 import { BloomPipeline } from './post.js';
 import { createEnvironment } from './env.js';
 import { themeById } from '../../../theme/themes.js';
-import { getDayNightState } from '@anson-tree/shared';
+import {
+  claimSantaBlessing,
+  createSantaState,
+  getDayNightState,
+  isSantaInteractivePhase,
+  resolveSantaMode,
+} from '@anson-tree/shared';
 
 export { TREE, surfacePoint };
 
@@ -95,7 +101,11 @@ export class ChristmasScene {
     this.santa = null;
     this.santaHit = null;
     this.santaRig = null;
-    this.santaState = null;
+    this.santaHolidayWindow = false;
+    this.santaPaused = false;
+    this.santaMachine = createSantaState({ isHolidayWindow: false, random: Math.random });
+    this.onSantaEvent = null;
+    this._moonVisibility = 1;
     this.shooting = null;
     this.pxPerUnit = 1500;
     this.snowFall = 0;
@@ -166,6 +176,19 @@ export class ChristmasScene {
 
     this.resize();
     window.addEventListener('resize', () => this.resize(), { signal: this._abort.signal });
+    if (typeof document !== 'undefined') {
+      document.addEventListener(
+        'visibilitychange',
+        () => {
+          const hidden = document.visibilityState !== 'visible';
+          this.setSantaPaused(hidden);
+          if (!hidden && this.clock) {
+            this.clock.getDelta();
+          }
+        },
+        { signal: this._abort.signal },
+      );
+    }
     // pre-compile every shader before the loading line fades, so the first
     // frames never hitch while programs compile on the fly
     try { this.renderer.compile(this.scene, this.camera); } catch { /* older drivers */ }
@@ -314,12 +337,23 @@ export class ChristmasScene {
   pick(ndcX, ndcY) {
     const ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
-    if (this.santa && this.santa.visible) {
+    if (
+      this.santa &&
+      this.santa.visible &&
+      isSantaInteractivePhase(this.santaMachine && this.santaMachine.phase)
+    ) {
       const target = this.santaHit || this.santa;
       const hit = ray.intersectObject(target, !this.santaHit);
       if (hit.length) return { kind: 'santa' };
     }
-    const targets = [this.starMesh, this.starPick, this.moonMesh, this.snowmanHit].filter(Boolean);
+    const moonPickable =
+      this.moonMesh &&
+      this.moonGroup &&
+      this.moonGroup.visible &&
+      (this._moonVisibility == null ? 1 : this._moonVisibility) > 0.01
+        ? this.moonMesh
+        : null;
+    const targets = [this.starMesh, this.starPick, moonPickable, this.snowmanHit].filter(Boolean);
     if (this.giftHits) for (const g of this.giftHits) targets.push(g);
     if (this.mailboxHit) targets.push(this.mailboxHit);
     if (this.mascotHit) targets.push(this.mascotHit);
@@ -398,7 +432,31 @@ export class ChristmasScene {
   snowAvalanche() { return snowAvalanche(this); }
   rainbowWave() { return rainbowWave(this); }
   shootingStar(opts) { return shootingStar(this, opts); }
-  launchSanta() { return launchSanta(this); }
+  launchSanta(opts) { return launchSanta(this, opts); }
+  setSantaHolidayWindow(isHoliday) {
+    this.santaHolidayWindow = Boolean(isHoliday);
+    if (this.santaMachine && this.santaMachine.phase === 'idle') {
+      this.santaMachine = {
+        ...this.santaMachine,
+        mode: resolveSantaMode(this.santaHolidayWindow),
+      };
+    }
+  }
+  setSantaPaused(paused) {
+    this.santaPaused = Boolean(paused);
+  }
+  claimSantaBlessing() {
+    if (!this.santaMachine) {
+      return { claimed: false, mode: 'regular', moonPhaseLabel: this.moonPhaseInfo?.label ?? '' };
+    }
+    const res = claimSantaBlessing(this.santaMachine);
+    this.santaMachine = res.state;
+    return {
+      claimed: res.claimed,
+      mode: res.state.mode,
+      moonPhaseLabel: this.moonPhaseInfo?.label ?? '',
+    };
+  }
   characterWave() { return characterWave(this); }
   mailboxCelebrate() { return mailboxCelebrate(this); }
   /** Run a wave of light up the fairy-light string (bottom -> top). */
@@ -927,8 +985,17 @@ export class ChristmasScene {
     if (this.starUniforms && this.starUniforms.uOpacity) {
       this.starUniforms.uOpacity.value = blendNum(1.0, 0.28, 0.0, 0.32, 1.05);
     }
+    const moonVis = blendNum(1.0, 0.38, 0.0, 0.68, 1.0);
+    this._moonVisibility = moonVis;
     if (this.moonUniforms && this.moonUniforms.uVisibility) {
-      this.moonUniforms.uVisibility.value = blendNum(1.0, 0.62, 0.24, 0.72, 1.0);
+      this.moonUniforms.uVisibility.value = moonVis;
+    }
+    if (this.moonUniforms && this.moonUniforms.uDaylight) {
+      this.moonUniforms.uDaylight.value = dn.daylight;
+    }
+    if (this.moonGroup) {
+      this.moonGroup.visible = moonVis > 0.01;
+      placeMoon(this);
     }
     if (this.pondUniforms && this.pondUniforms.uDaylight) {
       this.pondUniforms.uDaylight.value = blendNum(0.0, 0.38, 1.0, 0.26, 0.0);
@@ -937,7 +1004,7 @@ export class ChristmasScene {
       this.sparkleUniforms.uOpacity.value = blendNum(1.0, 0.78, 0.42, 0.85, 0.92);
     }
 
-    this._moonHaloMul = blendNum(1.0, 0.20, 0.0, 0.35, 0.92);
+    this._moonHaloMul = blendNum(1.0, 0.14, 0.0, 0.28, 0.92);
     this._lampGlowMul = blendNum(1.0, 0.66, 0.08, 0.92, 0.86);
     this._treeLightBoost = blendNum(1.0, 0.80, 0.46, 0.92, 0.90);
     this._motionMul = blendNum(1.0, 0.96, 1.0, 0.98, 0.72);
@@ -947,7 +1014,7 @@ export class ChristmasScene {
     const backdropBright = blendNum(1.0, 1.18, 1.62, 1.18, 0.84);
     const backdropFogLift = blendNum(0.0, 0.30, 0.52, 0.28, 0.0);
     updateBackdropTheme(this, live.skyLow, live.fog, backdropBright, backdropFogLift);
-    updateMoonTheme(this, live.rim, live.snowTop);
+    updateMoonTheme(this, live.rim, live.snowTop, w.dusk);
 
     // 6. Ground snow & tree foliage
     if (this.ground && this.ground.material && this.ground.material.color) {
@@ -1594,7 +1661,7 @@ export class ChristmasScene {
     });
 
     updateShootingStar(this, t);
-    updateSantaRig(this, t, dt);
+    updateSantaRig(this, t, dt, fadeDt);
 
     this.post.render(this.scene, this.camera);
     if (!this.ready && this.assetsReady && this.starReady) this.ready = true;
@@ -1685,6 +1752,19 @@ export class ChristmasScene {
           if (mixer && typeof mixer.stopAllAction === 'function') mixer.stopAllAction();
         }
       }
+      if (this.santaRig.herald) {
+        const h = this.santaRig.herald;
+        if (h.group && this.scene) this.scene.remove(h.group);
+        if (Array.isArray(h.sprites)) {
+          for (const sp of h.sprites) {
+            if (sp && sp.material) {
+              disposeMaterialTextures(sp.material, disposedTextures);
+              sp.material.dispose();
+            }
+          }
+        }
+        this.santaRig.herald = null;
+      }
       if (this.santaRig.trail) {
         const tr = this.santaRig.trail;
         if (tr.points && this.scene) this.scene.remove(tr.points);
@@ -1696,7 +1776,8 @@ export class ChristmasScene {
         this.santaRig.trail = null;
       }
       this.santaRig = null;
-      this.santaState = null;
+      this.santaMachine = null;
+      this.onSantaEvent = null;
     }
     if (this.scene) {
       this.scene.traverse((obj) => {

@@ -898,4 +898,123 @@ export class MusicEngine {
     this.bell(N.D5, t, 0.09, 0.85);
     this.bell(N.A5, t + 0.065, 0.07, 1.05);
   }
+
+  playSleighBells(volumeScale = 1, variant: 'herald' | 'pass' | 'depart' = 'herald'): void {
+    if (
+      this.disposed ||
+      !this.ctx ||
+      !this.trackGain ||
+      this.muted ||
+      this.ctx.state !== 'running'
+    ) {
+      return;
+    }
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+      return;
+    }
+    const scale = Math.max(0.05, Math.min(1.5, Number.isFinite(volumeScale) ? volumeScale : 1));
+    const ctx = this.ctx;
+    const dest = this.trackGain;
+    const now = ctx.currentTime;
+
+    const pattern: readonly (readonly [number, number, number])[] =
+      variant === 'herald'
+        ? [
+            [0.0, 0.45, 0.36],
+            [0.18, 0.62, 0.42],
+            [0.36, 0.55, 0.4],
+            [0.56, 0.72, 0.52],
+          ]
+        : variant === 'depart'
+          ? [
+              [0.0, 0.65, 0.46],
+              [0.2, 0.44, 0.42],
+              [0.42, 0.28, 0.48],
+            ]
+          : [
+              [0.0, 0.72, 0.36],
+              [0.14, 0.92, 0.42],
+              [0.28, 0.82, 0.38],
+              [0.44, 1.0, 0.48],
+              [0.62, 0.76, 0.44],
+            ];
+
+    const baseFreqs =
+      variant === 'herald'
+        ? [2637, 3136, 3951]
+        : variant === 'depart'
+          ? [2349, 2793, 3520]
+          : [2637, 3322, 4186];
+
+    for (const [offset, weight, dur] of pattern) {
+      const t0 = now + offset;
+      const hitGain = ctx.createGain();
+      const peak = 0.042 * scale * weight;
+      hitGain.gain.setValueAtTime(0.0001, t0);
+      hitGain.gain.linearRampToValueAtTime(peak, t0 + 0.012);
+      hitGain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      hitGain.connect(dest);
+
+      let remainingNodes = baseFreqs.length + (this.noiseBuf ? 1 : 0);
+      const releaseHit = (): void => {
+        remainingNodes -= 1;
+        if (remainingNodes <= 0) {
+          try {
+            hitGain.disconnect();
+          } catch {
+            // ignore already-disconnected nodes
+          }
+        }
+      };
+
+      baseFreqs.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const og = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq * (1 + (idx === 1 ? 0.004 : idx === 2 ? -0.003 : 0));
+        og.gain.value = idx === 0 ? 0.55 : idx === 1 ? 0.32 : 0.18;
+        osc.connect(og);
+        og.connect(hitGain);
+        osc.onended = () => {
+          try {
+            osc.disconnect();
+            og.disconnect();
+          } catch {
+            // ignore
+          }
+          releaseHit();
+        };
+        osc.start(t0);
+        osc.stop(t0 + dur + 0.03);
+      });
+
+      if (this.noiseBuf) {
+        const src = ctx.createBufferSource();
+        src.buffer = this.noiseBuf;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = variant === 'depart' ? 6200 : 7400;
+        bp.Q.value = 4.2;
+        const ng = ctx.createGain();
+        ng.gain.setValueAtTime(0.0001, t0);
+        ng.gain.linearRampToValueAtTime(0.24, t0 + 0.008);
+        ng.gain.exponentialRampToValueAtTime(0.0001, t0 + Math.min(0.14, dur * 0.4));
+        src.connect(bp);
+        bp.connect(ng);
+        ng.connect(hitGain);
+        src.onended = () => {
+          try {
+            src.disconnect();
+            bp.disconnect();
+            ng.disconnect();
+          } catch {
+            // ignore
+          }
+          releaseHit();
+        };
+        src.start(t0, Math.random() * 0.45);
+        src.stop(t0 + 0.16);
+      }
+    }
+  }
 }

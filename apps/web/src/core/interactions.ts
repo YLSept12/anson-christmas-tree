@@ -1,5 +1,6 @@
 import type { MusicEngine } from '../audio/music.js';
 import type { SceneFacade, ScenePickResult, TreeLightMode } from '../scene/types.js';
+import { getFestivalClock } from './clock.js';
 import {
   KEYWORD_EGGS,
   ORNAMENT_COLOR_META,
@@ -110,7 +111,7 @@ export function attachSceneInteractions(
   scene: SceneFacade,
   music: MusicEngine,
   signal: AbortSignal,
-): { triggerShakeEgg: (msg: string) => void; scheduleSanta: (delayMs: number) => void } {
+): { triggerShakeEgg: (msg: string) => void } {
   let starTaps = 0;
   let starTapTimer: ReturnType<typeof setTimeout> | null = null;
   let moonTapAt = 0;
@@ -120,28 +121,14 @@ export function attachSceneInteractions(
   let keyBuffer = '';
   let lastShake = 0;
   let lastAccel: { x: number; y: number; z: number } | null = null;
-  let santaTimer: ReturnType<typeof setTimeout> | null = null;
 
   const clearLocalTimers = (): void => {
     if (starTapTimer !== null) clearTimeout(starTapTimer);
     if (signTapTimer !== null) clearTimeout(signTapTimer);
-    if (santaTimer !== null) clearTimeout(santaTimer);
     starTapTimer = null;
     signTapTimer = null;
-    santaTimer = null;
   };
   signal.addEventListener('abort', clearLocalTimers, { once: true });
-
-  const scheduleSanta = (delayMs: number): void => {
-    if (santaTimer !== null) clearTimeout(santaTimer);
-    santaTimer = setTimeout(() => {
-      if (signal.aborted || scene.disposed) return;
-      if (entered.value) {
-        scene.launchSanta();
-      }
-      scheduleSanta(28_000 + Math.random() * 14_000);
-    }, delayMs);
-  };
 
   const triggerShakeEgg = (msg: string): void => {
     const now = Date.now();
@@ -251,15 +238,30 @@ export function attachSceneInteractions(
         moonTapAt = now;
         break;
       }
-      case 'santa':
-        showCard({
-          icon: 'santa',
-          text: '被你抓到啦！今晚的礼物有你一份，圣诞快乐！',
-          author: '— 赶路的圣诞老人',
-        });
+      case 'santa': {
+        const claim = scene.claimSantaBlessing();
+        if (!claim.claimed) break;
+        if (claim.mode === 'holiday') {
+          const clock = getFestivalClock();
+          const moonName = claim.moonPhaseLabel || '冬夜明月';
+          showCard({
+            icon: 'santa',
+            badge: `${clock.targetYear} 年 · ${moonName}之夜`,
+            text: `${clock.targetYear} 年的${moonName}之夜，被你抓到啦！今晚的圣诞礼物已悄悄放进树下，圣诞快乐！`,
+            author: '— 圣诞老人',
+          });
+        } else {
+          showCard({
+            icon: 'santa',
+            text: '被你抓到啦！今晚的礼物有你一份，圣诞快乐！',
+            author: '— 赶路的圣诞老人',
+          });
+        }
+        music.playSleighBells(0.95, 'pass');
         scene.goldenRain();
         findEgg('santa', '抓到圣诞老人啦！');
         break;
+      }
       case 'mascot':
         if (triggerMascot()) {
           scene.characterWave();
@@ -447,5 +449,5 @@ export function attachSceneInteractions(
     { signal },
   );
 
-  return { triggerShakeEgg, scheduleSanta };
+  return { triggerShakeEgg };
 }

@@ -715,9 +715,8 @@ test('themes, snow, photo mode, clean shortcut, audio sync, WeChat popup, and ea
 test('all 13 easter eggs via real interactions and 4 T11 snow micro-interactions', async ({
   browser,
 }) => {
-  test.setTimeout(process.env.CI ? 240_000 : 150_000);
-  const active = server;
-  if (!active) throw new Error('Server missing');
+  test.setTimeout(process.env.CI ? 360_000 : 180_000);
+  const simServer = await startV2Server({ ALLOW_SIM_TIME: '1' });
 
   const context = await browser.newContext({
     viewport: { width: 1280, height: 800 },
@@ -736,16 +735,37 @@ test('all 13 easter eggs via real interactions and 4 T11 snow micro-interactions
   page.on('request', (req) => {
     const url = req.url();
     if (url.startsWith('blob:')) blobRequests.push(url);
-    else if (!url.startsWith(active.baseUrl) && !url.startsWith('data:'))
+    else if (!url.startsWith(simServer.baseUrl) && !url.startsWith('data:'))
       externalRequests.push(url);
   });
 
   try {
-    await page.goto(`${active.baseUrl}/?quality=saver`, {
-      waitUntil: 'domcontentloaded',
-      timeout: 30_000,
-    });
+    // Non-holiday winter night ensures moon is always visible regardless of CI wall-clock hour
+    await page.goto(
+      `${simServer.baseUrl}/?quality=saver&simTime=${encodeURIComponent('2026-12-20T21:00:00+08:00')}`,
+      {
+        waitUntil: 'domcontentloaded',
+        timeout: 30_000,
+      },
+    );
     await waitSceneReady(page, true);
+    await page.waitForFunction(
+      () => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: { getDebugSnapshot?: () => { dayPeriod: string; moonVisibility: number } };
+            getClockSnapshot?: () => { simActive: boolean };
+          };
+        };
+        const snap = w.__xtree?.scene?.getDebugSnapshot?.();
+        return Boolean(
+          w.__xtree?.getClockSnapshot?.().simActive === true &&
+            snap?.dayPeriod === 'night' &&
+            (snap?.moonVisibility ?? 0) >= 0.99,
+        );
+      },
+      { timeout: 20_000 },
+    );
     await page.locator('#enterBtn').click();
     await expect(page.locator('#topbar')).toBeVisible();
 
@@ -1064,56 +1084,90 @@ test('all 13 easter eggs via real interactions and 4 T11 snow micro-interactions
     }
     await expect(page.locator('#eggCounter')).toHaveText('10/13');
 
-    // --- Egg 11: santa (launchSanta -> locate flying sleigh -> real click -> cardPopup) ---
-    const launchSantaLocked = async () => {
-      await page.evaluate(async () => {
+    // --- Egg 11: santa (ensure fresh or active interactive flight -> lock hero -> real click -> cardPopup) ---
+    const santaInteractiveTimeout = process.env.CI ? 90_000 : 35_000;
+    const santaRelaunchWaitTimeout = process.env.CI ? 60_000 : 25_000;
+    const santaHeroView: ViewCandidate = { az: 0.5, pol: 1.34, dist: 11.5 };
+
+    const ensureSantaInteractive = async (): Promise<void> => {
+      const phase = await page.evaluate(() => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: { getDebugSnapshot?: () => { santaPhase: string } } | null;
+          };
+        };
+        return w.__xtree?.scene?.getDebugSnapshot?.().santaPhase ?? 'idle';
+      });
+      if (phase === 'depart') {
+        await page.waitForFunction(
+          () => {
+            const w = window as unknown as {
+              __xtree?: {
+                scene?: { getDebugSnapshot?: () => { santaPhase: string } } | null;
+              };
+            };
+            const p = w.__xtree?.scene?.getDebugSnapshot?.().santaPhase;
+            return p === 'cooldown' || p === 'idle';
+          },
+          { timeout: santaRelaunchWaitTimeout },
+        );
+      }
+      await page.evaluate(() => {
         const w = window as unknown as {
           __xtree?: {
             scene?: {
-              setAutoRotate: (on: boolean) => void;
-              orbit: {
-                azimuth: number;
-                tAz: number;
-                polar: number;
-                tPol: number;
-                dist: number;
-                tDist: number;
-              };
+              getDebugSnapshot?: () => { santaPhase: string };
               launchSanta: () => void;
             } | null;
           };
         };
         const sc = w.__xtree?.scene;
         if (!sc) throw new Error('scene missing');
-        sc.setAutoRotate(false);
-        sc.orbit.azimuth = 0;
-        sc.orbit.tAz = 0;
-        sc.orbit.polar = 1.34;
-        sc.orbit.tPol = 1.34;
-        sc.orbit.dist = 11.5;
-        sc.orbit.tDist = 11.5;
-        sc.launchSanta();
-        for (let f = 0; f < 3; f++) {
-          await new Promise<void>((r) => requestAnimationFrame(() => r()));
+        const cur = sc.getDebugSnapshot?.().santaPhase;
+        if (cur === 'idle' || cur === 'cooldown') {
+          sc.launchSanta();
         }
       });
+      await page.waitForFunction(
+        () => {
+          const w = window as unknown as {
+            __xtree?: {
+              scene?: { getDebugSnapshot?: () => { santaInteractive: boolean } } | null;
+            };
+          };
+          return w.__xtree?.scene?.getDebugSnapshot?.().santaInteractive === true;
+        },
+        { timeout: santaInteractiveTimeout },
+      );
+      await lockOrbitView(page, santaHeroView);
     };
-    await launchSantaLocked();
+
+    await ensureSantaInteractive();
 
     let santaClicked = false;
-    let consecutiveMisses = 0;
-    const santaDeadline = Date.now() + 35_000;
+    const santaDeadline = Date.now() + (process.env.CI ? 60_000 : 30_000);
     while (!santaClicked && Date.now() < santaDeadline) {
-      const pt = await page.evaluate(() => {
+      await lockOrbitView(page, santaHeroView);
+      const scan = await page.evaluate(() => {
         const w = window as unknown as {
-          __xtree?: { scene?: { pickClient: (x: number, y: number) => { kind: string } } | null };
+          __xtree?: {
+            scene?: {
+              getDebugSnapshot?: () => { santaPhase: string; santaInteractive: boolean };
+              pickClient: (x: number, y: number) => { kind: string };
+            } | null;
+          };
         };
         const sc = w.__xtree?.scene;
-        if (!sc) return null;
+        if (!sc) return { phase: 'idle', pt: null as { x: number; y: number } | null };
+        const snap = sc.getDebugSnapshot?.();
+        const phase = snap?.santaPhase ?? 'idle';
+        if (!snap?.santaInteractive) {
+          return { phase, pt: null as { x: number; y: number } | null };
+        }
         let sumX = 0;
         let sumY = 0;
         let hits = 0;
-        for (let y = 48; y <= 420; y += 14) {
+        for (let y = 44; y <= 440; y += 14) {
           for (let x = 60; x <= 1220; x += 20) {
             const el = document.elementFromPoint(x, y);
             if (!el || el.tagName !== 'CANVAS') continue;
@@ -1124,12 +1178,18 @@ test('all 13 easter eggs via real interactions and 4 T11 snow micro-interactions
             }
           }
         }
-        if (hits === 0) return null;
-        return { x: Math.round(sumX / hits), y: Math.round(sumY / hits) };
+        return {
+          phase,
+          pt: hits > 0 ? { x: Math.round(sumX / hits), y: Math.round(sumY / hits) } : null,
+        };
       });
-      if (pt) {
-        consecutiveMisses = 0;
-        await page.mouse.click(pt.x, pt.y);
+
+      if (scan.phase !== 'interactive') {
+        await ensureSantaInteractive();
+        continue;
+      }
+      if (scan.pt) {
+        await page.mouse.click(scan.pt.x, scan.pt.y);
         if (
           await page
             .locator('#cardPopup')
@@ -1138,12 +1198,6 @@ test('all 13 easter eggs via real interactions and 4 T11 snow micro-interactions
         ) {
           santaClicked = true;
           break;
-        }
-      } else {
-        consecutiveMisses += 1;
-        if (consecutiveMisses >= 6) {
-          consecutiveMisses = 0;
-          await launchSantaLocked();
         }
       }
       await page.waitForTimeout(160);
@@ -1170,7 +1224,7 @@ test('all 13 easter eggs via real interactions and 4 T11 snow micro-interactions
     await expect(page.locator('#eggCounter')).toHaveText('12/13');
 
     // --- Egg 13: milestone25 (8 virtual visitors x 3 ornaments = 24 + 1 system = 25 via SSE) ---
-    await seedMilestoneOrnaments(active.baseUrl, 24);
+    await seedMilestoneOrnaments(simServer.baseUrl, 24);
     await expect(page.locator('#ornamentCount')).toHaveText('25', { timeout: 20_000 });
     await expect(page.locator('#eggCounter')).toHaveText('13/13', { timeout: 10_000 });
 
@@ -1193,6 +1247,7 @@ test('all 13 easter eggs via real interactions and 4 T11 snow micro-interactions
     expect(pageErrors).toEqual([]);
   } finally {
     await context.close();
+    await simServer.stop();
   }
 });
 
@@ -1484,6 +1539,7 @@ test('simTime isolation in production (anonymous ignored, __xtree read-only, adm
 test('annual countdown phases, midnight rollovers, off-season toggle, triple-tap egg & 360x640 shots', async ({
   browser,
 }) => {
+  test.setTimeout(process.env.CI ? 240_000 : 180_000);
   if (!t2Shots) throw new Error('T2 shot dir missing');
   const simServer = await startV2Server({ ALLOW_SIM_TIME: '1' });
   const context = await browser.newContext({
