@@ -94,6 +94,7 @@ export interface SceneDebugSnapshot {
   readonly assetsReady: boolean;
   readonly starAssetLoaded: boolean;
   readonly cabinSnowAssetLoaded: boolean;
+  readonly spruceAssetLoaded: boolean;
   readonly sleighLoaded: boolean;
   readonly reindeerLegWeightCount: number;
   readonly shootingBounds: {

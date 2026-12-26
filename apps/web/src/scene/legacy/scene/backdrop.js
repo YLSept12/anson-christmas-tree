@@ -1,7 +1,30 @@
 // Far background: layered mountain ridges with snow-line gradients and three
-// receding bands of irregular fir silhouettes. Colours derive from the live
-// theme's horizon/fog, giving cool atmospheric depth behind the warm clearing.
+// receding bands of ProcThreeTree snow-laden spruces (SpruceFar) partitioned
+// into 6 angular sectors for view-frustum culling, lit by live scene lights
+// and continuous FogExp2 so near, mid and far trees share one unified winter look.
 import * as THREE from 'three';
+import { loadGLB } from './meshLoader.js';
+import { ASSET_URLS } from '../../assets.js';
+
+// Exact match to rolling snow elevation in ground.js so every distant spruce
+// roots cleanly on hillside slopes instead of floating or sinking.
+function groundYAt(x, z) {
+  const r = Math.hypot(x, z);
+  const k = THREE.MathUtils.smoothstep(r, 9.5, 23);
+  const hills = (Math.sin(x * 0.15 + 1.3) * Math.cos(z * 0.13) * 1.15 +
+    Math.sin(x * 0.08 - z * 0.10 + 0.8) * 0.85 + Math.cos(x * 0.27 + z * 0.23) * 0.32) * k;
+  const inner = 1 - THREE.MathUtils.smoothstep(r, 6.5, 11);
+  const gentle = (Math.sin(x * 1.3 + 0.4) * Math.cos(z * 1.15) * 0.022 +
+    Math.sin(x * 2.1 - z * 1.7) * 0.012) * inner;
+  const bowl = Math.min(0.10, r * r * 0.0012) * (1 - k);
+  return hills + gentle - 0.026 - bowl;
+}
+
+const VILLAGE_CHALETS = [
+  [-12.6, -23.6],
+  [-18.4, -17.4],
+  [5.6, -27.2],
+];
 
 function ridge(radius, amp, seed, ridgeBase = 0.5, jag = 1.0) {
   const N = 144;
@@ -35,51 +58,29 @@ function ridge(radius, amp, seed, ridgeBase = 0.5, jag = 1.0) {
   return m;
 }
 
-// A rag-edged spruce silhouette built from 5 drooping tiers (~100 tris).
-function firSilhouetteGeometry() {
-  const pos = [], col = [], idx = [];
-  const TIERS = 5, SEG = 10;
-  const push = (x, y, z, shade) => { pos.push(x, y, z); col.push(shade, shade, shade); return pos.length / 3 - 1; };
-  const H = 1.0;
-  for (let t = 0; t < TIERS; t++) {
-    const f = t / (TIERS - 1);
-    const yTop = 0.18 + f * 0.78;
-    const yBot = 0.0 + f * 0.72;
-    const rad = 0.36 * Math.pow(1 - f * 0.84, 1.0) + 0.045;
-    const topC = push(0, yTop + 0.14 * (1 - f * 0.85), 0, 0.90 - f * 0.08);
-    const ring = [];
-    for (let s = 0; s < SEG; s++) {
-      const a = (s / SEG) * Math.PI * 2 + t * 0.6;
-      const jag = s % 2 === 0 ? 1.0 : 0.76;
-      const rr = rad * jag * (0.9 + 0.18 * Math.sin(s * 2.7 + t * 1.9));
-      const droop = s % 2 === 0 ? 0 : 0.055;
-      ring.push(push(Math.cos(a) * rr, yBot - droop + (t % 2) * 0.02, Math.sin(a) * rr, 0.66 + f * 0.24));
-    }
-    for (let s = 0; s < SEG; s++) {
-      const a = ring[s], b = ring[(s + 1) % SEG];
-      idx.push(topC, a, b);
-    }
+// Lightweight transient placeholder while winter-spruces.glb loads asynchronously.
+function transientFallbackGeometry() {
+  const geo = new THREE.ConeGeometry(0.28, 1.0, 6);
+  geo.translate(0, 0.5, 0);
+  const count = geo.attributes.position.count;
+  const colors = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    const y = geo.attributes.position.getY(i);
+    colors[i * 3] = 0.08 + y * 0.14;
+    colors[i * 3 + 1] = 0.16 + y * 0.18;
+    colors[i * 3 + 2] = 0.14 + y * 0.22;
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  geo.setIndex(idx);
-  geo.computeVertexNormals();
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   return geo;
 }
 
-function forestBand(count, rMin, rMax, hMin, hMax, seed, skipSector = null) {
-  const geo = firSilhouetteGeometry();
-  const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, fog: false, side: THREE.DoubleSide });
-  const mesh = new THREE.InstancedMesh(geo, mat, count + 20);
-  const dummy = new THREE.Object3D();
-  const col = new THREE.Color();
+function generateBandPlacements(count, rMin, rMax, hMin, hMax, seed, shadeMul, minSpacing, skipSector = null) {
+  const placed = [];
   let s = seed >>> 0;
   const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-  let placed = 0;
   let guard = 0;
-  while (placed < count && guard++ < count * 6) {
-    // cluster centres + scattered singles -> natural forest rhythm, not a fence line
+  while (placed.length < count && guard++ < count * 12) {
+    // cluster centres + scattered singles -> natural Nordic forest rhythm
     let a = rnd() * Math.PI * 2;
     if (rnd() < 0.62) {
       const c = Math.floor(rnd() * 7) * (Math.PI * 2 / 7) + seed * 0.37;
@@ -88,30 +89,79 @@ function forestBand(count, rMin, rMax, hMin, hMax, seed, skipSector = null) {
     if (skipSector) {
       let da = Math.abs(a - skipSector[0]);
       if (da > Math.PI) da = Math.PI * 2 - da;
-      if (da < skipSector[1] && rMin < 30) continue;
+      if (da < skipSector[1]) continue;
     }
-    const r = rMin + Math.pow(rnd(), 0.8) * (rMax - rMin);
-    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    const r = rMin + Math.pow(rnd(), 0.82) * (rMax - rMin);
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r;
+    // Keep distant village chalets unobstructed
+    let nearVillage = false;
+    for (const [vx, vz] of VILLAGE_CHALETS) {
+      if (Math.hypot(x - vx, z - vz) < 4.8) {
+        nearVillage = true;
+        break;
+      }
+    }
+    if (nearVillage) continue;
+    let crowded = false;
+    for (let i = 0; i < placed.length; i++) {
+      if (Math.hypot(x - placed[i].x, z - placed[i].z) < minSpacing) {
+        crowded = true;
+        break;
+      }
+    }
+    if (crowded) continue;
+
     const h = hMin + rnd() * (hMax - hMin);
-    const v = 0.82 + rnd() * 0.34;
-    col.setRGB(v, v, v);
-    dummy.position.set(x, 0, z);
-    dummy.rotation.set(0, rnd() * Math.PI * 2, 0);
-    dummy.scale.set(h * (0.52 + rnd() * 0.18), h, h * (0.52 + rnd() * 0.18));
-    dummy.updateMatrix();
-    mesh.setMatrixAt(placed, dummy.matrix);
-    mesh.setColorAt(placed, col);
-    placed++;
+    const tone = (0.90 + rnd() * 0.18) * shadeMul;
+    const cool = 0.97 + rnd() * 0.06;
+    placed.push({
+      x,
+      y: groundYAt(x, z) - 0.15,
+      z,
+      h,
+      xzScale: h * (0.91 + rnd() * 0.25),
+      rotY: rnd() * Math.PI * 2,
+      tiltX: (rnd() - 0.5) * 0.045,
+      tiltZ: (rnd() - 0.5) * 0.045,
+      rCol: tone * (2 - cool),
+      gCol: tone,
+      bCol: tone * cool,
+    });
   }
-  mesh.count = placed;
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  mesh.frustumCulled = false;
-  mesh.renderOrder = -3;
-  return mesh;
+  return placed;
 }
 
-/** Re-derive every silhouette colour from the live theme's horizon colours + day/night lift. */
+function makeBackdropSpruceMaterial(srcMat) {
+  const isLeaf = srcMat.name === 'Mat_SpruceLeaf' || srcMat.alphaTest > 0;
+  const mat = new THREE.MeshLambertMaterial({
+    color: 0xffffff,
+    map: srcMat.map || null,
+    vertexColors: true,
+    fog: true,
+    side: isLeaf ? THREE.DoubleSide : THREE.FrontSide,
+    alphaTest: isLeaf ? 0.28 : 0,
+    transparent: false,
+    depthWrite: true,
+  });
+  if (isLeaf) {
+    // Match near-spruce upward-lit conifer card normals so double-sided shoots
+    // never flip dark into ground bounce and blend continuously across distance.
+    mat.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <normal_fragment_begin>',
+        THREE.ShaderChunk.normal_fragment_begin.replace(
+          'gl_FrontFacing ? 1.0 : - 1.0',
+          '1.0',
+        ),
+      );
+    };
+    mat.customProgramCacheKey = () => 'winter-spruce-backdrop-leaf-v1';
+  }
+  return mat;
+}
+
+/** Re-derive distant mountain ridge colours from the live theme's horizon colours + day/night lift. */
 export function updateBackdropTheme(ctx, skyLow, fog, brightness = 1, fogLift = 0) {
   const parts = ctx.backdropParts;
   if (!parts) return;
@@ -125,9 +175,6 @@ export function updateBackdropTheme(ctx, skyLow, fog, brightness = 1, fogLift = 
   apply(parts.farRidge.material, 0.66, 0.82, 0.85);
   apply(parts.midRidge.material, 0.42, 0.64, 0.65);
   apply(parts.nearRidge.material, 0.16, 0.50, 0.45);
-  apply(parts.bands[0].material, 0.56, 0.50, 0.55);
-  apply(parts.bands[1].material, 0.36, 0.40, 0.42);
-  apply(parts.bands[2].material, 0.20, 0.32, 0.30);
 }
 
 export function buildBackdrop(ctx) {
@@ -141,15 +188,116 @@ export function buildBackdrop(ctx) {
   nearRidge.renderOrder = -6;
   g.add(farRidge, midRidge, nearRidge);
 
+  const saver = ctx.quality === 'saver';
   // village direction: along the opening camera's view ray into -x,-z
   const villageAngle = Math.atan2(-0.89, -0.46); // ~ -2.05 rad
-  const b0 = forestBand(58, 40.5, 44.0, 5.4, 8.2, 101);
-  const b1 = forestBand(66, 31.0, 36.0, 4.2, 6.6, 202, [villageAngle, 0.16]);
-  const b2 = forestBand(72, 23.5, 28.5, 3.0, 5.0, 303, [villageAngle, 0.22]);
-  g.add(b0, b1, b2);
+  const b2Specs = generateBandPlacements(
+    saver ? 18 : 30, 18.5, 26.5, 4.2, 5.9, 303, 0.95, 2.9, [villageAngle, 0.22],
+  );
+  const b1Specs = generateBandPlacements(
+    saver ? 20 : 34, 27.5, 35.0, 5.2, 7.2, 202, 0.88, 3.4, [villageAngle, 0.16],
+  );
+  const b0Specs = generateBandPlacements(
+    saver ? 20 : 34, 36.0, 42.5, 6.2, 8.5, 101, 0.82, 3.8, null,
+  );
+  const allSpecs = [...b2Specs, ...b1Specs, ...b0Specs];
+
+  // Lightweight lit+fogged fallback mesh until winter-spruces.glb resolves
+  const fbGeo = transientFallbackGeometry();
+  fbGeo.computeBoundingSphere();
+  const fbMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, fog: true });
+  const fbMesh = new THREE.InstancedMesh(fbGeo, fbMat, allSpecs.length);
+  fbMesh.name = 'backdrop-spruce-fallback';
+  fbMesh.castShadow = false;
+  fbMesh.receiveShadow = false;
+  const dummy = new THREE.Object3D();
+  const col = new THREE.Color();
+  allSpecs.forEach((sp, i) => {
+    dummy.position.set(sp.x, sp.y, sp.z);
+    dummy.rotation.set(sp.tiltX, sp.rotY, sp.tiltZ);
+    dummy.scale.set(sp.xzScale, sp.h, sp.xzScale);
+    dummy.updateMatrix();
+    fbMesh.setMatrixAt(i, dummy.matrix);
+    col.setRGB(sp.rCol, sp.gCol, sp.bCol);
+    fbMesh.setColorAt(i, col);
+  });
+  fbMesh.instanceMatrix.needsUpdate = true;
+  if (fbMesh.instanceColor) fbMesh.instanceColor.needsUpdate = true;
+  fbMesh.computeBoundingSphere();
+  fbMesh.frustumCulled = true;
+  g.add(fbMesh);
 
   ctx.scene.add(g);
   ctx.backdrop = g;
-  ctx.backdropParts = { farRidge, midRidge, nearRidge, bands: [b0, b1, b2] };
+  ctx.backdropParts = { farRidge, midRidge, nearRidge, bands: [fbMesh] };
   updateBackdropTheme(ctx, new THREE.Color(0x1a4a7a), new THREE.Color(0x0a1836));
+
+  // Swap all three bands seamlessly to ProcThreeTree SpruceFar split into 6
+  // 60-degree angular sectors so Three.js frustum culling skips off-camera trees.
+  loadGLB(ASSET_URLS.winterSpruces).then((gltf) => {
+    if (!gltf || ctx.disposed || !ctx.backdropParts) return;
+    const farRoot = gltf.scene.getObjectByName('SpruceFar');
+    if (!farRoot) return;
+
+    const farParts = [];
+    farRoot.traverse((o) => {
+      if (o.isMesh && o.geometry && o.material) {
+        if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+        farParts.push(o);
+      }
+    });
+    if (!farParts.length) return;
+
+    const sharedMats = new Map();
+    const getMat = (srcMat) => {
+      const key = srcMat.name || srcMat.uuid;
+      if (!sharedMats.has(key)) sharedMats.set(key, makeBackdropSpruceMaterial(srcMat));
+      return sharedMats.get(key);
+    };
+
+    const SECTOR_COUNT = 6;
+    const sectors = Array.from({ length: SECTOR_COUNT }, () => []);
+    for (const sp of allSpecs) {
+      const normA = (Math.atan2(sp.z, sp.x) + Math.PI) / (Math.PI * 2);
+      const sec = Math.min(SECTOR_COUNT - 1, Math.max(0, Math.floor(normA * SECTOR_COUNT)));
+      sectors[sec].push(sp);
+    }
+
+    const instDummy = new THREE.Object3D();
+    const instColor = new THREE.Color();
+    const mounted = [];
+    for (let sec = 0; sec < SECTOR_COUNT; sec++) {
+      const specs = sectors[sec];
+      if (!specs.length) continue;
+      for (const part of farParts) {
+        const mat = getMat(part.material);
+        const isLeaf = part.material.name === 'Mat_SpruceLeaf' || part.material.alphaTest > 0;
+        const partKind = isLeaf ? 'leaf' : part.material.name === 'Mat_SpruceCore' ? 'core' : 'bark';
+        const im = new THREE.InstancedMesh(part.geometry, mat, specs.length);
+        im.name = `backdrop-spruce-s${sec}-${partKind}`;
+        im.castShadow = false;
+        im.receiveShadow = false;
+        specs.forEach((sp, i) => {
+          instDummy.position.set(sp.x, sp.y, sp.z);
+          instDummy.rotation.set(sp.tiltX, sp.rotY, sp.tiltZ);
+          instDummy.scale.set(sp.xzScale, sp.h, sp.xzScale);
+          instDummy.updateMatrix();
+          im.setMatrixAt(i, instDummy.matrix);
+          instColor.setRGB(sp.rCol, sp.gCol, sp.bCol);
+          im.setColorAt(i, instColor);
+        });
+        im.instanceMatrix.needsUpdate = true;
+        if (im.instanceColor) im.instanceColor.needsUpdate = true;
+        im.computeBoundingSphere();
+        im.frustumCulled = true;
+        g.add(im);
+        mounted.push(im);
+      }
+    }
+
+    g.remove(fbMesh);
+    fbGeo.dispose();
+    fbMat.dispose();
+    ctx.backdropParts.bands = mounted;
+  });
 }

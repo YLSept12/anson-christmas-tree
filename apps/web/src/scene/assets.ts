@@ -6,6 +6,7 @@ export const ASSET_URLS = {
   t7Sculpted: '/assets/t7-sculpted.glb',
   clearingProps: '/assets/clearing-props.glb',
   sleigh: '/assets/sleigh.glb',
+  winterSpruces: '/assets/winter-spruces.glb',
 } as const;
 
 export type AssetKey = keyof typeof ASSET_URLS;

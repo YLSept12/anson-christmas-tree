@@ -26,7 +26,7 @@ import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const ASSETS_DIR = path.join(ROOT, 'apps', 'web', 'public', 'assets');
-const TARGET_FILES = ['clearing-props.glb', 'sleigh.glb', 't7-sculpted.glb'];
+const TARGET_FILES = ['clearing-props.glb', 'sleigh.glb', 't7-sculpted.glb', 'winter-spruces.glb'];
 const T7_COLOR0_NODES = [
   'star-body',
   'star-crystal',
