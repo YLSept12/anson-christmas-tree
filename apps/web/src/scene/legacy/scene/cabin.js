@@ -300,13 +300,62 @@ export function buildCabin(ctx) {
   for (const [x, z] of [[W / 2, D / 2], [-W / 2, D / 2], [W / 2, -D / 2], [-W / 2, -D / 2]]) {
     bucket.add(woodDark, new THREE.CylinderGeometry(0.135, 0.145, wallH, 10), { pos: [x, wallH / 2 + 0.2, z] });
   }
-  // gables at both ends
+  // gables at both ends, meeting the roof slabs cleanly with horizontal tie-beams,
+  // dark timber bargeboards and three exposed ridge/mid-slope purlins
+  const ridgeY = wallH + 1.42, eaveY = wallH + 0.18, eaveZ = D / 2 + 0.58;
+  const slope = Math.hypot(eaveZ, ridgeY - eaveY);
+  const roofAngle = Math.atan2(ridgeY - eaveY, eaveZ);
+  const roofHalfX = (W + 0.9) / 2;
+
   const gableShape = new THREE.Shape();
-  gableShape.moveTo(-D / 2, 0); gableShape.lineTo(D / 2, 0); gableShape.lineTo(0, 1.22);
+  gableShape.moveTo(-D / 2, -0.08);
+  gableShape.lineTo(-D / 2, 0.42);
+  gableShape.lineTo(0, 1.34);
+  gableShape.lineTo(D / 2, 0.42);
+  gableShape.lineTo(D / 2, -0.08);
   gableShape.closePath();
   const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: 0.16, bevelEnabled: false });
   for (const x of [W / 2 - 0.08, -W / 2 - 0.08]) {
     bucket.add(woodLight, gableGeo, { pos: [x, wallH + 0.1, 0], rot: [0, Math.PI / 2, 0] });
+  }
+  const tieBeamGeo = new THREE.BoxGeometry(0.18, 0.14, D + 0.34);
+  for (const sX of [-1, 1]) {
+    bucket.add(woodDark, tieBeamGeo, { pos: [sX * (W / 2 + 0.02), wallH + 0.12, 0] });
+  }
+
+  // Dark timber bargeboards framing the left/right roof overhangs beneath the snow blanket
+  const bargeH = 0.185, bargeThick = 0.085;
+  const bargeExtraRidge = 0.032, bargeExtraEave = 0.10;
+  const bargeLen = slope + bargeExtraRidge + bargeExtraEave;
+  const bargeGeo = new THREE.BoxGeometry(bargeThick, bargeH, bargeLen);
+  const cosRoof = Math.cos(roofAngle), sinRoof = Math.sin(roofAngle);
+  const bargeDyLocal = -(bargeH / 2 - 0.055);
+  const bargeDzShift = (bargeExtraEave - bargeExtraRidge) / 2;
+  for (const s of [1, -1]) {
+    const a = s * roofAngle;
+    const dzLocal = s * bargeDzShift;
+    const by = (ridgeY + eaveY) / 2 + bargeDyLocal * cosRoof - dzLocal * Math.sin(a);
+    const bz = (s * eaveZ) / 2 + bargeDyLocal * Math.sin(a) + dzLocal * cosRoof;
+    for (const sX of [-1, 1]) {
+      bucket.add(woodDark, bargeGeo, { pos: [sX * (roofHalfX - 0.015), by, bz], rot: [a, 0, 0] });
+    }
+  }
+
+  // Exposed ridge and mid-slope log purlins with growth-ring end caps
+  const purlinLen = W + 1.24;
+  const purlinHalfX = purlinLen / 2;
+  const purlinGeo = new THREE.CylinderGeometry(0.095, 0.095, purlinLen, 10);
+  const purlinCapGeo = new THREE.CircleGeometry(0.094, 10);
+  const slabBotAt = (az) => ridgeY - (az / eaveZ) * (ridgeY - eaveY) - 0.055 / cosRoof;
+  const midPurlinZ = eaveZ * 0.5;
+  for (const [py, pz] of [
+    [slabBotAt(0) - 0.092, 0],
+    [slabBotAt(midPurlinZ) - 0.092, midPurlinZ],
+    [slabBotAt(midPurlinZ) - 0.092, -midPurlinZ],
+  ]) {
+    bucket.add(woodDark, purlinGeo, { pos: [0, py, pz], rot: [0, 0, Math.PI / 2] });
+    bucket.add(logEndMat, purlinCapGeo, { pos: [purlinHalfX + 0.002, py, pz], rot: [0, Math.PI / 2, 0] });
+    bucket.add(logEndMat, purlinCapGeo, { pos: [-purlinHalfX - 0.002, py, pz], rot: [0, -Math.PI / 2, 0] });
   }
   bucket.build(cabin, { castShadow: false, receiveShadow: false });
 
@@ -315,9 +364,6 @@ export function buildCabin(ctx) {
   fallbackSnow.name = 'cabin-snow-fallback';
   cabin.add(fallbackSnow);
 
-  const ridgeY = wallH + 1.42, eaveY = wallH + 0.18, eaveZ = D / 2 + 0.58;
-  const slope = Math.hypot(eaveZ, ridgeY - eaveY);
-  const roofAngle = Math.atan2(ridgeY - eaveY, eaveZ);
   for (const s of [1, -1]) {
     const slab = new THREE.Mesh(new THREE.BoxGeometry(W + 0.9, 0.11, slope + 0.16), roofMat);
     slab.position.set(0, (ridgeY + eaveY) / 2, s * eaveZ / 2);
@@ -332,7 +378,7 @@ export function buildCabin(ctx) {
     shape.quadraticCurveTo(-eaveZ * 0.48, midY + 0.42, 0, ridgeY + 0.38);
     shape.quadraticCurveTo(eaveZ * 0.48, midY + 0.42, zEdge, yEdge);
     shape.quadraticCurveTo(zEdge + 0.05, eaveY + 0.02, eaveZ + 0.02, eaveY);
-    shape.lineTo(0, ridgeY + 0.08);
+    shape.lineTo(0, ridgeY + 0.03);
     shape.lineTo(-eaveZ - 0.02, eaveY);
     shape.quadraticCurveTo(-zEdge - 0.05, eaveY + 0.02, -zEdge, yEdge);
     shape.closePath();
@@ -618,6 +664,7 @@ export function buildCabin(ctx) {
     snowGroup.name = 'cabin-snow-sculpted';
     let built = 0;
     let hasSculptedIcicles = false;
+    let hasSculptedRoofSnow = false;
     for (const part of snowParts) {
       const src = gltf.scene.getObjectByName(part.name);
       if (!src || !src.isMesh || !src.geometry) continue;
@@ -629,6 +676,7 @@ export function buildCabin(ctx) {
         mat = hasCol ? iceSculptedMat : iceFallbackMat;
       } else if (part.material === 'roofSnow') {
         mat = hasCol ? sculptedRoofSnowMat : roofSnowMat;
+        if (hasCol) hasSculptedRoofSnow = true;
       } else {
         mat = hasCol ? sculptedSnowMat : snowMat;
       }
@@ -648,6 +696,7 @@ export function buildCabin(ctx) {
 
     cabin.remove(fallbackSnow);
     disposeObjectGeometries(fallbackSnow);
+    if (hasSculptedRoofSnow) roofSnowMat.dispose();
     for (const item of sillFallbacks) {
       item.parent.remove(item.mesh);
       if (item.mesh.geometry) item.mesh.geometry.dispose();
