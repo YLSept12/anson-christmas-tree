@@ -1,12 +1,19 @@
+import { resolveEffectiveHour } from '@anson-tree/shared';
 import { render } from 'preact';
 import { MusicEngine } from './audio/music.js';
-import { type ClockSnapshot, getClockSnapshot, startClockSync } from './core/clock.js';
+import {
+  type ClockSnapshot,
+  getAutoTimeHour,
+  getClockSnapshot,
+  startClockSync,
+} from './core/clock.js';
 import { HINT_BROWSE } from './core/constants.js';
 import { attachSceneInteractions } from './core/interactions.js';
 import { startRealtimeSync } from './core/sse.js';
-import { consumeAutoEnterFlag, loadSnowLevel, loadThemeId } from './core/storage.js';
+import { consumeAutoEnterFlag, loadSnowLevel, loadThemeId, loadTimeMode } from './core/storage.js';
 import {
   activeSheet,
+  applyTimeOfDay,
   bindRuntime,
   cleanMode,
   entered,
@@ -22,6 +29,7 @@ import {
   switchQuality,
   syncMusicState,
   themeId,
+  timeMode,
   webglFailed,
 } from './core/store.js';
 import { App } from './features/App.js';
@@ -45,6 +53,8 @@ declare global {
 const lifecycleAbort = new AbortController();
 const initialTheme = loadThemeId();
 const initialSnow = loadSnowLevel();
+const initialTimeMode = loadTimeMode();
+const initialHour = resolveEffectiveHour(initialTimeMode, getAutoTimeHour());
 applyThemeCss(themeById(initialTheme));
 
 const music = new MusicEngine();
@@ -74,6 +84,8 @@ if (canvas) {
     scene = mountScene(canvas, {
       theme: initialTheme,
       snowLevel: initialSnow,
+      timeMode: initialTimeMode,
+      hour: initialHour,
       startEntryMode: true,
       onLowFps: handleLowFps,
     });
@@ -84,7 +96,11 @@ if (canvas) {
 }
 
 bindRuntime(scene, music);
-startClockSync(lifecycleAbort.signal);
+startClockSync(lifecycleAbort.signal, () => {
+  if (timeMode.value === 'auto') {
+    applyTimeOfDay({ instant: false });
+  }
+});
 
 let triggerShakeEgg: (msg: string) => void = () => {};
 let scheduleSanta: (delayMs: number) => void = () => {};

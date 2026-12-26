@@ -97,6 +97,12 @@ export function buildSky(ctx) {
     uWarm: { value: new THREE.Color(0x6b2b4a) },
     uCool: { value: new THREE.Color(0x0f5672) },
     uTime: { value: 0 },
+    uSunDir: { value: new THREE.Vector3(-0.56, 0.08, -0.82).normalize() },
+    uSunGlow: { value: 0 },
+    uDuskGlow: { value: 0 },
+    uDaylight: { value: 0 },
+    uMilkyWay: { value: 1 },
+    uCloudLight: { value: 0 },
   };
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
@@ -106,6 +112,8 @@ export function buildSky(ctx) {
     fragmentShader: `varying vec3 vDir;
       uniform vec3 uTop; uniform vec3 uMid; uniform vec3 uLow; uniform vec3 uWarm; uniform vec3 uCool;
       uniform float uTime;
+      uniform vec3 uSunDir; uniform float uSunGlow; uniform float uDuskGlow;
+      uniform float uDaylight; uniform float uMilkyWay; uniform float uCloudLight;
       float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       float vnoise(vec2 p){
         vec2 i = floor(p), f = fract(p);
@@ -128,17 +136,36 @@ export function buildSky(ctx) {
         float side = clamp(d.x * 0.5 + 0.5, 0.0, 1.0);
         c += uWarm * hz * side * 0.20;
         c += uCool * hz * (1.0 - side) * 0.16;
-        // slow cloud haze near the horizon
+        // dusk & dawn rose-gold horizon ribbon + winter solar scatter
+        vec3 sunD = normalize(uSunDir);
+        float sunDot = max(dot(d, sunD), 0.0);
+        float wideHz = exp(-max(h + 0.02, 0.0) * 4.2);
+        if (uDuskGlow > 0.001) {
+          float towardSun = 0.42 + 0.58 * pow(max(sunDot, 0.0), 1.6);
+          vec3 sunsetBand = mix(vec3(0.68, 0.30, 0.34), vec3(0.95, 0.62, 0.38), pow(sunDot, 2.2));
+          c += sunsetBand * wideHz * towardSun * uDuskGlow * 0.30;
+        }
+        if (uSunGlow > 0.001) {
+          float sunHalo = pow(sunDot, 10.0) * 0.20 + pow(sunDot, 72.0) * 0.42;
+          vec3 sunCol = mix(vec3(1.0, 0.72, 0.46), vec3(1.0, 0.96, 0.88), clamp(uDaylight * 1.15, 0.0, 1.0));
+          float aboveHz = smoothstep(-0.05, 0.06, h);
+          c += sunCol * sunHalo * uSunGlow * aboveHz;
+        }
+        // slow cloud haze near the horizon (softly sunlit in dawn/day/dusk)
         vec2 cp = d.xz / max(0.20, d.y + 0.34);
         float cl = fbm(cp * 1.55 + vec2(uTime * 0.004, 0.0));
         cl = smoothstep(0.50, 0.86, cl) * smoothstep(0.01, 0.22, h) * (1.0 - smoothstep(0.50, 0.86, h));
-        c += (uMid * 0.85 + uCool * 0.4) * cl * 0.16;
-        // faint diagonal milky-way dust
-        float band = d.x * 0.52 + d.y * 0.74 + d.z * 0.43;
-        float mw = exp(-pow((band - 0.20) * 3.4, 2.0)) * smoothstep(0.02, 0.28, h);
-        float dust = fbm(d.xz * 5.5 + d.y * 3.1) * 0.65 + 0.35;
-        c += vec3(0.008, 0.011, 0.022) * mw * dust * 1.2;
-        c += uLow * exp(-max(h, 0.0) * 12.0) * 0.10;
+        vec3 cloudCol = mix(uMid * 0.85 + uCool * 0.4, vec3(0.86, 0.90, 0.95) * (0.72 + 0.28 * pow(sunDot, 2.0)), clamp(uCloudLight * 0.65, 0.0, 0.72));
+        cloudCol = mix(cloudCol, vec3(0.98, 0.74, 0.64), clamp(uDuskGlow * 0.45 * (0.4 + 0.6 * sunDot), 0.0, 0.55));
+        c += cloudCol * cl * (0.16 + 0.14 * uCloudLight);
+        // faint diagonal milky-way dust (fades cleanly to 0 in daylight)
+        if (uMilkyWay > 0.001) {
+          float band = d.x * 0.52 + d.y * 0.74 + d.z * 0.43;
+          float mw = exp(-pow((band - 0.20) * 3.4, 2.0)) * smoothstep(0.02, 0.28, h);
+          float dust = fbm(d.xz * 5.5 + d.y * 3.1) * 0.65 + 0.35;
+          c += vec3(0.008, 0.011, 0.022) * mw * dust * 1.2 * uMilkyWay;
+        }
+        c += uLow * exp(-max(h, 0.0) * 12.0) * (0.10 + 0.05 * uDaylight);
         c *= 1.04;
         c += (hash(gl_FragCoord.xy + fract(uTime) * 17.0) - 0.5) * 0.0024;
         gl_FragColor = vec4(c, 1.0);
@@ -260,7 +287,7 @@ export function buildSky(ctx) {
   starGeo.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
   starGeo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
   starGeo.setAttribute('aColor', new THREE.BufferAttribute(tint, 3));
-  ctx.starUniforms = { uTime: { value: 0 } };
+  ctx.starUniforms = { uTime: { value: 0 }, uOpacity: { value: 1 } };
   scene.add(new THREE.Points(starGeo, new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
     uniforms: ctx.starUniforms,
@@ -277,11 +304,12 @@ export function buildSky(ctx) {
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: `varying vec3 vC; varying float vTw; varying float vEdge;
+      uniform float uOpacity;
       void main(){
         vec2 uv = gl_PointCoord - 0.5;
         float d = length(uv) * 2.0;
         float a = pow(max(0.0, 1.0 - d), 2.4) * (0.28 + 0.58 * vTw);
-        gl_FragColor = vec4(vC * (0.72 + 0.34 * vTw), a * vEdge);
+        gl_FragColor = vec4(vC * (0.72 + 0.34 * vTw), a * vEdge * uOpacity);
       }`,
   })));
 
@@ -296,6 +324,7 @@ export function buildSky(ctx) {
     uTint: { value: new THREE.Color(0xf0ece2) },
     uEarthshine: { value: new THREE.Color(0x1f3660) },
     uIllum: { value: initialPhase.illumination },
+    uVisibility: { value: 1 },
   };
   const moonMat = new THREE.ShaderMaterial({
     uniforms: ctx.moonUniforms,
@@ -313,6 +342,7 @@ export function buildSky(ctx) {
       uniform vec3 uTint;
       uniform vec3 uEarthshine;
       uniform float uIllum;
+      uniform float uVisibility;
       void main() {
         vec3 n = normalize(vLocalN);
         // Planar camera-facing disk projection eliminates polar pinching and seams.
@@ -343,7 +373,9 @@ export function buildSky(ctx) {
         vec3 darkColor = uEarthshine * (0.65 + 0.55 * albedo) * (0.70 + 0.30 * ndv);
         vec3 col = mix(darkColor, litColor, litMask);
         // Anti-aliased outer limb edge + gentle transparency fade on the unlit limb so it blends into any theme sky.
-        float alpha = smoothstep(0.0, 0.09, ndv) * mix(0.28, 1.0, litMask);
+        // In daylight (uVisibility < 1), fade the dark limb out so the pale winter moon blends smoothly into bright sky.
+        float limbAlpha = mix(mix(0.04, 1.0, litMask), mix(0.28, 1.0, litMask), uVisibility);
+        float alpha = smoothstep(0.0, 0.09, ndv) * limbAlpha * uVisibility;
         gl_FragColor = vec4(col, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

@@ -1,11 +1,16 @@
 import {
   type CabinLetter,
+  type DayNightState,
   EGG_TOTAL,
   MAX_PER_DEVICE,
   type OrnamentColor,
   type PublicOrnament,
   type StandardOrnamentType,
+  type TimeOfDayMode,
   type VisitorMeResponse,
+  getDayNightState,
+  isValidTimeOfDayMode,
+  resolveEffectiveHour,
 } from '@anson-tree/shared';
 import { signal } from '@preact/signals';
 import type { MusicEngine, TrackId } from '../audio/music.js';
@@ -18,7 +23,7 @@ import type {
 } from '../scene/types.js';
 import { applyThemeCss, themeById } from '../theme/themes.js';
 import { fetchMe, fetchOrnaments } from './api.js';
-import { getFestivalClock, syncClockFromServer } from './clock.js';
+import { getAutoTimeHour, getFestivalClock, syncClockFromServer } from './clock.js';
 import { EGG_KEYS, HINT_BROWSE, MASCOT_LINES, PHOTO_URL_RE } from './constants.js';
 import {
   loadBoxUnlocked,
@@ -26,12 +31,14 @@ import {
   loadMilestoneCelebrated,
   loadSnowLevel,
   loadThemeId,
+  loadTimeMode,
   saveBoxUnlocked,
   saveFoundEggs,
   saveMilestoneCelebrated,
   saveQualityPref,
   saveSnowLevel,
   saveThemeId,
+  saveTimeMode,
   setAutoEnterFlag,
 } from './storage.js';
 
@@ -103,6 +110,7 @@ export function bindRuntime(scene: SceneFacade | null, music: MusicEngine): void
     quality.value = scene.quality;
     treeLightMode.value = scene.treeLightMode;
   }
+  applyTimeOfDay({ instant: true });
 }
 
 export function isCabinFocusing(): boolean {
@@ -127,7 +135,12 @@ export const ornamentCount = signal<number>(0);
 export const letterCount = signal<number>(0);
 export const visitorMe = signal<VisitorMeResponse | null>(null);
 
+const initialTimeModePref = loadTimeMode();
 export const themeId = signal<ThemeId>(loadThemeId());
+export const timeMode = signal<TimeOfDayMode>(initialTimeModePref);
+export const effectiveDayNight = signal<DayNightState>(
+  getDayNightState(resolveEffectiveHour(initialTimeModePref, getAutoTimeHour())),
+);
 export const snowLevel = signal<SnowLevel>(loadSnowLevel());
 export const quality = signal<QualityTier>('balanced');
 export const treeLightMode = signal<TreeLightMode>(0);
@@ -331,6 +344,37 @@ export function applyTheme(
   activeScene?.setTheme(theme.id, options.instant ? { instant: true } : undefined);
   if (!options.silent) uiTick(83, 0.12);
   return theme.id;
+}
+
+const TIME_MODE_LABELS: Readonly<Record<TimeOfDayMode, string>> = {
+  auto: '自动',
+  day: '白天',
+  dusk: '傍晚',
+  night: '夜晚',
+};
+
+export function applyTimeOfDay(options: { instant?: boolean } = {}): DayNightState {
+  const mode = timeMode.value;
+  const hour = resolveEffectiveHour(mode, getAutoTimeHour());
+  const state = getDayNightState(hour);
+  effectiveDayNight.value = state;
+  activeScene?.setTimeOfDay({
+    mode,
+    hour,
+    ...(options.instant !== undefined ? { instant: options.instant } : {}),
+  });
+  activeMusic?.setAmbientMultiplier(1 - state.calmFactor * 0.22);
+  return state;
+}
+
+export function setTimeMode(next: TimeOfDayMode): TimeOfDayMode {
+  const safeMode: TimeOfDayMode = isValidTimeOfDayMode(next) ? next : 'auto';
+  timeMode.value = safeMode;
+  saveTimeMode(safeMode);
+  applyTimeOfDay({ instant: false });
+  uiTick(82, 0.08);
+  showToast(`时段：${TIME_MODE_LABELS[safeMode]}`);
+  return safeMode;
 }
 
 export function setSnowLevel(level: SnowLevel): SnowLevel {
@@ -672,7 +716,10 @@ export async function refreshVisitorMe(signal?: AbortSignal): Promise<VisitorMeR
   try {
     const me = await fetchMe(signal);
     visitorMe.value = me;
-    syncClockFromServer(me.serverNowMs, me.allowSimTime);
+    const sync = syncClockFromServer(me.serverNowMs, me.allowSimTime);
+    if (sync.simChanged || timeMode.value === 'auto') {
+      applyTimeOfDay({ instant: sync.simActivated || sync.simChanged });
+    }
     return me;
   } catch {
     return null;

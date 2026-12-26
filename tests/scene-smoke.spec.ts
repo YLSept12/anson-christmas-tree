@@ -4,7 +4,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { comparePngStructure } from './helpers/png-diff.js';
+import { comparePngStructure, decodePng } from './helpers/png-diff.js';
 import { createShotDir } from './helpers/shots.js';
 
 const ROOT = process.cwd();
@@ -12,7 +12,8 @@ const BASELINES_DIR = path.join(ROOT, 'tests', 'baselines', 'v1');
 const SERVER_ENTRY = path.join(ROOT, 'apps', 'server', 'dist', 'index.js');
 const WEB_DIST_DIR = path.join(ROOT, 'apps', 'web', 'dist');
 const FIRST_LOAD_MAX_REQUESTS = 60;
-const FIRST_LOAD_MAX_BYTES = Math.round(2.2 * 1024 * 1024);
+// Soft guard raised to 3.0 MiB in T3 to keep headroom for the day-night atmosphere composer & shared module.
+const FIRST_LOAD_MAX_BYTES = 3 * 1024 * 1024;
 
 interface StartedServer {
   readonly baseUrl: string;
@@ -49,6 +50,7 @@ async function startV2Server(): Promise<StartedServer> {
       WEB_DIST_DIR,
       RP_ID: '127.0.0.1',
       RP_ORIGIN: `http://127.0.0.1:${port}`,
+      ALLOW_SIM_TIME: '1',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -108,10 +110,12 @@ const VIEWPORTS = [
 let server: StartedServer | null = null;
 let p3aShots: ReturnType<typeof createShotDir> | null = null;
 let p4Shots: ReturnType<typeof createShotDir> | null = null;
+let t3Shots: ReturnType<typeof createShotDir> | null = null;
 
 test.beforeAll(async () => {
   p3aShots = createShotDir('v2-p3a');
   p4Shots = createShotDir('v2-p4');
+  t3Shots = createShotDir('v2-t3');
   server = await startV2Server();
 });
 
@@ -127,6 +131,10 @@ test.afterAll(async () => {
   if (p4Shots) {
     p4Shots.cleanup();
     p4Shots = null;
+  }
+  if (t3Shots) {
+    t3Shots.cleanup();
+    t3Shots = null;
   }
 });
 
@@ -206,19 +214,32 @@ for (const vp of VIEWPORTS) {
     });
 
     try {
-      const response = await page.goto(activeServer.baseUrl, {
-        waitUntil: 'domcontentloaded',
-        timeout: 30_000,
-      });
+      const response = await page.goto(
+        `${activeServer.baseUrl}/?simTime=2026-12-24T21:00:00+08:00`,
+        {
+          waitUntil: 'domcontentloaded',
+          timeout: 30_000,
+        },
+      );
       expect(response?.status()).toBe(200);
 
       await page.waitForFunction(
         () => {
           const w = window as unknown as {
-            __xtree?: { scene?: { ready?: boolean; ornamentCount?: number } | null };
+            __xtree?: {
+              scene?: {
+                ready?: boolean;
+                ornamentCount?: number;
+                getDebugSnapshot?: () => { dayPeriod: string };
+              } | null;
+              getClockSnapshot?: () => { simActive: boolean };
+            };
           };
           return Boolean(
-            w.__xtree?.scene?.ready === true && (w.__xtree.scene.ornamentCount ?? 0) >= 1,
+            w.__xtree?.scene?.ready === true &&
+              (w.__xtree.scene.ornamentCount ?? 0) >= 1 &&
+              w.__xtree.getClockSnapshot?.().simActive === true &&
+              w.__xtree.scene.getDebugSnapshot?.().dayPeriod === 'night',
           );
         },
         { timeout: 45_000 },
@@ -794,5 +815,462 @@ test('quality tiers high/balanced/saver and remount after dispose', async ({ bro
     expect(pageErrors).toEqual([]);
   } finally {
     await context.close();
+  }
+});
+
+interface RegionStats {
+  readonly r: number;
+  readonly g: number;
+  readonly b: number;
+  readonly luma: number;
+  readonly warmth: number;
+  readonly blownRatio: number;
+}
+
+function samplePngRegion(
+  pngPath: string,
+  x0Frac: number,
+  x1Frac: number,
+  y0Frac: number,
+  y1Frac: number,
+): RegionStats {
+  const { width, height, rgba } = decodePng(pngPath);
+  const x0 = Math.max(0, Math.floor(width * x0Frac));
+  const x1 = Math.min(width, Math.max(x0 + 1, Math.floor(width * x1Frac)));
+  const y0 = Math.max(0, Math.floor(height * y0Frac));
+  const y1 = Math.min(height, Math.max(y0 + 1, Math.floor(height * y1Frac)));
+  let sr = 0;
+  let sg = 0;
+  let sb = 0;
+  let blown = 0;
+  let n = 0;
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const i = (y * width + x) * 4;
+      const r = rgba[i] ?? 0;
+      const g = rgba[i + 1] ?? 0;
+      const b = rgba[i + 2] ?? 0;
+      sr += r;
+      sg += g;
+      sb += b;
+      const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      if (lum > 246) blown += 1;
+      n += 1;
+    }
+  }
+  const r = sr / n;
+  const g = sg / n;
+  const b = sb / n;
+  return {
+    r,
+    g,
+    b,
+    luma: 0.2126 * r + 0.7152 * g + 0.0722 * b,
+    warmth: (r - b) / Math.max(1, r + g + b),
+    blownRatio: blown / n,
+  };
+}
+
+async function lockHeroAndWaitFrames(
+  page: import('@playwright/test').Page,
+  frames = 8,
+): Promise<void> {
+  await page.evaluate(
+    (count) =>
+      new Promise<void>((resolve) => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: {
+              autoRotate: boolean;
+              orbit: {
+                tAz: number;
+                azimuth: number;
+                polar: number;
+                tPol: number;
+                dist: number;
+                tDist: number;
+              };
+              viewTargetY: number;
+              tViewTargetY: number;
+              entryProgress: number;
+              entryStar: number;
+              treeLightUniforms?: { uIgnite: { value: number } };
+            };
+          };
+        };
+        const sc = w.__xtree?.scene;
+        if (sc) {
+          sc.autoRotate = false;
+          sc.orbit.tAz = 0.5;
+          sc.orbit.azimuth = 0.5;
+          sc.orbit.polar = sc.orbit.tPol;
+          sc.orbit.dist = sc.orbit.tDist;
+          sc.viewTargetY = sc.tViewTargetY;
+          if (sc.treeLightUniforms) sc.treeLightUniforms.uIgnite.value = 1;
+          sc.entryProgress = 1;
+          sc.entryStar = 1;
+        }
+        let n = 0;
+        const step = () => {
+          n += 1;
+          if (n >= count) resolve();
+          else requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }),
+    frames,
+  );
+}
+
+async function waitDataUrlLuma(page: import('@playwright/test').Page): Promise<number> {
+  return page.evaluate(async () => {
+    const w = window as unknown as {
+      __xtree?: {
+        scene?: { capturePhoto: (opts?: { title?: string; subtitle?: string }) => string } | null;
+      };
+    };
+    const dataUrl = w.__xtree?.scene?.capturePhoto({
+      title: 'Anson的圣诞树',
+      subtitle: '昼夜采样',
+    });
+    if (!dataUrl) throw new Error('capturePhoto returned empty URL');
+    const img = new Image();
+    img.src = dataUrl;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = 96;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('2d context missing');
+    ctx.drawImage(img, 0, 0, 96, 128);
+    const data = ctx.getImageData(0, 0, 96, 128).data;
+    let sum = 0;
+    const px = 96 * 128;
+    for (let i = 0; i < data.length; i += 4) {
+      sum += 0.2126 * (data[i] ?? 0) + 0.7152 * (data[i + 1] ?? 0) + 0.0722 * (data[i + 2] ?? 0);
+    }
+    return sum / px;
+  });
+}
+
+test('T3 day-night cycle: 5 periods, theme orthogonality, UI persistence, saver & capturePhoto', async ({
+  browser,
+}) => {
+  test.setTimeout(process.env.CI ? 360_000 : 300_000);
+  const activeServer = server;
+  if (!activeServer || !t3Shots) {
+    throw new Error('Server or T3 shot dir was not initialized');
+  }
+
+  const desktopCtx = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    deviceScaleFactor: 1,
+    isMobile: false,
+    hasTouch: false,
+  });
+  const page = await desktopCtx.newPage();
+
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const externalRequests: string[] = [];
+  const blobRequests: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('request', (req) => {
+    const url = req.url();
+    if (url.startsWith('blob:')) blobRequests.push(url);
+    else if (!url.startsWith(activeServer.baseUrl) && !url.startsWith('data:')) {
+      externalRequests.push(url);
+    }
+  });
+
+  const openPeriod = async (
+    targetPage: import('@playwright/test').Page,
+    iso: string,
+    expectedPeriod: string,
+    extraQuery = '',
+  ) => {
+    const query = extraQuery ? `&${extraQuery}` : '';
+    await targetPage.goto(`${activeServer.baseUrl}/?simTime=${encodeURIComponent(iso)}${query}`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30_000,
+    });
+    await targetPage.waitForFunction(
+      (period) => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: {
+              ready?: boolean;
+              getDebugSnapshot?: () => {
+                dayPeriod: string;
+                starAssetLoaded: boolean;
+                cabinSnowAssetLoaded: boolean;
+              };
+            } | null;
+            getClockSnapshot?: () => { simActive: boolean; dayPeriod: string };
+          };
+        };
+        const snap = w.__xtree?.scene?.getDebugSnapshot?.();
+        const clk = w.__xtree?.getClockSnapshot?.();
+        return Boolean(
+          snap?.ready === true &&
+            snap.starAssetLoaded === true &&
+            snap.cabinSnowAssetLoaded === true &&
+            clk?.simActive === true &&
+            clk.dayPeriod === period &&
+            snap.dayPeriod === period,
+        );
+      },
+      expectedPeriod,
+      { timeout: 45_000 },
+    );
+    const enterBtn = targetPage.locator('#enterBtn');
+    if (await enterBtn.isVisible().catch(() => false)) {
+      await enterBtn.click();
+      await expect(targetPage.locator('#topbar')).toBeVisible();
+      await targetPage.waitForTimeout(300);
+    }
+    await lockHeroAndWaitFrames(targetPage, 10);
+  };
+
+  try {
+    const periods = [
+      { key: 'dawn', iso: '2026-12-24T06:30:00+08:00', shot: 'dawn-1280x800.png' },
+      { key: 'day', iso: '2026-12-24T12:00:00+08:00', shot: 'day-1280x800.png' },
+      { key: 'dusk', iso: '2026-12-24T17:45:00+08:00', shot: 'dusk-1280x800.png' },
+      { key: 'night', iso: '2026-12-24T21:00:00+08:00', shot: 'night-1280x800.png' },
+      { key: 'late_night', iso: '2026-12-24T02:00:00+08:00', shot: 'late-night-1280x800.png' },
+    ] as const;
+
+    const stats: Record<string, { sky: RegionStats; snow: RegionStats; full: RegionStats }> = {};
+    let dayPhotoLuma = 0;
+    let nightPhotoLuma = 0;
+
+    for (const p of periods) {
+      await openPeriod(page, p.iso, p.key);
+      const outPath = path.join(t3Shots.dir, p.shot);
+      await page.screenshot({ path: outPath, fullPage: false });
+      const sky = samplePngRegion(outPath, 0.1, 0.9, 0.08, 0.28);
+      const snow = samplePngRegion(outPath, 0.12, 0.88, 0.78, 0.93);
+      const full = samplePngRegion(outPath, 0, 1, 0, 1);
+      stats[p.key] = { sky, snow, full };
+      console.log(
+        `[T3 ${p.key}] skyLuma=${sky.luma.toFixed(1)} (R=${sky.r.toFixed(1)} G=${sky.g.toFixed(1)} B=${sky.b.toFixed(1)} warm=${sky.warmth.toFixed(3)}) snowLuma=${snow.luma.toFixed(1)} blown=${(snow.blownRatio * 100).toFixed(1)}% fullLuma=${full.luma.toFixed(1)}`,
+      );
+      if (p.key === 'day') {
+        dayPhotoLuma = await waitDataUrlLuma(page);
+      } else if (p.key === 'night') {
+        nightPhotoLuma = await waitDataUrlLuma(page);
+      }
+    }
+
+    const dawn = stats.dawn;
+    const day = stats.day;
+    const dusk = stats.dusk;
+    const night = stats.night;
+    const lateNight = stats.late_night;
+    if (!dawn || !day || !dusk || !night || !lateNight) {
+      throw new Error('Missing period samples');
+    }
+
+    // Distinctness & anti-whiteout invariants across all 5 periods
+    expect(day.sky.luma).toBeGreaterThan(night.sky.luma + 45);
+    expect(day.snow.luma).toBeGreaterThan(night.snow.luma + 20);
+    expect(day.snow.blownRatio).toBeLessThan(0.2);
+    expect(day.full.blownRatio).toBeLessThan(0.15);
+    expect(dusk.sky.warmth).toBeGreaterThan(dawn.sky.warmth + 0.02);
+    expect(dusk.sky.warmth).toBeGreaterThan(night.sky.warmth + 0.04);
+    expect(dawn.sky.luma).toBeGreaterThan(lateNight.sky.luma + 15);
+    expect(day.sky.luma).toBeGreaterThan(dawn.sky.luma + 20);
+    expect(lateNight.sky.luma).toBeLessThanOrEqual(night.sky.luma + 2);
+    console.log(
+      `[T3 capturePhoto] dayLuma=${dayPhotoLuma.toFixed(1)} nightLuma=${nightPhotoLuma.toFixed(1)}`,
+    );
+    expect(dayPhotoLuma).toBeGreaterThan(nightPhotoLuma + 20);
+
+    // Theme × Time-of-Day orthogonality (4 themes in day, switch to dusk, switch back to night)
+    await openPeriod(page, '2026-12-24T12:00:00+08:00', 'day');
+    await page.locator('#arrangeBtn').click();
+    await expect(page.locator('#arrangePanel')).toBeVisible();
+    const themeCards = [
+      { id: 'emerald', label: '雪夜翡翠' },
+      { id: 'aurora', label: '极光冰蓝' },
+      { id: 'champagne', label: '香槟鎏金' },
+      { id: 'rose', label: '玫瑰星河' },
+    ] as const;
+    for (const theme of themeCards) {
+      await page.locator('#themeGrid button.theme-card', { hasText: theme.label }).click();
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const w = window as unknown as {
+              __xtree?: {
+                scene?: { getDebugSnapshot?: () => { themeId: string; dayPeriod: string } } | null;
+              };
+            };
+            return w.__xtree?.scene?.getDebugSnapshot?.() ?? null;
+          }),
+        )
+        .toMatchObject({ themeId: theme.id, dayPeriod: 'day' });
+    }
+    await page.locator('#arrangePanel .close-btn').click();
+    await expect(page.locator('#arrangePanel')).toBeHidden();
+
+    // Sample unobstructed settled theme pixels via SceneFacade.setTheme(..., { instant: true })
+    // so software-WebGL frame rate never truncates the 2.4s cross-fade mid-transition.
+    const themeLumas: Record<string, { r: number; g: number; b: number }> = {};
+    for (const theme of themeCards) {
+      await page.evaluate((id) => {
+        const w = window as unknown as {
+          __xtree?: { scene?: { setTheme: (t: string, opts?: { instant?: boolean }) => void } };
+        };
+        w.__xtree?.scene?.setTheme(id, { instant: true });
+      }, theme.id);
+      await lockHeroAndWaitFrames(page, 6);
+      const shotBuf = await page.screenshot({ fullPage: false });
+      const tmp = path.join(os.tmpdir(), `xtree-t3-theme-${theme.id}.png`);
+      fs.writeFileSync(tmp, shotBuf);
+      const sample = samplePngRegion(tmp, 0.08, 0.35, 0.08, 0.45);
+      fs.rmSync(tmp, { force: true });
+      themeLumas[theme.id] = { r: sample.r, g: sample.g, b: sample.b };
+      console.log(
+        `[T3 theme-day ${theme.id}] R=${sample.r.toFixed(1)} G=${sample.g.toFixed(1)} B=${sample.b.toFixed(1)}`,
+      );
+    }
+    const emeraldRgb = themeLumas.emerald;
+    const roseRgb = themeLumas.rose;
+    expect(emeraldRgb && roseRgb).toBeTruthy();
+    if (emeraldRgb && roseRgb) {
+      const themeDelta =
+        Math.abs(emeraldRgb.r - roseRgb.r) +
+        Math.abs(emeraldRgb.g - roseRgb.g) +
+        Math.abs(emeraldRgb.b - roseRgb.b);
+      console.log(`[T3 theme-day delta emerald↔rose] ${themeDelta.toFixed(1)}`);
+      expect(themeDelta).toBeGreaterThan(8);
+    }
+
+    // Also verify dusk preserves theme orthogonality and switches cleanly back to night via UI
+    await page.locator('#arrangeBtn').click();
+    await expect(page.locator('#arrangePanel')).toBeVisible();
+    await page.locator('#timeModeSeg button[data-time-mode="dusk"]').click();
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const w = window as unknown as {
+              __xtree?: {
+                scene?: { getDebugSnapshot?: () => { themeId: string; dayPeriod: string } } | null;
+              };
+            };
+            return w.__xtree?.scene?.getDebugSnapshot?.() ?? null;
+          }),
+        { timeout: 10_000 },
+      )
+      .toMatchObject({ themeId: 'rose', dayPeriod: 'dusk' });
+    await page.locator('#timeModeSeg button[data-time-mode="night"]').click();
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const w = window as unknown as {
+              __xtree?: { scene?: { getDebugSnapshot?: () => { dayPeriod: string } } | null };
+            };
+            return w.__xtree?.scene?.getDebugSnapshot?.().dayPeriod;
+          }),
+        { timeout: 15_000 },
+      )
+      .toBe('night');
+
+    // Simulate visibility wake from background tab
+    await page.evaluate(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await lockHeroAndWaitFrames(page, 4);
+  } finally {
+    await desktopCtx.close();
+  }
+
+  // Mobile 360x640 shots (day, dusk, arrange drawer) + persistence + saver tier check
+  const mobileCtx = await browser.newContext({
+    viewport: { width: 360, height: 640 },
+    deviceScaleFactor: 1,
+    isMobile: true,
+    hasTouch: true,
+  });
+  const mPage = await mobileCtx.newPage();
+  mPage.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  mPage.on('pageerror', (err) => pageErrors.push(err.message));
+  mPage.on('request', (req) => {
+    const url = req.url();
+    if (url.startsWith('blob:')) blobRequests.push(url);
+    else if (!url.startsWith(activeServer.baseUrl) && !url.startsWith('data:')) {
+      externalRequests.push(url);
+    }
+  });
+
+  try {
+    await openPeriod(mPage, '2026-12-24T12:00:00+08:00', 'day');
+    await mPage.screenshot({ path: path.join(t3Shots.dir, 'day-360x640.png'), fullPage: false });
+
+    await openPeriod(mPage, '2026-12-24T17:45:00+08:00', 'dusk');
+    await mPage.screenshot({ path: path.join(t3Shots.dir, 'dusk-360x640.png'), fullPage: false });
+
+    await mPage.locator('#arrangeBtn').click();
+    await expect(mPage.locator('#arrangePanel')).toBeVisible();
+    await mPage.waitForFunction(() => {
+      const el = document.getElementById('arrangePanel');
+      return el !== null && Number.parseFloat(getComputedStyle(el).opacity) >= 0.99;
+    });
+    await expect(mPage.locator('#timeModeSeg')).toBeVisible();
+    await mPage.screenshot({
+      path: path.join(t3Shots.dir, 'arrange-360x640.png'),
+      fullPage: false,
+    });
+
+    // Switch to manual day mode and verify persistence across reload on a night simTime
+    await mPage.locator('#timeModeSeg button[data-time-mode="day"]').click();
+    await mPage.waitForTimeout(400);
+    const saved = await mPage.evaluate(() => localStorage.getItem('xtree-time-mode'));
+    expect(saved).toBe('day');
+
+    await mPage.goto(`${activeServer.baseUrl}/?simTime=2026-12-24T21:00:00+08:00`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30_000,
+    });
+    await mPage.waitForFunction(
+      () => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: {
+              getDebugSnapshot?: () => { ready: boolean; timeMode: string; dayPeriod: string };
+            } | null;
+          };
+        };
+        const snap = w.__xtree?.scene?.getDebugSnapshot?.();
+        return Boolean(snap?.ready === true && snap.timeMode === 'day' && snap.dayPeriod === 'day');
+      },
+      { timeout: 45_000 },
+    );
+
+    // Saver quality tier in daytime still renders clearly bright sky
+    await mPage.evaluate(() => localStorage.removeItem('xtree-time-mode'));
+    await openPeriod(mPage, '2026-12-24T12:00:00+08:00', 'day', 'quality=saver');
+    const saverTmp = path.join(os.tmpdir(), 'xtree-t3-saver-day.png');
+    fs.writeFileSync(saverTmp, await mPage.screenshot({ fullPage: false }));
+    const saverSky = samplePngRegion(saverTmp, 0.1, 0.9, 0.08, 0.28);
+    fs.rmSync(saverTmp, { force: true });
+    console.log(`[T3 saver day] skyLuma=${saverSky.luma.toFixed(1)}`);
+    expect(saverSky.luma).toBeGreaterThan(80);
+
+    expect(blobRequests).toEqual([]);
+    expect(externalRequests).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await mobileCtx.close();
   }
 });

@@ -127,7 +127,7 @@ export function buildGround(ctx) {
   sg.setAttribute('position', new THREE.BufferAttribute(sp, 3));
   sg.setAttribute('aPhase', new THREE.BufferAttribute(ph, 1));
   sg.setAttribute('aSize', new THREE.BufferAttribute(sz, 1));
-  ctx.sparkleUniforms = { uTime: { value: 0 }, uPxPerUnit: { value: 1500 } };
+  ctx.sparkleUniforms = { uTime: { value: 0 }, uPxPerUnit: { value: 1500 }, uOpacity: { value: 1 } };
   scene.add(new THREE.Points(sg, new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
     uniforms: ctx.sparkleUniforms,
@@ -140,13 +140,14 @@ export function buildGround(ctx) {
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: `varying float vTw;
+      uniform float uOpacity;
       void main(){
         vec2 uv = gl_PointCoord - 0.5;
         float d = length(uv) * 2.0;
         float cross = pow(max(0.0, 1.0 - abs(uv.x) * 14.0), 2.0) * pow(max(0.0, 1.0 - abs(uv.y) * 2.6), 2.0)
                     + pow(max(0.0, 1.0 - abs(uv.y) * 14.0), 2.0) * pow(max(0.0, 1.0 - abs(uv.x) * 2.6), 2.0);
         float a = (pow(max(0.0, 1.0 - d), 2.4) + cross * 0.7) * vTw;
-        gl_FragColor = vec4(vec3(0.78, 0.86, 0.96), a * 0.62);
+        gl_FragColor = vec4(vec3(0.78, 0.86, 0.96), a * 0.62 * uOpacity);
       }`,
   })));
 }

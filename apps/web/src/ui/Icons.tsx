@@ -17,6 +17,7 @@ export type IconName =
   | 'tap'
   | 'check'
   | 'candle'
+  | 'sun'
   | 'moon'
   | 'santa'
   | 'book'
@@ -169,6 +170,13 @@ function renderGlyph(name: string) {
           <path d="M12 3.2c1.4 1.4 1.4 2.9 0 4.3-1.4-1.4-1.4-2.9 0-4.3z" />
           <path d="M9.2 10h5.6v9.5H9.2z" />
           <path d="M7 19.5h10" />
+        </>
+      );
+    case 'sun':
+      return (
+        <>
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2.5v2.3M12 19.2v2.3M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.3M19.2 12h2.3M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6" />
         </>
       );
     case 'moon':

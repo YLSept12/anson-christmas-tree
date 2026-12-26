@@ -1237,8 +1237,8 @@ function assertHighSkyBounds(
 test('shooting star standard and top-down screenshots stay high in the sky', async ({
   browser,
 }) => {
-  const active = server;
-  if (!active || !p03Shots) throw new Error('Server or shot dir missing');
+  if (!p03Shots) throw new Error('Shot dir missing');
+  const nightServer = await startV2Server({ ALLOW_SIM_TIME: '1' });
 
   const context = await browser.newContext({
     viewport: { width: 1280, height: 800 },
@@ -1255,7 +1255,11 @@ test('shooting star standard and top-down screenshots stay high in the sky', asy
   page.on('pageerror', (err) => pageErrors.push(err.message));
   page.on('request', (req) => {
     const url = req.url();
-    if (!url.startsWith(active.baseUrl) && !url.startsWith('data:') && !url.startsWith('blob:')) {
+    if (
+      !url.startsWith(nightServer.baseUrl) &&
+      !url.startsWith('data:') &&
+      !url.startsWith('blob:')
+    ) {
       externalRequests.push(url);
     }
   });
@@ -1267,7 +1271,10 @@ test('shooting star standard and top-down screenshots stay high in the sky', asy
     ] as const;
 
     for (const c of shotCases) {
-      await page.goto(active.baseUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+      await page.goto(`${nightServer.baseUrl}/?simTime=2026-12-24T21:00:00+08:00`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 30_000,
+      });
       await waitSceneReady(page);
       await page.locator('#enterBtn').click();
       await expect(page.locator('#topbar')).toBeVisible();
@@ -1283,6 +1290,7 @@ test('shooting star standard and top-down screenshots stay high in the sky', asy
     expect(pageErrors).toEqual([]);
   } finally {
     await context.close();
+    await nightServer.stop();
   }
 });
 

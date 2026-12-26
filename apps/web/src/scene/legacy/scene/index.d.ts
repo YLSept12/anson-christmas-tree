@@ -1,4 +1,9 @@
-import type { OrnamentColor, OrnamentType } from '@anson-tree/shared';
+import type {
+  DayNightState,
+  OrnamentColor,
+  OrnamentType,
+  TimeOfDayMode,
+} from '@anson-tree/shared';
 import type {
   InternalPickKind,
   QualityTier,
@@ -63,6 +68,8 @@ export class ChristmasScene {
   entryProgress: number;
   entryStar: number;
   themeId: ThemeId;
+  timeMode: TimeOfDayMode;
+  _dayNightState: DayNightState;
   quality: QualityTier;
   q: LegacyQualityConfig;
   snowLevel: SnowLevel;
@@ -79,7 +86,14 @@ export class ChristmasScene {
     getPixelRatio(): number;
     dispose(): void;
   };
-  post: { enabled: boolean; strength: number; setSize(w: number, h: number): void } | null;
+  post: {
+    enabled: boolean;
+    strength: number;
+    threshold: number;
+    vignette: number;
+    grain: number;
+    setSize(w: number, h: number): void;
+  } | null;
   isMobile: boolean;
   treeLightUniforms?: { uIgnite: { value: number } };
   onLowFps?: (currentQuality: QualityTier) => void;
@@ -127,7 +141,12 @@ export class ChristmasScene {
   restoreDecorate(): void;
   focusCabin(): void;
   restoreOrbit(): void;
-  setTheme(id: ThemeId, opts?: { instant?: boolean }): ThemeId;
+  setTheme(id: ThemeId, options?: { instant?: boolean }): ThemeId;
+  setTimeOfDay(options?: {
+    mode?: TimeOfDayMode;
+    hour?: number;
+    instant?: boolean;
+  }): DayNightState;
   setSnowLevel(level: number): number;
   setMoonDate(dateInput?: Date | number | string): unknown;
   startEntryMode(): void;

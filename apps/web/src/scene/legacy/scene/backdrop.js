@@ -111,17 +111,23 @@ function forestBand(count, rMin, rMax, hMin, hMax, seed, skipSector = null) {
   return mesh;
 }
 
-/** Re-derive every silhouette colour from the live theme's horizon colours. */
-export function updateBackdropTheme(ctx, skyLow, fog) {
+/** Re-derive every silhouette colour from the live theme's horizon colours + day/night lift. */
+export function updateBackdropTheme(ctx, skyLow, fog, brightness = 1, fogLift = 0) {
   const parts = ctx.backdropParts;
   if (!parts) return;
+  const apply = (mat, mixSky, baseMul, liftMul) => {
+    mat.color.copy(fog).lerp(skyLow, mixSky).multiplyScalar(baseMul * brightness);
+    if (fogLift > 0) {
+      mat.color.lerp(skyLow, Math.min(0.65, fogLift * liftMul));
+    }
+  };
   // far ridge sits in the horizon haze; the near ridge is darker and cooler
-  parts.farRidge.material.color.copy(fog).lerp(skyLow, 0.66).multiplyScalar(0.82);
-  parts.midRidge.material.color.copy(fog).lerp(skyLow, 0.42).multiplyScalar(0.64);
-  parts.nearRidge.material.color.copy(fog).lerp(skyLow, 0.16).multiplyScalar(0.50);
-  parts.bands[0].material.color.copy(fog).lerp(skyLow, 0.56).multiplyScalar(0.50);
-  parts.bands[1].material.color.copy(fog).lerp(skyLow, 0.36).multiplyScalar(0.40);
-  parts.bands[2].material.color.copy(fog).lerp(skyLow, 0.20).multiplyScalar(0.32);
+  apply(parts.farRidge.material, 0.66, 0.82, 0.85);
+  apply(parts.midRidge.material, 0.42, 0.64, 0.65);
+  apply(parts.nearRidge.material, 0.16, 0.50, 0.45);
+  apply(parts.bands[0].material, 0.56, 0.50, 0.55);
+  apply(parts.bands[1].material, 0.36, 0.40, 0.42);
+  apply(parts.bands[2].material, 0.20, 0.32, 0.30);
 }
 
 export function buildBackdrop(ctx) {

@@ -182,6 +182,7 @@ function buildIcePond(ctx) {
       uLampPos: { value: lampRefWorld },
       uTreePos: { value: new THREE.Vector3(0, 2.6, 0) },
       uTime: { value: 0 },
+      uDaylight: { value: 0 },
     },
     vertexShader: /* glsl */`
       varying vec2 vUnit;
@@ -200,7 +201,7 @@ function buildIcePond(ctx) {
       varying vec3 vLocalPos;
       varying vec3 vWorldPos;
       uniform vec3 uMoonDir, uLampPos, uTreePos;
-      uniform float uTime;
+      uniform float uTime, uDaylight;
       float hash21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
       float vnoise(vec2 p){
         vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
@@ -232,9 +233,9 @@ function buildIcePond(ctx) {
         float bubB = smoothstep(0.80, 0.96, vnoise(vLocalPos.xz * 8.6 - par * 0.26 + 12.1)) * smoothstep(0.88, 0.20, d);
         float cracks = crackLayer(vLocalPos.xz * 1.65) * smoothstep(0.95, 0.24, d);
 
-        vec3 deepCol = vec3(0.003, 0.010, 0.034);
-        vec3 shallow = vec3(0.018, 0.060, 0.148);
-        vec3 frostCol = vec3(0.18, 0.26, 0.38);
+        vec3 deepCol = mix(vec3(0.003, 0.010, 0.034), vec3(0.11, 0.24, 0.42), uDaylight);
+        vec3 shallow = mix(vec3(0.018, 0.060, 0.148), vec3(0.32, 0.52, 0.70), uDaylight);
+        vec3 frostCol = mix(vec3(0.18, 0.26, 0.38), vec3(0.62, 0.72, 0.82), uDaylight);
         vec3 col = mix(deepCol, shallow, clamp(smoothstep(0.24, 0.90, d)*0.62 + deepSwirl*0.26 + midCloud*0.14, 0.0, 1.0));
         col += vec3(0.12, 0.25, 0.44) * (bubA * 0.36 + bubB * 0.20);
         col += vec3(0.42, 0.64, 0.90) * cracks * 0.56;
@@ -252,8 +253,9 @@ function buildIcePond(ctx) {
                        + pow(max(dot(N, HLamp), 0.0), 18.0) * 0.09) * lampAtt;
         float treeSpec = pow(max(dot(N, normalize(normalize(uTreePos - vWorldPos) + V)), 0.0), 30.0) * 0.07;
 
+        float nightLampMul = 1.0 - uDaylight * 0.72;
         col += vec3(0.72, 0.86, 1.0) * (moonSpec + glint * 0.45);
-        col += vec3(1.0, 0.64, 0.24) * (lampSpec + treeSpec);
+        col += vec3(1.0, 0.64, 0.24) * (lampSpec + treeSpec) * nightLampMul;
 
         gl_FragColor = vec4(col, edge * 0.985);
         #include <tonemapping_fragment>
@@ -819,6 +821,7 @@ export function buildGroundExtras(ctx) {
   const path = new THREE.QuadraticBezierCurve3(
     new THREE.Vector3(-4.35, 0, -2.9), new THREE.Vector3(-3.75, 0, -0.15), new THREE.Vector3(-1.95, 0, 1.35));
   ctx.pathLanternMats = [];
+  ctx.pathLanternGlows = [];
   ctx.pathLanternPos = [];
   {
     const N = 3;
@@ -850,8 +853,10 @@ export function buildGroundExtras(ctx) {
       core.position.set(lx, 0.76, lz);
       ctx.scene.add(core);
       const glow = glowSprite(0xffbd72, 0.95, 0.22);
+      glow.userData.baseOpacity = 0.22;
       glow.position.set(lx, 0.76, lz);
       ctx.scene.add(glow);
+      ctx.pathLanternGlows.push(glow);
       ctx.pathLanternPos.push([lx, lz]);
     }
     const fallbackLanterns = [posts, roofs, caps];

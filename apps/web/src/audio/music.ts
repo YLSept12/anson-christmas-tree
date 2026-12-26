@@ -267,6 +267,7 @@ export class MusicEngine {
   nextBarTime = 0;
   bar = 0;
   baseVolume = 0.5;
+  ambientMultiplier = 1;
   private disposed = false;
   private hiddenPaused = false;
   private visibilityBound = false;
@@ -408,7 +409,14 @@ export class MusicEngine {
 
   private _targetVolume(): number {
     if (this.muted || !this.playing) return 0;
-    return this.baseVolume * (this.ducked ? 0.32 : 1);
+    return this.baseVolume * this.ambientMultiplier * (this.ducked ? 0.32 : 1);
+  }
+
+  setAmbientMultiplier(multiplier: number, rampSeconds = 0.8): void {
+    const clamped = Math.max(0.2, Math.min(1, Number.isFinite(multiplier) ? multiplier : 1));
+    if (Math.abs(clamped - this.ambientMultiplier) < 0.001) return;
+    this.ambientMultiplier = clamped;
+    this._rampVolume(rampSeconds);
   }
 
   private _rampVolume(sec = 1.2): void {
