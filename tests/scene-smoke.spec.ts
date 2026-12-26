@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { comparePngStructure, decodePng } from './helpers/png-diff.js';
-import { createShotDir } from './helpers/shots.js';
+import { KEEP_TEST_SHOTS, createShotDir } from './helpers/shots.js';
 
 const ROOT = process.cwd();
 const BASELINES_DIR = path.join(ROOT, 'tests', 'baselines', 'v1');
@@ -112,12 +112,14 @@ let p3aShots: ReturnType<typeof createShotDir> | null = null;
 let p4Shots: ReturnType<typeof createShotDir> | null = null;
 let t3Shots: ReturnType<typeof createShotDir> | null = null;
 let t35Shots: ReturnType<typeof createShotDir> | null = null;
+let t36Shots: ReturnType<typeof createShotDir> | null = null;
 
 test.beforeAll(async () => {
   p3aShots = createShotDir('v2-p3a');
   p4Shots = createShotDir('v2-p4');
   t3Shots = createShotDir('v2-t3');
   t35Shots = createShotDir('v2-t35');
+  t36Shots = KEEP_TEST_SHOTS ? createShotDir('v2-t36') : null;
   server = await startV2Server();
 });
 
@@ -141,6 +143,10 @@ test.afterAll(async () => {
   if (t35Shots) {
     t35Shots.cleanup();
     t35Shots = null;
+  }
+  if (t36Shots) {
+    t36Shots.cleanup();
+    t36Shots = null;
   }
 });
 
@@ -1031,6 +1037,8 @@ async function openPeriod(
   await lockHeroAndWaitFrames(targetPage, 6);
 }
 
+const t3DesktopQuality = process.env.KEEP_TEST_SHOTS === '1' ? '' : 'quality=saver';
+
 test('T3 day-night cycle: 5 desktop periods & capturePhoto', async ({ browser }) => {
   test.setTimeout(process.env.CI ? 360_000 : 240_000);
   const activeServer = server;
@@ -1076,7 +1084,7 @@ test('T3 day-night cycle: 5 desktop periods & capturePhoto', async ({ browser })
     let nightPhotoLuma = 0;
 
     for (const p of periods) {
-      await openPeriod(activeServer.baseUrl, page, p.iso, p.key);
+      await openPeriod(activeServer.baseUrl, page, p.iso, p.key, t3DesktopQuality);
       const outPath = path.join(t3Shots.dir, p.shot);
       await page.screenshot({ path: outPath, fullPage: false });
       const sky = samplePngRegion(outPath, 0.1, 0.9, 0.08, 0.28);
@@ -1089,6 +1097,9 @@ test('T3 day-night cycle: 5 desktop periods & capturePhoto', async ({ browser })
       if (p.key === 'day') {
         if (t35Shots) {
           fs.copyFileSync(outPath, path.join(t35Shots.dir, 'day-1280x800.png'));
+        }
+        if (t36Shots) {
+          fs.copyFileSync(outPath, path.join(t36Shots.dir, 'day-1280x800.png'));
         }
         dayPhotoLuma = await waitDataUrlLuma(page);
         // Reuse the already-loaded daytime page for the T3.5 foreground spruce closeup
@@ -1140,6 +1151,73 @@ test('T3 day-night cycle: 5 desktop periods & capturePhoto', async ({ browser })
             fullPage: false,
           });
         }
+        // Only when KEEP_TEST_SHOTS=1: reuse the loaded daytime page for T3.6 cabin gable closeups.
+        if (t36Shots) {
+          const cabinViews = [
+            {
+              file: 'cabin-left-side-1280x800.png',
+              az: 0.14,
+              pol: 1.4,
+              dist: 9.2,
+              targetY: 2.1,
+            },
+            {
+              file: 'cabin-right-side-1280x800.png',
+              az: -2.62,
+              pol: 1.43,
+              dist: 15.2,
+              targetY: 1.25,
+            },
+          ] as const;
+          for (const view of cabinViews) {
+            await page.evaluate(
+              (v) =>
+                new Promise<void>((resolve) => {
+                  const w = window as unknown as {
+                    __xtree?: {
+                      scene?: {
+                        autoRotate: boolean;
+                        orbit: {
+                          tAz: number;
+                          azimuth: number;
+                          polar: number;
+                          tPol: number;
+                          dist: number;
+                          tDist: number;
+                        };
+                        viewTargetY: number;
+                        tViewTargetY: number;
+                      };
+                    };
+                  };
+                  const sc = w.__xtree?.scene;
+                  if (sc) {
+                    sc.autoRotate = false;
+                    sc.orbit.tAz = v.az;
+                    sc.orbit.azimuth = v.az;
+                    sc.orbit.tPol = v.pol;
+                    sc.orbit.polar = v.pol;
+                    sc.orbit.tDist = v.dist;
+                    sc.orbit.dist = v.dist;
+                    sc.tViewTargetY = v.targetY;
+                    sc.viewTargetY = v.targetY;
+                  }
+                  let n = 0;
+                  const step = () => {
+                    n += 1;
+                    if (n >= 8) resolve();
+                    else requestAnimationFrame(step);
+                  };
+                  requestAnimationFrame(step);
+                }),
+              view,
+            );
+            await page.screenshot({
+              path: path.join(t36Shots.dir, view.file),
+              fullPage: false,
+            });
+          }
+        }
       } else if (p.key === 'dusk') {
         if (t35Shots) {
           fs.copyFileSync(outPath, path.join(t35Shots.dir, 'dusk-1280x800.png'));
@@ -1147,6 +1225,9 @@ test('T3 day-night cycle: 5 desktop periods & capturePhoto', async ({ browser })
       } else if (p.key === 'night') {
         if (t35Shots) {
           fs.copyFileSync(outPath, path.join(t35Shots.dir, 'night-1280x800.png'));
+        }
+        if (t36Shots) {
+          fs.copyFileSync(outPath, path.join(t36Shots.dir, 'night-1280x800.png'));
         }
         nightPhotoLuma = await waitDataUrlLuma(page);
       }
@@ -1185,33 +1266,17 @@ test('T3 day-night cycle: 5 desktop periods & capturePhoto', async ({ browser })
   }
 });
 
-test('T3 day-night cycle: theme orthogonality, UI persistence & mobile 360x640', async ({
-  browser,
-}) => {
-  test.setTimeout(process.env.CI ? 300_000 : 240_000);
+test('T3 day-night cycle: desktop theme orthogonality & dusk/night UI', async ({ browser }) => {
+  test.setTimeout(process.env.CI ? 300_000 : 180_000);
   const activeServer = server;
-  if (!activeServer || !t3Shots) {
-    throw new Error('Server or T3 shot dir was not initialized');
+  if (!activeServer) {
+    throw new Error('Server was not started');
   }
 
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
   const externalRequests: string[] = [];
   const blobRequests: string[] = [];
-
-  const attachObservers = (target: import('@playwright/test').Page) => {
-    target.on('console', (msg) => {
-      if (msg.type() === 'error') consoleErrors.push(msg.text());
-    });
-    target.on('pageerror', (err) => pageErrors.push(err.message));
-    target.on('request', (req) => {
-      const url = req.url();
-      if (url.startsWith('blob:')) blobRequests.push(url);
-      else if (!url.startsWith(activeServer.baseUrl) && !url.startsWith('data:')) {
-        externalRequests.push(url);
-      }
-    });
-  };
 
   const desktopCtx = await browser.newContext({
     viewport: { width: 1280, height: 800 },
@@ -1220,11 +1285,27 @@ test('T3 day-night cycle: theme orthogonality, UI persistence & mobile 360x640',
     hasTouch: false,
   });
   const page = await desktopCtx.newPage();
-  attachObservers(page);
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('request', (req) => {
+    const url = req.url();
+    if (url.startsWith('blob:')) blobRequests.push(url);
+    else if (!url.startsWith(activeServer.baseUrl) && !url.startsWith('data:')) {
+      externalRequests.push(url);
+    }
+  });
 
   try {
     // Theme × Time-of-Day orthogonality (4 themes in day, switch to dusk, switch back to night)
-    await openPeriod(activeServer.baseUrl, page, '2026-12-24T12:00:00+08:00', 'day');
+    await openPeriod(
+      activeServer.baseUrl,
+      page,
+      '2026-12-24T12:00:00+08:00',
+      'day',
+      t3DesktopQuality,
+    );
     await page.locator('#arrangeBtn').click();
     await expect(page.locator('#arrangePanel')).toBeVisible();
     const themeCards = [
@@ -1321,9 +1402,27 @@ test('T3 day-night cycle: theme orthogonality, UI persistence & mobile 360x640',
       document.dispatchEvent(new Event('visibilitychange'));
     });
     await lockHeroAndWaitFrames(page, 4);
+
+    expect(blobRequests).toEqual([]);
+    expect(externalRequests).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
   } finally {
     await desktopCtx.close();
   }
+});
+
+test('T3 day-night cycle: mobile 360x640 persistence & saver tier', async ({ browser }) => {
+  test.setTimeout(process.env.CI ? 300_000 : 180_000);
+  const activeServer = server;
+  if (!activeServer || !t3Shots) {
+    throw new Error('Server or T3 shot dir was not initialized');
+  }
+
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const externalRequests: string[] = [];
+  const blobRequests: string[] = [];
 
   // Mobile 360x640 shots (day, dusk, arrange drawer) + persistence + saver tier check
   const mobileCtx = await browser.newContext({
@@ -1333,7 +1432,17 @@ test('T3 day-night cycle: theme orthogonality, UI persistence & mobile 360x640',
     hasTouch: true,
   });
   const mPage = await mobileCtx.newPage();
-  attachObservers(mPage);
+  mPage.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  mPage.on('pageerror', (err) => pageErrors.push(err.message));
+  mPage.on('request', (req) => {
+    const url = req.url();
+    if (url.startsWith('blob:')) blobRequests.push(url);
+    else if (!url.startsWith(activeServer.baseUrl) && !url.startsWith('data:')) {
+      externalRequests.push(url);
+    }
+  });
 
   try {
     await openPeriod(activeServer.baseUrl, mPage, '2026-12-24T12:00:00+08:00', 'day');
