@@ -378,6 +378,7 @@ export function buildCabin(ctx) {
 
   // ---------- warm windows (the main amber accent outside the tree) ----------
   ctx.cabinWindowMats = [];
+  ctx.cabinGlows = [];
   const winTex = windowTexture();
   const makeWindow = (w, h) => {
     const g = new THREE.Group();
@@ -399,8 +400,10 @@ export function buildCabin(ctx) {
     g.add(sill);
     g.userData.sillFallback = sill;
     const glow = glowSprite(0xffb964, 1.25, 0.13);
+    glow.userData.baseOpacity = 0.13;
     glow.position.z = 0.3;
     g.add(glow);
+    ctx.cabinGlows.push(glow);
     g.userData.fallbackParts = [frame, barV, barH];
     return g;
   };

@@ -1,4 +1,10 @@
-import type { OrnamentColor, OrnamentType, PublicOrnament } from '@anson-tree/shared';
+import type {
+  DayPeriod,
+  OrnamentColor,
+  OrnamentType,
+  PublicOrnament,
+  TimeOfDayMode,
+} from '@anson-tree/shared';
 
 export type ThemeId = 'emerald' | 'aurora' | 'champagne' | 'rose';
 export type QualityTier = 'high' | 'balanced' | 'saver';
@@ -47,8 +53,16 @@ export interface SceneCaptureOptions {
 export interface SceneMountOptions {
   readonly theme?: ThemeId;
   readonly snowLevel?: SnowLevel;
+  readonly timeMode?: TimeOfDayMode;
+  readonly hour?: number;
   readonly startEntryMode?: boolean;
   readonly onLowFps?: (currentQuality: QualityTier) => void;
+}
+
+export interface SceneTimeOfDayOptions {
+  readonly mode: TimeOfDayMode;
+  readonly hour: number;
+  readonly instant?: boolean;
 }
 
 export interface SceneDebugSnapshot {
@@ -56,6 +70,13 @@ export interface SceneDebugSnapshot {
   readonly disposed: boolean;
   readonly entryMode: boolean;
   readonly themeId: ThemeId;
+  readonly timeMode: TimeOfDayMode;
+  readonly dayPeriod: DayPeriod;
+  readonly dayHour: number;
+  readonly daylight: number;
+  readonly duskGlow: number;
+  readonly nightFactor: number;
+  readonly calmFactor: number;
   readonly quality: QualityTier;
   readonly snowLevel: SnowLevel;
   readonly treeLightMode: TreeLightMode;
@@ -116,6 +137,7 @@ export interface SceneFacade {
 
   // Atmosphere, theme & quality
   setTheme(id: ThemeId, options?: { instant?: boolean }): ThemeId;
+  setTimeOfDay(options: SceneTimeOfDayOptions): void;
   setSnowLevel(level: SnowLevel): SnowLevel;
   setCandleMode(on: boolean): void;
   setTreeLightMode(mode: TreeLightMode): TreeLightMode;

@@ -1,20 +1,24 @@
+import { DAY_PERIOD_LABELS, type TimeOfDayMode } from '@anson-tree/shared';
 import { TRACK_NAMES, type TrackId } from '../audio/music.js';
 import {
   activeSheet,
   applyTheme,
   boxUnlocked,
   closeSheet,
+  effectiveDayNight,
   enterPhotoMode,
   getMusic,
   musicMuted,
   musicTrack,
   quality,
   setSnowLevel,
+  setTimeMode,
   showToast,
   snowLevel,
   switchQuality,
   syncMusicState,
   themeId,
+  timeMode,
   uiTick,
 } from '../core/store.js';
 import type { QualityTier, SnowLevel } from '../scene/types.js';
@@ -34,12 +38,21 @@ const SNOW_OPTIONS: readonly { readonly val: SnowLevel; readonly label: string }
   { val: 2, label: '大雪' },
 ] as const;
 
+const TIME_MODE_OPTIONS: readonly { readonly val: TimeOfDayMode; readonly label: string }[] = [
+  { val: 'auto', label: '自动' },
+  { val: 'day', label: '白天' },
+  { val: 'dusk', label: '傍晚' },
+  { val: 'night', label: '夜晚' },
+] as const;
+
 const TRACK_OPTIONS: readonly TrackId[] = ['snow', 'cocoa', 'box'] as const;
 
 export function ArrangeDrawer() {
   if (activeSheet.value !== 'arrange') return null;
 
   const activeTheme = themeId.value;
+  const activeTimeMode = timeMode.value;
+  const currentPeriodLabel = DAY_PERIOD_LABELS[effectiveDayNight.value.period];
   const activeQuality = quality.value;
   const activeSnow = snowLevel.value;
   const currentTrack = musicTrack.value;
@@ -93,6 +106,39 @@ export function ArrangeDrawer() {
                   <span class={`theme-thumb theme-thumb-${theme.id}`} />
                   <b>{theme.name}</b>
                   <span class="theme-sub">{theme.sub}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        <section class="arrange-sec">
+          <div class="arrange-track-head">
+            <span class="arrange-label">
+              <Icon name="sun" />
+              时段
+            </span>
+            {activeTimeMode === 'auto' ? (
+              <span class="track-muted-tag">当前 · {currentPeriodLabel}</span>
+            ) : null}
+          </div>
+          <div id="timeModeSeg" class="segmented time-seg" role="radiogroup" aria-label="时段">
+            {TIME_MODE_OPTIONS.map((opt) => {
+              const active = activeTimeMode === opt.val;
+              return (
+                <button
+                  key={opt.val}
+                  type="button"
+                  data-time-mode={opt.val}
+                  // biome-ignore lint/a11y/useSemanticElements: segmented control button intentionally uses role="radio" for touch layout
+                  role="radio"
+                  class={active ? 'seg active' : 'seg'}
+                  aria-checked={active}
+                  onClick={() => {
+                    if (!active) setTimeMode(opt.val);
+                  }}
+                >
+                  {opt.label}
                 </button>
               );
             })}

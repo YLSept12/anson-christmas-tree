@@ -378,6 +378,16 @@ test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo-
     await expect(page.locator('#musicToggle')).toHaveCount(0);
     await expect(page.locator('#cleanBtn')).toHaveCount(0);
     await expect(page.locator('#arrangeEggsBtn')).toHaveCount(0);
+    await expect(page.locator('#timeModeSeg')).toBeVisible();
+    const timeLabels = await page
+      .locator('#timeModeSeg button')
+      .evaluateAll((els) => els.map((el) => el.textContent?.trim()));
+    expect(timeLabels).toEqual(['自动', '白天', '傍晚', '夜晚']);
+    const timeRoles = await page
+      .locator('#timeModeSeg button')
+      .evaluateAll((els) => els.map((el) => el.getAttribute('role')));
+    expect(timeRoles).toEqual(['radio', 'radio', 'radio', 'radio']);
+
     await expect(page.locator('#trackSeg')).toBeVisible();
     await expect(page.locator('#trackSeg button[data-track="snow"]')).toHaveText('雪夜柔光');
     await expect(page.locator('#trackSeg button[data-track="cocoa"]')).toHaveText('热可可摇摆');

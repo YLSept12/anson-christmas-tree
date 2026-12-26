@@ -1,3 +1,4 @@
+import { type TimeOfDayMode, isValidTimeOfDayMode } from '@anson-tree/shared';
 import type { QualityTier, SnowLevel, ThemeId } from '../scene/types.js';
 import { THEMES, THEME_IDS } from '../theme/themes.js';
 import { EGG_KEYS } from './constants.js';
@@ -5,6 +6,7 @@ import { EGG_KEYS } from './constants.js';
 // Only device-local visual preferences live in Web Storage.
 // Never store visitor deviceId, quiz tokens, or credentials here.
 const KEY_THEME = 'xtree-theme';
+const KEY_TIME_MODE = 'xtree-time-mode';
 const KEY_SNOW = 'xtree-snow';
 const KEY_QUALITY = 'xtree-quality';
 const KEY_EGGS = 'xtree-eggs';
@@ -27,6 +29,26 @@ export function loadThemeId(): ThemeId {
 export function saveThemeId(id: ThemeId): void {
   try {
     localStorage.setItem(KEY_THEME, id);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadTimeMode(): TimeOfDayMode {
+  try {
+    const raw = localStorage.getItem(KEY_TIME_MODE);
+    if (isValidTimeOfDayMode(raw)) {
+      return raw;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return 'auto';
+}
+
+export function saveTimeMode(mode: TimeOfDayMode): void {
+  try {
+    localStorage.setItem(KEY_TIME_MODE, mode);
   } catch {
     // Ignore storage errors
   }

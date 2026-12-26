@@ -8,6 +8,7 @@ import type {
   SceneMountOptions,
   ScenePickResult,
   ScenePreviewOptions,
+  SceneTimeOfDayOptions,
   SnowLevel,
   ThemeId,
   TreeLightMode,
@@ -64,6 +65,13 @@ class ChristmasSceneFacade implements SceneFacade {
 
     if (options.theme) {
       this.inner.setTheme(options.theme, { instant: true });
+    }
+    if (options.timeMode !== undefined || options.hour !== undefined) {
+      this.inner.setTimeOfDay({
+        ...(options.timeMode !== undefined ? { mode: options.timeMode } : {}),
+        ...(options.hour !== undefined ? { hour: options.hour } : {}),
+        instant: true,
+      });
     }
     if (options.snowLevel !== undefined) {
       this.inner.setSnowLevel(options.snowLevel);
@@ -227,6 +235,15 @@ class ChristmasSceneFacade implements SceneFacade {
   setTheme(id: ThemeId, options?: { instant?: boolean }): ThemeId {
     if (this.disposed) return this.inner.themeId;
     return this.inner.setTheme(id, options);
+  }
+
+  setTimeOfDay(options: SceneTimeOfDayOptions): void {
+    if (this.disposed) return;
+    this.inner.setTimeOfDay({
+      mode: options.mode,
+      hour: options.hour,
+      ...(options.instant !== undefined ? { instant: options.instant } : {}),
+    });
   }
 
   setSnowLevel(level: SnowLevel): SnowLevel {
@@ -453,11 +470,19 @@ class ChristmasSceneFacade implements SceneFacade {
       typeof sh.headPos?.y === 'number'
         ? { startY: sh.start.y, endY: sh.end.y, headY: sh.headPos.y }
         : null;
+    const dn = this.inner._dayNightState;
     return {
       ready: this.inner.ready,
       disposed: this.disposed,
       entryMode: this.inner.entryMode,
       themeId: this.inner.themeId,
+      timeMode: this.inner.timeMode,
+      dayPeriod: dn.period,
+      dayHour: dn.hour,
+      daylight: dn.daylight,
+      duskGlow: dn.duskGlow,
+      nightFactor: dn.nightFactor,
+      calmFactor: dn.calmFactor,
       quality: this.inner.quality,
       snowLevel: this.inner.snowLevel,
       treeLightMode: this.inner.treeLightMode,

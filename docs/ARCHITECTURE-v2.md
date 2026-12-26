@@ -49,7 +49,8 @@ anson-christmas-tree/
 │           ├── contracts.ts    # 常量、挂饰类型/颜色、字数上限、错误码
 │           ├── schemas.ts      # Zod 请求/响应/配置校验 schema
 │           ├── tiers.ts        # 答题得分 → 允许挂载高度档位纯算法
-│           └── festival.ts     # Asia/Shanghai 年度循环节日时钟纯算法
+│           ├── festival.ts     # Asia/Shanghai 年度循环节日时钟纯算法
+│           └── day-night.ts    # 5 时段连续昼夜权重与大气参数纯算法
 ├── apps/
 │   ├── server/                 # Node 24 + Hono + SQLite 单体后端
 │   │   └── src/

@@ -113,7 +113,10 @@ export function buildVillage(ctx) {
   const snowMat = new THREE.MeshStandardMaterial({ color: 0x9fafc7, roughness: 0.9, envMapIntensity: 0.18 });
   const trimMat = new THREE.MeshStandardMaterial({ color: 0x1d1820, roughness: 0.94, envMapIntensity: 0.12 });
   const winMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.92, 0.56, 0.25), fog: true });
+  winMat.userData.baseColor = [0.92, 0.56, 0.25];
   const dimWin = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.48, 0.29, 0.13), fog: true });
+  dimWin.userData.baseColor = [0.48, 0.29, 0.13];
+  ctx.villageWindowMats = [winMat, dimWin];
 
   // x, z, w, h, d, yaw, scale
   const spots = [
@@ -140,6 +143,7 @@ export function buildVillage(ctx) {
     }
     // warm halo + cool window spill on snow
     const glow = glowSprite(0xffbe6e, 2.2 * sc, 0.07);
+    glow.userData.baseOpacity = 0.07;
     glow.position.set(x + Math.sin(yaw) * (d * 0.5 + 0.4) * sc, h * 0.6 * sc, z + Math.cos(yaw) * (d * 0.5 + 0.4) * sc);
     glows.push(glow);
   }
@@ -156,6 +160,7 @@ export function buildVillage(ctx) {
   add('windows', winMat);
   add('dim', dimWin);
   glows.forEach((g) => group.add(g));
+  ctx.villageGlows = glows;
   ctx.scene.add(group);
   ctx.village = group;
 }

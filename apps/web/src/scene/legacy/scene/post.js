@@ -26,6 +26,8 @@ export class BloomPipeline {
     this.enabled = false;
     this.strength = 0.24;
     this.threshold = 2.40;
+    this.vignette = 0.30;
+    this.grain = 0.03;
     try {
       const gl = renderer.getContext();
       const ok = renderer.capabilities.isWebGL2 &&
@@ -189,6 +191,8 @@ export class BloomPipeline {
     u.tB.value = t.b1.texture;
     u.tC.value = t.c1.texture;
     u.uStrength.value = this.strength;
+    u.uVignette.value = this.vignette;
+    u.uGrain.value = this.grain;
     u.uTime.value = performance.now() * 0.001;
     u.uTexel.value.set(1 / t.scene.width, 1 / t.scene.height);
     this._pass(this.composite, null);

@@ -44,6 +44,7 @@ import { updateSantaRig } from './sleigh.js';
 import { BloomPipeline } from './post.js';
 import { createEnvironment } from './env.js';
 import { themeById } from '../../../theme/themes.js';
+import { getDayNightState } from '@anson-tree/shared';
 
 export { TREE, surfacePoint };
 
@@ -102,6 +103,21 @@ export class ChristmasScene {
     this.entryMode = false; this.entryProgress = 1; this.entryStar = 1; this.entryT0 = 0;
     this.themeId = 'emerald'; this._themeT = 1; this._themeTo = null;
     this._themeExposure = 1.0; this._themePost = this.q.bloom ? 0.24 : 0; this._auroraMul = 1.05;
+    this.timeMode = 'auto';
+    this._targetHour = 21.0;
+    this._dayNightState = getDayNightState(21.0);
+    this._dayNightFrom = null;
+    this._dayNightTo = null;
+    this._dayNightT = 1;
+    this._dayNightDur = 1.6;
+    this._lampGlowMul = 1.0;
+    this._treeLightBoost = 1.0;
+    this._moonHaloMul = 1.0;
+    this._motionMul = 1.0;
+    this._dayNightAuroraMul = 1.0;
+    this._daylight = 0.0;
+    this._targetTreeGlowIntensity = 36 * 0.96;
+    this._themeBase = null;
     this.nextShootAt = 9 + Math.random() * 7;
     this._baseColors = {
       key: G.uKeyColor.value.clone(), sky: G.uSkyColor.value.clone(),
@@ -144,6 +160,8 @@ export class ChristmasScene {
     this.post = new BloomPipeline(this.renderer);
     if (this.q.bloom && this.post.enabled) this.post.strength = 0.17;
     else this.post.enabled = false;
+    this._themeBase = this._themeSnapshot();
+    this._applyAtmosphere();
 
     this.resize();
     window.addEventListener('resize', () => this.resize(), { signal: this._abort.signal });
@@ -192,6 +210,9 @@ export class ChristmasScene {
       key: this.keyLight.intensity, backKey: this.backKeyLight.intensity,
       tree: this.treeGlow.intensity,
     };
+    this._moonBasePos = this.moonLight.position.clone();
+    this._keyBasePos = this.keyLight.position.clone();
+    this._backKeyBasePos = this.backKeyLight.position.clone();
   }
 
   resize() {
@@ -492,27 +513,75 @@ export class ChristmasScene {
   }
 
   setCandleMode(on) {
-    this.candleMode = on;
-    this._syncLights();
-    this._glowBoost = Math.max(this._glowBoost || 1, on ? 1.35 : 1);
-    // dim the soft-shader lights into a warm candlelit key, sky goes deep blue
-    const b = this._baseColors;
-    if (on) {
-      G.uKeyColor.value.set(0x9c6a3c);
-      G.uSkyColor.value.copy(b.sky).multiplyScalar(0.42);
-      G.uGroundColor.value.copy(b.ground).multiplyScalar(0.6);
-      G.uRimColor.value.set(0x6476b8);
-    } else {
-      this._applyThemeMix(this._themeSnapshot(), this._themeSnapshot(), 0);
-      if (b) {
-        G.uKeyColor.value.copy(b.key);
-        G.uSkyColor.value.copy(b.sky);
-        G.uGroundColor.value.copy(b.ground);
-        G.uRimColor.value.copy(b.rim);
-      }
+    this.candleMode = Boolean(on);
+    this._glowBoost = Math.max(this._glowBoost || 1, this.candleMode ? 1.35 : 1);
+    this._applyAtmosphere();
+  }
+
+  /** Orthogonal time-of-day control composed on top of active theme and candleMode. */
+  setTimeOfDay({ mode = 'auto', hour = 21.0, instant = false } = {}) {
+    const prevMode = this.timeMode;
+    this.timeMode = mode;
+    const h = Number.isFinite(hour) ? hour : 21.0;
+    this._targetHour = h;
+    const next = getDayNightState(h);
+    if (instant || !this._dayNightState) {
+      this._dayNightState = next;
+      this._dayNightFrom = null;
+      this._dayNightTo = null;
+      this._dayNightT = 1;
+      this._applyAtmosphere();
+      return this._dayNightState;
     }
-    this.renderer.toneMappingExposure = (this._themeExposure || 1.0) * (on ? 0.94 : 1.0);
-    if (this.post && this.q.bloom) this.post.strength = (this._themePost || 0.24) + (on ? 0.09 : 0);
+    const maxWeightDelta = (a, b) => Math.max(
+      Math.abs(a.weights.dawn - b.weights.dawn),
+      Math.abs(a.weights.day - b.weights.day),
+      Math.abs(a.weights.dusk - b.weights.dusk),
+      Math.abs(a.weights.night - b.weights.night),
+      Math.abs(a.weights.lateNight - b.weights.lateNight),
+    );
+    // Avoid restarting a 1.6s transition on steady 1s auto-clock ticks.
+    if (this._dayNightT < 1 && this._dayNightTo && mode === prevMode && maxWeightDelta(this._dayNightTo, next) < 0.02) {
+      return this._dayNightTo;
+    }
+    const dw = maxWeightDelta(this._dayNightState, next);
+    if (mode === prevMode && dw < 0.02) {
+      this._dayNightState = next;
+      if (dw > 0.0001) this._applyAtmosphere();
+      return this._dayNightState;
+    }
+    this._dayNightFrom = {
+      ...this._dayNightState,
+      weights: { ...this._dayNightState.weights },
+    };
+    this._dayNightTo = next;
+    this._dayNightT = 0;
+    this._dayNightDur = 1.6;
+    return next;
+  }
+
+  _lerpDayNight(from, to, k) {
+    const l = (a, b) => a + (b - a) * k;
+    const fw = from.weights;
+    const tw = to.weights;
+    const weights = {
+      dawn: l(fw.dawn, tw.dawn),
+      day: l(fw.day, tw.day),
+      dusk: l(fw.dusk, tw.dusk),
+      night: l(fw.night, tw.night),
+      lateNight: l(fw.lateNight, tw.lateNight),
+    };
+    return {
+      hour: k < 0.5 ? from.hour : to.hour,
+      period: k < 0.5 ? from.period : to.period,
+      weights,
+      daylight: l(from.daylight, to.daylight),
+      duskGlow: l(from.duskGlow, to.duskGlow),
+      nightFactor: l(from.nightFactor, to.nightFactor),
+      calmFactor: l(from.calmFactor, to.calmFactor),
+      sunElevation: l(from.sunElevation, to.sunElevation),
+      sunAzimuth: l(from.sunAzimuth, to.sunAzimuth),
+    };
   }
 
   // ---------- camera ----------
@@ -621,51 +690,334 @@ export class ChristmasScene {
     };
   }
   _applyThemeMix(from, to, k) {
-    const live = this._liveColors();
-    for (const key in to.c) live[key].copy(from.c[key]).lerp(to.c[key], k);
-    this.scene.background.copy(this.scene.fog.color);
+    const base = this._themeBase || (this._themeBase = this._themeSnapshot());
+    for (const key in to.c) {
+      if (!base.c[key]) base.c[key] = to.c[key].clone();
+      base.c[key].copy(from.c[key]).lerp(to.c[key], k);
+    }
     const l = (a, b) => a + (b - a) * k;
-    const dens = l(from.n.fogDensity, to.n.fogDensity);
-    this.scene.fog.density = dens;
-    G.uFogDensity.value = dens;
-    this._auroraMul = l(from.n.auroraMul, to.n.auroraMul);
-    if (this.auroraUniforms) {
-      this.auroraUniforms.forEach((u) => {
-        if (u.uBase0) u.uBase.value = u.uBase0.value * this._auroraMul;
-      });
-    }
-    this._themeExposure = l(from.n.exposure, to.n.exposure);
-    this._themePost = l(from.n.post, to.n.post);
-    updateBackdropTheme(this, live.skyLow, live.fog);
-    updateMoonTheme(this, live.rim, live.snowTop);
-    // PBR snow picks up the theme's snow tint (brightened so the map stays creamy)
-    if (this.ground && this.ground.material && this.ground.material.color) {
-      this.ground.material.color.copy(live.groundTint).multiplyScalar(0.92);
-    }
-    if (this.treeFoliageMat) this.treeFoliageMat.color.copy(live.foliage);
-    this._syncLights(live);
-    this.renderer.toneMappingExposure = this._themeExposure * (this.candleMode ? 0.94 : 1.0);
-    if (this.post && this.q.bloom) this.post.strength = this._themePost + (this.candleMode ? 0.09 : 0);
+    base.n.fogDensity = l(from.n.fogDensity, to.n.fogDensity);
+    base.n.auroraMul = l(from.n.auroraMul, to.n.auroraMul);
+    base.n.exposure = l(from.n.exposure, to.n.exposure);
+    base.n.post = l(from.n.post, to.n.post);
+    this._auroraMul = base.n.auroraMul;
+    this._themeExposure = base.n.exposure;
+    this._themePost = base.n.post;
+    this._applyAtmosphere();
   }
 
-  // Drive the real Three lights from the live theme colours + candle state.
-  _syncLights(live) {
-    if (!this.hemi) return;
-    live = live || this._liveColors();
+  /**
+   * Orthogonal atmosphere composer: combines pure theme snapshot (_themeBase),
+   * live day-night weights (_dayNightState), and candleMode without overwriting any source.
+   * When weights.night === 1 (and others 0), output is bit-for-bit aligned with v2.1 night.
+   */
+  _applyAtmosphere() {
+    if (!this._themeBase || !this._dayNightState) return;
+    const tc = this._themeBase.c;
+    const tn = this._themeBase.n;
+    const dn = this._dayNightState;
+    const w = dn.weights;
+    const baseLight = this._baseLight || { hemi: 0.3, moon: 1.0, key: 0.54, backKey: 0.50, tree: 36 };
     const on = this.candleMode;
-    const base = this._baseLight || { hemi: 0.3, moon: 1.0, key: 0.54, backKey: 0.50, tree: 36 };
-    this.hemi.color.copy(live.sky);
-    this.hemi.groundColor.copy(live.ground);
-    this.moonLight.color.copy(live.rim);
-    this.keyLight.color.copy(live.key);
-    if (this.backKeyLight) this.backKeyLight.color.copy(live.key).lerp(new THREE.Color(0xffe0b6), 0.45);
-    if (this.treeGlow) this.treeGlow.color.copy(live.glow);
-    this.hemi.intensity = on ? 0.12 : base.hemi;
-    this.moonLight.intensity = on ? 0.55 : base.moon;
-    this.keyLight.intensity = on ? 0.28 : base.key;
-    if (this.backKeyLight) this.backKeyLight.intensity = on ? 0.24 : (base.backKey == null ? 0.46 : base.backKey);
-    if (this.treeGlow) this.treeGlow.intensity = on ? 50 : base.tree;
-    if (this.scene) this.scene.environmentIntensity = on ? 0.55 : 1.0;
+
+    // Temporary scratch colors to stay allocation-free inside render loops.
+    const tmp = this._atmoTmp || (this._atmoTmp = {
+      skyTop: new THREE.Color(),
+      skyMid: new THREE.Color(),
+      skyLow: new THREE.Color(),
+      warm: new THREE.Color(),
+      cool: new THREE.Color(),
+      fog: new THREE.Color(),
+      key: new THREE.Color(),
+      sky: new THREE.Color(),
+      ground: new THREE.Color(),
+      rim: new THREE.Color(),
+      glow: new THREE.Color(),
+      groundTint: new THREE.Color(),
+      foliage: new THREE.Color(),
+      snowEmissive: new THREE.Color(),
+      backKeyCol: new THREE.Color(),
+      sunDir: new THREE.Vector3(),
+      moonPos: new THREE.Vector3(),
+      keyPos: new THREE.Vector3(),
+      pColor: new THREE.Color(),
+      work: new THREE.Color(),
+      dawnTop: new THREE.Color(0x162752),
+      dawnMid: new THREE.Color(0x466b9f),
+      dawnLow: new THREE.Color(0xd8adb0),
+      dawnWarm: new THREE.Color(0xf5a97c),
+      dawnCool: new THREE.Color(0x5a84ba),
+      dawnFog: new THREE.Color(0x7c8aa6),
+      dawnHemiSky: new THREE.Color(0x7a9fd0),
+      dawnHemiGnd: new THREE.Color(0x34435d),
+      dawnMoonCol: new THREE.Color(0xffd2b2),
+      dawnKeyCol: new THREE.Color(0xffc99e),
+      dawnBackCol: new THREE.Color(0xb0c2e0),
+      dawnGroundTint: new THREE.Color(0xc2cbd9),
+      dawnEmissive: new THREE.Color(0x21293c),
+      dayTop: new THREE.Color(0x4688cf),
+      dayMid: new THREE.Color(0x81b6e4),
+      dayLow: new THREE.Color(0xdcebfa),
+      dayWarm: new THREE.Color(0xf0f4f8),
+      dayCool: new THREE.Color(0x9bc4e6),
+      dayFog: new THREE.Color(0xc7dcf0),
+      dayHemiSky: new THREE.Color(0xb4d7f7),
+      dayHemiGnd: new THREE.Color(0x617694),
+      dayMoonCol: new THREE.Color(0xfff2de),
+      dayKeyCol: new THREE.Color(0xfff5e8),
+      dayBackCol: new THREE.Color(0xc0d8f2),
+      dayGroundTint: new THREE.Color(0xd4dfec),
+      dayEmissive: new THREE.Color(0x384c66),
+      duskTop: new THREE.Color(0x1d234d),
+      duskMid: new THREE.Color(0x584372),
+      duskLow: new THREE.Color(0xcf7f72),
+      duskWarm: new THREE.Color(0xffab6c),
+      duskCool: new THREE.Color(0x5264a0),
+      duskFog: new THREE.Color(0x5c4660),
+      duskHemiSky: new THREE.Color(0x8c79a8),
+      duskHemiGnd: new THREE.Color(0x302235),
+      duskMoonCol: new THREE.Color(0xffac7c),
+      duskKeyCol: new THREE.Color(0xffc896),
+      duskBackCol: new THREE.Color(0xb086a8),
+      duskGroundTint: new THREE.Color(0xbca3b0),
+      duskEmissive: new THREE.Color(0x2a1d2f),
+      nightEmissive: new THREE.Color(0x050b18),
+      warmFill: new THREE.Color(0xffe0b6),
+      candleKey: new THREE.Color(0x9c6a3c),
+      candleRim: new THREE.Color(0x6476b8),
+      dawnSunDir: new THREE.Vector3(0.74, 0.14, -0.66).normalize(),
+      daySunDir: new THREE.Vector3(0.58, 0.42, -0.70).normalize(),
+      duskSunDir: new THREE.Vector3(-0.56, 0.08, -0.82).normalize(),
+      nightSunDir: new THREE.Vector3(-0.56, 0.08, -0.82).normalize(),
+      dawnMoonPos: new THREE.Vector3(11.0, 6.5, -6.0),
+      dayMoonPos: new THREE.Vector3(10.0, 11.5, 9.0),
+      duskMoonPos: new THREE.Vector3(-11.0, 5.2, -9.0),
+      dawnKeyPos: new THREE.Vector3(8.5, 6.2, 8.5),
+      dayKeyPos: new THREE.Vector3(6.5, 8.5, 10.5),
+      duskKeyPos: new THREE.Vector3(7.0, 6.0, 9.5),
+    });
+
+    const addScaledColor = (out, col, weight) => {
+      out.r += col.r * weight;
+      out.g += col.g * weight;
+      out.b += col.b * weight;
+    };
+
+    const blendColor = (out, themeCol, dawnC, dawnMix, dayC, dayMix, duskC, duskMix, lateMul) => {
+      out.setRGB(0, 0, 0);
+      if (w.night > 0) addScaledColor(out, themeCol, w.night);
+      if (w.lateNight > 0) {
+        tmp.work.copy(themeCol).multiplyScalar(lateMul);
+        addScaledColor(out, tmp.work, w.lateNight);
+      }
+      if (w.dawn > 0) {
+        tmp.work.copy(themeCol).lerp(dawnC, dawnMix);
+        addScaledColor(out, tmp.work, w.dawn);
+      }
+      if (w.day > 0) {
+        tmp.work.copy(themeCol).lerp(dayC, dayMix);
+        addScaledColor(out, tmp.work, w.day);
+      }
+      if (w.dusk > 0) {
+        tmp.work.copy(themeCol).lerp(duskC, duskMix);
+        addScaledColor(out, tmp.work, w.dusk);
+      }
+    };
+
+    const blendNum = (nVal, dawnVal, dayVal, duskVal, lateVal) =>
+      nVal * w.night + dawnVal * w.dawn + dayVal * w.day + duskVal * w.dusk + lateVal * w.lateNight;
+
+    // 1. Sky dome & fog palette (theme-tinted across all periods)
+    blendColor(tmp.skyTop, tc.skyTop, tmp.dawnTop, 0.80, tmp.dayTop, 0.86, tmp.duskTop, 0.78, 0.72);
+    blendColor(tmp.skyMid, tc.skyMid, tmp.dawnMid, 0.80, tmp.dayMid, 0.88, tmp.duskMid, 0.80, 0.76);
+    blendColor(tmp.skyLow, tc.skyLow, tmp.dawnLow, 0.88, tmp.dayLow, 0.90, tmp.duskLow, 0.84, 0.78);
+    blendColor(tmp.warm, tc.warm, tmp.dawnWarm, 0.90, tmp.dayWarm, 0.82, tmp.duskWarm, 0.86, 0.65);
+    blendColor(tmp.cool, tc.cool, tmp.dawnCool, 0.78, tmp.dayCool, 0.84, tmp.duskCool, 0.78, 0.78);
+    blendColor(tmp.fog, tc.fog, tmp.dawnFog, 0.80, tmp.dayFog, 0.86, tmp.duskFog, 0.80, 0.78);
+
+    // 2. Scene lights palette (theme-tinted)
+    blendColor(tmp.sky, tc.sky, tmp.dawnHemiSky, 0.75, tmp.dayHemiSky, 0.78, tmp.duskHemiSky, 0.74, 0.85);
+    blendColor(tmp.ground, tc.ground, tmp.dawnHemiGnd, 0.78, tmp.dayHemiGnd, 0.82, tmp.duskHemiGnd, 0.76, 0.82);
+    blendColor(tmp.rim, tc.rim, tmp.dawnMoonCol, 0.78, tmp.dayMoonCol, 0.80, tmp.duskMoonCol, 0.78, 0.88);
+    blendColor(tmp.key, tc.key, tmp.dawnKeyCol, 0.72, tmp.dayKeyCol, 0.76, tmp.duskKeyCol, 0.74, 0.86);
+    tmp.glow.copy(tc.glow);
+    blendColor(tmp.groundTint, tc.groundTint, tmp.dawnGroundTint, 0.72, tmp.dayGroundTint, 0.78, tmp.duskGroundTint, 0.72, 0.84);
+
+    // Preserve clear theme identity (emerald / aurora / champagne / rose) in bright periods
+    // by lifting the theme's own skyLow + warm chroma into daylight/twilight sky & snow.
+    // Night & late_night stay completely untouched for v2.1 baseline identity.
+    const chromaWeight = w.day * 0.24 + w.dusk * 0.22 + w.dawn * 0.14;
+    if (chromaWeight > 0.001) {
+      tmp.work.copy(tc.skyLow).add(tc.warm).multiplyScalar(0.5);
+      const peak = Math.max(tmp.work.r, tmp.work.g, tmp.work.b, 0.001);
+      tmp.work.multiplyScalar(0.92 / peak);
+      tmp.skyTop.lerp(tmp.work, chromaWeight * 0.65);
+      tmp.skyMid.lerp(tmp.work, chromaWeight * 0.85);
+      tmp.skyLow.lerp(tmp.work, chromaWeight);
+      tmp.fog.lerp(tmp.work, chromaWeight * 0.78);
+      tmp.groundTint.lerp(tmp.work, chromaWeight * 0.55);
+    }
+    tmp.foliage.copy(tc.foliage).multiplyScalar(blendNum(1.0, 1.08, 1.18, 1.05, 0.94));
+    tmp.snowEmissive.setRGB(0, 0, 0);
+    addScaledColor(tmp.snowEmissive, tmp.nightEmissive, w.night + w.lateNight * 0.75);
+    addScaledColor(tmp.snowEmissive, tmp.dawnEmissive, w.dawn);
+    addScaledColor(tmp.snowEmissive, tmp.dayEmissive, w.day);
+    addScaledColor(tmp.snowEmissive, tmp.duskEmissive, w.dusk);
+
+    // Pure candleMode offset applied orthogonally on top of (theme × dayNight)
+    if (on) {
+      tmp.key.copy(tmp.candleKey);
+      tmp.sky.multiplyScalar(0.42);
+      tmp.ground.multiplyScalar(0.6);
+      tmp.rim.copy(tmp.candleRim);
+    }
+
+    // Write shared live uniforms
+    const live = this._liveColors();
+    live.key.copy(tmp.key);
+    live.sky.copy(tmp.sky);
+    live.ground.copy(tmp.ground);
+    live.rim.copy(tmp.rim);
+    live.glow.copy(tmp.glow);
+    live.fog.copy(tmp.fog);
+    live.fogScene.copy(tmp.fog);
+    live.snowTop.copy(tc.snowTop);
+    live.snowShade.copy(tc.snowShade);
+    live.foliage.copy(tmp.foliage);
+    live.skyTop.copy(tmp.skyTop);
+    live.skyMid.copy(tmp.skyMid);
+    live.skyLow.copy(tmp.skyLow);
+    live.warm.copy(tmp.warm);
+    live.cool.copy(tmp.cool);
+    live.auroraA.copy(tc.auroraA);
+    live.auroraB.copy(tc.auroraB);
+    live.auroraC.copy(tc.auroraC);
+    live.groundTint.copy(tmp.groundTint);
+
+    this.scene.background.copy(tmp.fog);
+    const fogDensity = blendNum(tn.fogDensity, 0.0145, 0.0095, 0.0128, tn.fogDensity * 1.08);
+    this.scene.fog.density = fogDensity;
+    G.uFogDensity.value = fogDensity;
+
+    // 3. Sky dome sun / dusk / cloud / milky-way uniforms
+    tmp.sunDir.set(0, 0, 0)
+      .addScaledVector(tmp.dawnSunDir, w.dawn)
+      .addScaledVector(tmp.daySunDir, w.day)
+      .addScaledVector(tmp.duskSunDir, w.dusk)
+      .addScaledVector(tmp.nightSunDir, w.night + w.lateNight);
+    if (tmp.sunDir.lengthSq() > 0.0001) tmp.sunDir.normalize();
+    if (this.skyUniforms) {
+      this.skyUniforms.uSunDir.value.copy(tmp.sunDir);
+      this.skyUniforms.uSunGlow.value = blendNum(0.0, 0.48, 0.62, 0.85, 0.0);
+      this.skyUniforms.uDuskGlow.value = blendNum(0.0, 0.62, 0.0, 1.0, 0.0);
+      this.skyUniforms.uDaylight.value = blendNum(0.0, 0.28, 1.0, 0.34, 0.0);
+      this.skyUniforms.uMilkyWay.value = blendNum(1.0, 0.14, 0.0, 0.22, 1.08);
+      this.skyUniforms.uCloudLight.value = blendNum(0.0, 0.48, 1.0, 0.72, 0.0);
+    }
+
+    // 4. Stars, aurora, moon, pond, snow sparkles
+    this._dayNightAuroraMul = blendNum(1.0, 0.04, 0.0, 0.10, 0.78);
+    if (this.auroraUniforms) {
+      const aMul = tn.auroraMul * this._dayNightAuroraMul;
+      this.auroraUniforms.forEach((u) => {
+        if (u.uBase0) u.uBase.value = u.uBase0.value * aMul;
+      });
+    }
+    if (this.starUniforms && this.starUniforms.uOpacity) {
+      this.starUniforms.uOpacity.value = blendNum(1.0, 0.28, 0.0, 0.32, 1.05);
+    }
+    if (this.moonUniforms && this.moonUniforms.uVisibility) {
+      this.moonUniforms.uVisibility.value = blendNum(1.0, 0.62, 0.24, 0.72, 1.0);
+    }
+    if (this.pondUniforms && this.pondUniforms.uDaylight) {
+      this.pondUniforms.uDaylight.value = blendNum(0.0, 0.38, 1.0, 0.26, 0.0);
+    }
+    if (this.sparkleUniforms && this.sparkleUniforms.uOpacity) {
+      this.sparkleUniforms.uOpacity.value = blendNum(1.0, 0.78, 0.42, 0.85, 0.92);
+    }
+
+    this._moonHaloMul = blendNum(1.0, 0.20, 0.0, 0.35, 0.92);
+    this._lampGlowMul = blendNum(1.0, 0.66, 0.08, 0.92, 0.86);
+    this._treeLightBoost = blendNum(1.0, 0.80, 0.46, 0.92, 0.90);
+    this._motionMul = blendNum(1.0, 0.96, 1.0, 0.98, 0.72);
+    this._daylight = dn.daylight;
+
+    // 5. Distant ridges & forest backdrop
+    const backdropBright = blendNum(1.0, 1.18, 1.62, 1.18, 0.84);
+    const backdropFogLift = blendNum(0.0, 0.30, 0.52, 0.28, 0.0);
+    updateBackdropTheme(this, live.skyLow, live.fog, backdropBright, backdropFogLift);
+    updateMoonTheme(this, live.rim, live.snowTop);
+
+    // 6. Ground snow & tree foliage
+    if (this.ground && this.ground.material && this.ground.material.color) {
+      const groundMul = blendNum(0.92, 0.90, 0.98, 0.96, 0.92);
+      this.ground.material.color.copy(live.groundTint).multiplyScalar(groundMul);
+      this.ground.material.emissive.copy(tmp.snowEmissive);
+      this.ground.material.emissiveIntensity = blendNum(0.35, 0.34, 0.28, 0.36, 0.28);
+    }
+    if (this.treeFoliageMat) this.treeFoliageMat.color.copy(live.foliage);
+
+    // 7. Directional / hemi / tree point lights
+    if (this.hemi) {
+      const moonBase = this._moonBasePos || new THREE.Vector3(-10, 15, -9);
+      const keyBase = this._keyBasePos || new THREE.Vector3(6.5, 8.5, 10.5);
+      tmp.moonPos.set(0, 0, 0)
+        .addScaledVector(moonBase, w.night + w.lateNight)
+        .addScaledVector(tmp.dawnMoonPos, w.dawn)
+        .addScaledVector(tmp.dayMoonPos, w.day)
+        .addScaledVector(tmp.duskMoonPos, w.dusk);
+      tmp.keyPos.set(0, 0, 0)
+        .addScaledVector(keyBase, w.night + w.lateNight)
+        .addScaledVector(tmp.dawnKeyPos, w.dawn)
+        .addScaledVector(tmp.dayKeyPos, w.day)
+        .addScaledVector(tmp.duskKeyPos, w.dusk);
+      this.moonLight.position.copy(tmp.moonPos);
+      this.keyLight.position.copy(tmp.keyPos);
+
+      this.hemi.color.copy(live.sky);
+      this.hemi.groundColor.copy(live.ground);
+      this.moonLight.color.copy(live.rim);
+      this.keyLight.color.copy(live.key);
+      if (this.backKeyLight) {
+        tmp.backKeyCol.copy(live.key).lerp(tmp.warmFill, 0.45);
+        blendColor(tmp.backKeyCol, tmp.backKeyCol, tmp.dawnBackCol, 0.72, tmp.dayBackCol, 0.78, tmp.duskBackCol, 0.70, 0.85);
+        this.backKeyLight.color.copy(tmp.backKeyCol);
+      }
+      if (this.treeGlow) this.treeGlow.color.copy(live.glow);
+
+      const hemiI = blendNum(baseLight.hemi, 0.64, 1.12, 0.62, baseLight.hemi * 0.80);
+      const moonI = blendNum(baseLight.moon, 0.96, 1.52, 1.12, baseLight.moon * 0.88);
+      const keyI = blendNum(baseLight.key, 0.72, 0.72, 0.76, baseLight.key * 0.82);
+      const backI = blendNum(baseLight.backKey, 0.50, 0.58, 0.52, baseLight.backKey * 0.82);
+      const treeI = blendNum(baseLight.tree, 30.0, 11.0, 32.0, baseLight.tree * 0.86);
+
+      this.hemi.intensity = on ? hemiI * 0.40 : hemiI;
+      this.moonLight.intensity = on ? moonI * 0.55 : moonI;
+      this.keyLight.intensity = on ? keyI * 0.52 : keyI;
+      if (this.backKeyLight) this.backKeyLight.intensity = on ? backI * 0.50 : backI;
+      this._targetTreeGlowIntensity = on ? Math.max(treeI * 1.45, baseLight.tree * 1.45 * 0.5) : treeI * blendNum(0.96, 1.0, 1.0, 1.0, 1.0);
+      if (this.treeGlow) this.treeGlow.intensity = this._targetTreeGlowIntensity;
+      if (this.scene) {
+        const envI = blendNum(1.0, 0.94, 0.88, 0.96, 0.92);
+        this.scene.environmentIntensity = on ? envI * 0.55 : envI;
+      }
+    }
+
+    // 8. Exposure & BloomPipeline
+    const expMul = blendNum(1.0, 0.90, 0.90, 0.98, 0.94);
+    this.renderer.toneMappingExposure = tn.exposure * expMul * (on ? 0.94 : 1.0);
+    if (this.post && this.q.bloom) {
+      const postStr = blendNum(tn.post, 0.10, 0.04, 0.18, tn.post * 0.94);
+      this.post.strength = postStr + (on ? 0.09 : 0);
+      this.post.threshold = blendNum(2.40, 2.65, 3.40, 2.35, 2.45);
+      this.post.vignette = blendNum(0.30, 0.20, 0.14, 0.24, 0.34);
+      this.post.grain = blendNum(0.03, 0.022, 0.015, 0.025, 0.032);
+    }
+  }
+
+  _syncLights(live) {
+    void live;
+    this._applyAtmosphere();
   }
   setTheme(id, { instant = false } = {}) {
     const theme = typeof id === 'string' ? themeById(id) : id;
@@ -686,7 +1038,12 @@ export class ChristmasScene {
       const envTex = this.env && this.env.get(theme.id);
       if (envTex) setEnvironmentMap(envTex);
     } catch { /* lights-only fallback */ }
-    const from = this._themeSnapshot();
+    const from = this._themeBase
+      ? {
+          c: Object.fromEntries(Object.entries(this._themeBase.c).map(([k, v]) => [k, v.clone()])),
+          n: { ...this._themeBase.n },
+        }
+      : this._themeSnapshot();
     if (instant) {
       this._applyThemeMix(from, targets, 1);
       this._themeT = 1; this._themeFrom = from; this._themeTo = targets;
@@ -697,7 +1054,6 @@ export class ChristmasScene {
       key: targets.c.key.clone(), sky: targets.c.sky.clone(),
       ground: targets.c.ground.clone(), rim: targets.c.rim.clone(),
     };
-    if (this.candleMode) this.setCandleMode(true);
     return this.themeId;
   }
 
@@ -775,13 +1131,16 @@ export class ChristmasScene {
     if (sr > dr) { sw = src.height * dr; sx = (src.width - sw) / 2; }
     else { sh = src.width / dr; sy = (src.height - sh) / 2; }
     g.drawImage(src, sx, sy, sw, sh, 0, 0, W, H);
+    const dl = this._daylight || 0;
     const vg = g.createRadialGradient(W / 2, H * 0.45, H * 0.3, W / 2, H * 0.5, H * 0.78);
-    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(4,8,24,0.5)');
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(1, `rgba(4,8,24,${(0.5 * (1 - dl * 0.64)).toFixed(3)})`);
     g.fillStyle = vg; g.fillRect(0, 0, W, H);
     const bg = g.createLinearGradient(0, H * 0.82, 0, H);
-    bg.addColorStop(0, 'rgba(6,10,28,0)'); bg.addColorStop(1, 'rgba(6,10,28,0.85)');
+    bg.addColorStop(0, 'rgba(6,10,28,0)');
+    bg.addColorStop(1, `rgba(6,10,28,${(0.85 * (1 - dl * 0.34)).toFixed(3)})`);
     g.fillStyle = bg; g.fillRect(0, H * 0.8, W, H * 0.2);
-    g.strokeStyle = 'rgba(243,212,139,0.55)'; g.lineWidth = 3;
+    g.strokeStyle = dl > 0.5 ? 'rgba(255,250,235,0.68)' : 'rgba(243,212,139,0.55)'; g.lineWidth = 3;
     g.strokeRect(28, 28, W - 56, H - 56);
     g.textAlign = 'center';
     g.fillStyle = '#fdf6e7';
@@ -809,11 +1168,40 @@ export class ChristmasScene {
     this._autoDegrade(rawDt);
     const t = this.elapsed;
 
-    // theme cross-fade (2.4s, smoothstep)
+    // theme cross-fade (2.4s, smoothstep) & day-night cross-fade (1.6s, smoothstep)
+    const fadeDt = Math.min(rawDt, 0.25);
+    let dirtyAtmo = false;
     if (this._themeT < 1 && this._themeTo) {
-      this._themeT = Math.min(1, this._themeT + dt / (this._themeDur || 2.4));
+      this._themeT = Math.min(1, this._themeT + fadeDt / (this._themeDur || 2.4));
       const tk = this._themeT * this._themeT * (3 - 2 * this._themeT);
-      this._applyThemeMix(this._themeFrom, this._themeTo, tk);
+      const base = this._themeBase || (this._themeBase = this._themeSnapshot());
+      for (const key in this._themeTo.c) {
+        if (!base.c[key]) base.c[key] = this._themeTo.c[key].clone();
+        base.c[key].copy(this._themeFrom.c[key]).lerp(this._themeTo.c[key], tk);
+      }
+      const l = (a, b) => a + (b - a) * tk;
+      base.n.fogDensity = l(this._themeFrom.n.fogDensity, this._themeTo.n.fogDensity);
+      base.n.auroraMul = l(this._themeFrom.n.auroraMul, this._themeTo.n.auroraMul);
+      base.n.exposure = l(this._themeFrom.n.exposure, this._themeTo.n.exposure);
+      base.n.post = l(this._themeFrom.n.post, this._themeTo.n.post);
+      this._auroraMul = base.n.auroraMul;
+      this._themeExposure = base.n.exposure;
+      this._themePost = base.n.post;
+      dirtyAtmo = true;
+    }
+    if (this._dayNightT < 1 && this._dayNightFrom && this._dayNightTo) {
+      this._dayNightT = Math.min(1, this._dayNightT + fadeDt / (this._dayNightDur || 1.6));
+      const dk = this._dayNightT * this._dayNightT * (3 - 2 * this._dayNightT);
+      this._dayNightState = this._lerpDayNight(this._dayNightFrom, this._dayNightTo, dk);
+      if (this._dayNightT >= 1) {
+        this._dayNightState = this._dayNightTo;
+        this._dayNightFrom = null;
+        this._dayNightTo = null;
+      }
+      dirtyAtmo = true;
+    }
+    if (dirtyAtmo) {
+      this._applyAtmosphere();
     }
     // entry screen: slow push-in + lights rising layer by layer + star ignition
     if (this.entryMode) {
@@ -837,7 +1225,8 @@ export class ChristmasScene {
     }
 
     // camera damping + auto rotate + spin inertia
-    if (this.autoRotate) this.orbit.tAz += dt * 0.07;
+    const motionMul = this._motionMul == null ? 1 : this._motionMul;
+    if (this.autoRotate) this.orbit.tAz += dt * 0.07 * motionMul;
     if (Math.abs(this.spinVel) > 0.001) {
       this.orbit.tAz += this.spinVel * dt;
       this.spinVel *= Math.pow(0.12, dt);
@@ -892,11 +1281,11 @@ export class ChristmasScene {
     if (this.starUniforms) this.starUniforms.uTime.value = t;
     if (this.moonHalo) {
       const hb = this.moonHaloBase == null ? 0.12 : this.moonHaloBase;
-      this.moonHalo.material.opacity = hb + Math.sin(t * 0.55) * (hb * 0.14);
+      this.moonHalo.material.opacity = (hb + Math.sin(t * 0.55) * (hb * 0.14)) * this._moonHaloMul;
     }
     if (this.moonHaloOuter) {
       const hob = this.moonHaloOuterBase == null ? 0.035 : this.moonHaloOuterBase;
-      this.moonHaloOuter.material.opacity = hob + Math.sin(t * 0.4 + 1.2) * (hob * 0.18);
+      this.moonHaloOuter.material.opacity = (hob + Math.sin(t * 0.4 + 1.2) * (hob * 0.18)) * this._moonHaloMul;
     }
     G.uTime.value = t;
     if (this.sparkleUniforms) {
@@ -904,7 +1293,8 @@ export class ChristmasScene {
       this.sparkleUniforms.uPxPerUnit.value = this.pxPerUnit;
     }
 
-    // cabin + path lanterns
+    // cabin + path lanterns + distant village glow (scaled cleanly by time-of-day)
+    const lampMul = this._lampGlowMul == null ? 1 : this._lampGlowMul;
     const doorRem = (this.cabinDoorFlashUntil || 0) - t;
     const doorBoost = doorRem > 0 ? Math.sin((doorRem / 0.78) * Math.PI) : 0;
     const winRem = (this.cabinWindowFlashUntil || 0) - t;
@@ -913,7 +1303,8 @@ export class ChristmasScene {
       this.cabinWindowMats.forEach((m, i) => {
         const isLamp = m === this.porchLampCoreMat;
         const boost = isLamp ? doorBoost * 0.65 : winBoost * 0.42;
-        const f = 0.95 + Math.sin(t * 5.3 + i * 2.1) * 0.03 + Math.sin(t * 11.7 + i) * 0.018 + boost;
+        const dayDim = lampMul + (1 - lampMul) * (isLamp ? 0.25 : 0.36);
+        const f = (0.95 + Math.sin(t * 5.3 + i * 2.1) * 0.03 + Math.sin(t * 11.7 + i) * 0.018) * dayDim + boost;
         if (m.userData && m.userData.flicker) {
           m.emissiveIntensity = m.userData.baseEmissive * f;
         } else if (m.userData && m.userData.baseColor) {
@@ -922,15 +1313,40 @@ export class ChristmasScene {
         } else m.color.setRGB(0.86 * f, 0.8 * f, 0.72 * f);
       });
     }
+    if (this.cabinGlows) {
+      this.cabinGlows.forEach((sp) => {
+        const baseOp = sp.userData.baseOpacity == null ? 0.13 : sp.userData.baseOpacity;
+        sp.material.opacity = baseOp * (lampMul + winBoost * 0.5);
+      });
+    }
     if (this.porchLampGlow) {
-      this.porchLampGlow.material.opacity = 0.3 + doorBoost * 0.32;
+      this.porchLampGlow.material.opacity = (0.3 + doorBoost * 0.32) * (lampMul + doorBoost * 0.6);
       this.porchLampGlow.scale.setScalar(1.15 + doorBoost * 0.45);
     }
     if (this.pathLanternMats) {
       this.pathLanternMats.forEach((m, i) => {
-        const f = 0.92 + Math.sin(t * 5.1 + i * 1.7) * 0.07;
+        const f = (0.92 + Math.sin(t * 5.1 + i * 1.7) * 0.07) * (0.28 + 0.72 * lampMul);
         const b = (m.userData && m.userData.baseColor) || [0.98, 0.62, 0.30];
         m.color.setRGB(b[0] * f, b[1] * f, b[2] * f);
+      });
+    }
+    if (this.pathLanternGlows) {
+      this.pathLanternGlows.forEach((sp) => {
+        const baseOp = sp.userData.baseOpacity == null ? 0.22 : sp.userData.baseOpacity;
+        sp.material.opacity = baseOp * lampMul;
+      });
+    }
+    if (this.villageWindowMats) {
+      this.villageWindowMats.forEach((m) => {
+        const b = m.userData.baseColor || [0.92, 0.56, 0.25];
+        const f = 0.26 + 0.74 * lampMul;
+        m.color.setRGB(b[0] * f, b[1] * f, b[2] * f);
+      });
+    }
+    if (this.villageGlows) {
+      this.villageGlows.forEach((sp) => {
+        const baseOp = sp.userData.baseOpacity == null ? 0.07 : sp.userData.baseOpacity;
+        sp.material.opacity = baseOp * lampMul;
       });
     }
     if (this.porchLantern) {
@@ -950,7 +1366,7 @@ export class ChristmasScene {
       const origin = this.cabin.localToWorld(this.chimneyLocal.clone());
       const stoked = t < (this.chimneyEmberUntil || 0);
       this.smoke.forEach(({ sprite, phase }) => {
-        const life = (t * (stoked ? 0.14 : 0.09) + phase) % 1;
+        const life = (t * (stoked ? 0.14 : 0.09) * motionMul + phase) % 1;
         sprite.position.set(
           origin.x + Math.sin(life * 5.2 + phase * 9) * 0.22 * life + life * life * 2.1,
           origin.y + life * (stoked ? 3.85 : 3.4),
@@ -967,16 +1383,17 @@ export class ChristmasScene {
     if (this.streetlampCoreMat) {
       const age = t - (this.streetlampPulseT == null ? -10 : this.streetlampPulseT);
       const pulse = age >= 0 && age < 0.9 ? Math.sin((age / 0.9) * Math.PI) : 0;
-      const f = 0.95 + Math.sin(t * 3.8) * 0.045 + Math.sin(t * 9.1) * 0.02 + pulse * 0.85;
+      const lampDim = 0.25 + 0.75 * lampMul;
+      const f = (0.95 + Math.sin(t * 3.8) * 0.045 + Math.sin(t * 9.1) * 0.02) * lampDim + pulse * 0.85;
       const b = this.streetlampCoreMat.userData.baseColor || [1.22, 0.84, 0.44];
       this.streetlampCoreMat.color.setRGB(b[0] * f, b[1] * f, b[2] * f);
       if (this.streetlampGlassMat) this.streetlampGlassMat.emissiveIntensity = 1.45 * f;
       if (this.streetlampHaloInner) {
-        this.streetlampHaloInner.material.opacity = 0.36 + Math.sin(t * 3.2) * 0.04 + pulse * 0.34;
+        this.streetlampHaloInner.material.opacity = (0.36 + Math.sin(t * 3.2) * 0.04) * lampMul + pulse * 0.34;
         this.streetlampHaloInner.scale.setScalar(1.45 + pulse * 0.65);
       }
       if (this.streetlampHaloOuter) {
-        this.streetlampHaloOuter.material.opacity = 0.16 + Math.sin(t * 2.4) * 0.02 + pulse * 0.18;
+        this.streetlampHaloOuter.material.opacity = (0.16 + Math.sin(t * 2.4) * 0.02) * lampMul + pulse * 0.18;
         this.streetlampHaloOuter.scale.setScalar(3.0 + pulse * 0.95);
       }
     }
@@ -1089,8 +1506,8 @@ export class ChristmasScene {
       }
     }
 
-    // occasional shooting star (never more than one at a time)
-    if (t > this.nextShootAt && !this.shooting) {
+    // occasional shooting star (never more than one at a time; paused in bright daylight)
+    if (t > this.nextShootAt && !this.shooting && (this._daylight || 0) <= 0.65) {
       this.shootingStar();
       this.nextShootAt = t + 10 + Math.random() * 9;
     }
@@ -1098,8 +1515,10 @@ export class ChristmasScene {
     // tree: topper breathing + rays, gift pop-in / hop / twirl
     animateTree(this, t, dt);
     if (this.treeGlow) {
-      const base = this._baseLight ? this._baseLight.tree : 36;
-      this.treeGlow.intensity = (this.candleMode ? base * 1.45 : base * 0.96) + Math.sin(t * 3.1) * 1.0;
+      const targetTree = this._targetTreeGlowIntensity == null
+        ? (this._baseLight ? this._baseLight.tree : 36) * (this.candleMode ? 1.45 : 0.96)
+        : this._targetTreeGlowIntensity;
+      this.treeGlow.intensity = targetTree + Math.sin(t * 3.1) * (1.0 * lampMul);
     }
 
     // tree lights: per-point twinkle + mode, pulse starburst and ignition
@@ -1110,14 +1529,14 @@ export class ChristmasScene {
       lu.uMode.value = t < this.rainbowUntil ? 2 : (this.treeLightMode || 0);
       this._lightPulse = Math.max(0, (this._lightPulse || 0) - dt * 1.25);
       lu.uStarburst.value = this._lightPulse;
-      const targetBoost = this.candleMode ? 1.28 : 1;
+      const targetBoost = (this.candleMode ? 1.28 : 1) * (this._treeLightBoost == null ? 1 : this._treeLightBoost);
       const gb = this._glowBoost || 1;
       this._glowBoost = gb + (1 - gb) * Math.min(1, dt * 3.2);
       lu.uBoost.value = targetBoost * this._glowBoost;
     }
 
     // ornaments sway + pop-in
-    const swayAmp = 0.055 + Math.min(0.16, Math.abs(this.spinVel) * 0.05);
+    const swayAmp = (0.055 + Math.min(0.16, Math.abs(this.spinVel) * 0.05)) * (0.72 + 0.28 * motionMul);
     this.ornaments.forEach((g) => {
       const ph = g.userData.swayPhase;
       const amp = g.userData.type === 'photo' ? swayAmp * 0.65 : swayAmp;
@@ -1138,7 +1557,7 @@ export class ChristmasScene {
     }
 
     // snowfall (shader driven; we only advance the fall clock)
-    const boost = (t < this.snowBoostUntil ? 3.4 : 1) * (this.snowMul == null ? 1 : this.snowMul);
+    const boost = (t < this.snowBoostUntil ? 3.4 : 1) * (this.snowMul == null ? 1 : this.snowMul) * motionMul;
     this.snowFall += dt * boost;
     this.snowUniforms.forEach((u) => {
       u.uTime.value = t;
