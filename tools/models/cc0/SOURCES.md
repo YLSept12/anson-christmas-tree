@@ -1,6 +1,6 @@
 # CC0 1.0 Source Models (`tools/models/cc0/`)
 
-All raw high-poly binaries in this directory are ignored by `.gitignore` and are NOT shipped to the browser. Only the decimated, texture-compressed, assembled runtime assets (`apps/web/public/assets/sleigh.glb`, `apps/web/public/assets/clearing-props.glb`) are hosted locally (zero external runtime requests). The procedural sculpted topper star, cabin snow, and icicle bundle (`apps/web/public/assets/t7-sculpted.glb`) is generated directly by `tools/blender/build_t7_assets.py` without external CC0 models.
+All raw high-poly binaries in this directory are ignored by `.gitignore` and are NOT shipped to the browser. Only the decimated, texture-compressed, assembled runtime assets (`apps/web/public/assets/sleigh.glb`, `apps/web/public/assets/clearing-props.glb`) are hosted locally (zero external runtime requests). The procedural sculpted topper star, cabin snow, and icicle bundle (`apps/web/public/assets/t7-sculpted.glb`) is generated directly by `tools/blender/build_t7_assets.py` without external CC0 models. The surrounding winter spruce forest pack (`apps/web/public/assets/winter-spruces.glb`, containing `SpruceFull`, `SpruceTall`, and `SpruceFar`) is generated offline via `tools/assets/build-winter-spruces.mjs` from **SamG-Coder/ProcThreeTree** (`v2.27.0`, commit `1f01a078431417b9f16c0e23292354a81f133fa9`, **MIT License**, cloned to a temporary directory outside the repo during asset builds) and compressed with Meshopt.
 
 | Local Filename (gitignored) | Model Name | Source URL | License | Original Format & Tris | Usage |
 |---|---|---|---|---|---|
@@ -17,5 +17,6 @@ Rebuild and Meshopt-compress runtime bundles:
 "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b --python-exit-code 1 --python tools/blender/build_t7_assets.py
 "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b --python-exit-code 1 --python tools/blender/build_t8_sleigh.py
 "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b --python-exit-code 1 --python tools/blender/build_t9_props.py
+node tools/assets/build-winter-spruces.mjs --proc-three-tree /path/to/ProcThreeTree-v2.27.0
 npm run assets:optimize
 ```

@@ -64,6 +64,7 @@ export class ChristmasScene {
   disposed: boolean;
   assetsReady: boolean;
   starReady: boolean;
+  spruceAssetLoaded: boolean;
   entryMode: boolean;
   entryProgress: number;
   entryStar: number;

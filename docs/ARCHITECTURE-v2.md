@@ -23,7 +23,7 @@ v2 在**完整保留 v1 全部功能、3D 画面、13 个彩蛋、4 套主题与
 | 样式 | 原生 CSS 变量（SSOT） | `app.css` 的 `:root` 与 `[data-theme="..."]` 作为 4 套冬夜主题唯一来源（已移除未使用的 Tailwind 依赖）；`admin.css` 仅载入轻量英文字体、免去阻塞中文字体 CSS |
 | 3D 引擎 | 原生 Three.js（npm 引入，不换 R3F） | 资产统一注册表（`apps/web/src/scene/assets.ts`），`apps/web` 业务层只碰窄 `SceneFacade`；现有 28 个场景与挂饰模块搬运并统一生命周期清理，不推倒重写 |
 | 音频 | 原生 WebAudio 程序化合成 | 保留原 BGM、隐藏八音盒与交互音效，补齐统一音量总线、后台切回防暴音与生命周期管理 |
-| 资产管线 | Blender 5.2 无头脚本（资产即代码）+ 经核验 CC0 模型 | 全部 3 个运行时 3D 包（`t7-sculpted.glb`、`clearing-props.glb`、`sleigh.glb`）统一经 `gltf-transform` **Meshopt**（`FILTER` 模式）无损压缩；**不做 KTX2**；Meshopt WASM 随产物自托管（CSP 显式允许 `'wasm-unsafe-eval'`）；中英文字体采用 Fontsource `unicode-range` 分片自托管（`Noto Serif SC` 400/600 两档字重 + 英文字体独立 `fonts-en.css`） |
+| 资产管线 | Blender 5.2 无头脚本（资产即代码）+ 经核验 CC0 模型 + ProcThreeTree 离线雪松 | 全部 4 个运行时 3D 包（`t7-sculpted.glb`、`clearing-props.glb`、`winter-spruces.glb`、`sleigh.glb`）统一经 `gltf-transform` **Meshopt**（`FILTER` 模式）无损压缩；**不做 KTX2**；Meshopt WASM 随产物自托管（CSP 显式允许 `'wasm-unsafe-eval'`）；中英文字体采用 Fontsource `unicode-range` 分片自托管（`Noto Serif SC` 400/600 两档字重 + 英文字体独立 `fonts-en.css`） |
 | 后端框架 | Node 24 LTS + Hono + Zod | 照片上传改为 `multipart/form-data`；延续既有二进制魔数校验（JPEG/PNG/WebP）、HMAC 令牌、常量时间比较、严格 CSP、写接口 CSRF 校验、CSV 公式注入防护与分级限流 |
 | 数据存储 | SQLite（WAL）+ `better-sqlite3` + Drizzle | schema 即类型 + 编号迁移；封装 `db` 仓储接口（待 `node:sqlite` 稳定后可零痛切换）；挂饰配额采用 `IMMEDIATE` 事务原子检查写入；照片文件仍存 `DATA_DIR/photos/`；题库与小屋密码哈希等可编辑配置落入 `DATA_DIR`（SQLite `settings` 表） |
 | 实时同步 | SSE 推送增量事件（`/api/events`） | 25s 心跳、单 IP（6）/ 全局（200）并发连接上限、断线重连与 `visibilitychange` 回前台拉全量快照、`SIGTERM` 主动关闭连接；GET 保留 `ETag`；SSE 异常自动降级 15s 轮询；Caddy 对 SSE 路由关闭压缩缓冲并设 `flush_interval -1` |

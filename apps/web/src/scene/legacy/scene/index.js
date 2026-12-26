@@ -131,6 +131,7 @@ export class ChristmasScene {
 
     this.assetsReady = true;
     this.starReady = false;
+    this.spruceAssetLoaded = false;
     this.disposed = false;
     this._rafId = null;
     this._abort = new AbortController();
@@ -1709,6 +1710,10 @@ export class ChristmasScene {
             disposeMaterialTextures(mat, disposedTextures);
             if (typeof mat.dispose === 'function') mat.dispose();
           }
+        }
+        if (obj.customDepthMaterial && typeof obj.customDepthMaterial.dispose === 'function') {
+          disposeMaterialTextures(obj.customDepthMaterial, disposedTextures);
+          obj.customDepthMaterial.dispose();
         }
       });
     }

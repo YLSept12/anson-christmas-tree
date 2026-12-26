@@ -203,14 +203,17 @@ function innerCore(group) {
   const pos = new Float32Array((HN + 1) * (TN + 1) * 3);
   const col = new Float32Array((HN + 1) * (TN + 1) * 3);
   const idx = [];
-  const base = new THREE.Color(0x243e29);
+  const base = new THREE.Color(0x163220);
   const tmp = new THREE.Color();
   for (let i = 0; i <= HN; i++) {
     const h = i / HN;
     const y = TREE.baseY + h * TREE_H;
+    // Widen the dark evergreen interior smoothly in the upper crown (h > 0.5)
+    // so bright daylight never peeks through gaps below the topper star.
+    const coreRadiusMul = THREE.MathUtils.lerp(0.28, 0.50, THREE.MathUtils.smoothstep(h, 0.45, 0.90));
     for (let j = 0; j <= TN; j++) {
       const th = (j % TN) / TN * TAU;
-      const rr = radiusAt(h, th) * (0.27 + 0.08 * Math.sin(h * 19 + th * 3.1) + 0.035 * Math.sin(th * 7 - h * 11));
+      const rr = radiusAt(h, th) * (coreRadiusMul + 0.065 * Math.sin(h * 19 + th * 3.1) + 0.03 * Math.sin(th * 7 - h * 11));
       const k = (i * (TN + 1) + j) * 3;
       pos[k] = Math.cos(th) * rr;
       pos[k + 1] = y + 0.02 * Math.sin(th * 5 + h * 17);
@@ -285,19 +288,20 @@ export function buildFir(ctx) {
   };
 
   const items = [];
-  const layers = 23;
+  const layers = 27;
   let branchCount = 0;
 
   for (let p = 0; p < layers; p++) {
     const b = p / layers;
-    const count = Math.round(17 - 11 * b);
+    const count = Math.max(10, Math.round(18 - 8 * b));
     const layerAngle = p * 2.39996;
     for (let j = 0; j < count; j++) {
       const theta = layerAngle + TAU * (j + (rnd() - 0.5) * 0.7) / count;
       const h = Math.min(0.985, Math.max(0.01,
-        b + (rnd() - 0.5) * 0.055 + 0.019 * Math.sin(theta * 2.4 + p * 0.8)));
+        b + (rnd() - 0.5) * 0.048 + 0.017 * Math.sin(theta * 2.4 + p * 0.8)));
       const y0 = TREE.baseY + h * TREE_H;
       const T = radiusAt(h, theta) * (0.84 + 0.24 * rnd());
+      const upperBoost = THREE.MathUtils.smoothstep(h, 0.52, 0.92);
       const jitter = 0.19 + 0.46 * rnd() - 0.3 * h;
       const V = 0.12 * T;
       const q = 0.88 * T;
@@ -307,11 +311,13 @@ export function buildFir(ctx) {
       const tint = new THREE.Color().setHSL(0.235 + rnd() * 0.10, 0.16 + rnd() * 0.18, 0.52 + rnd() * 0.24);
 
       // primary bough: a curved spray blade leaning down from the trunk
+      const primaryW = (0.095 + 0.065 * upperBoost) * RS + (0.42 + 0.12 * upperBoost) * T;
+      const primaryLen = Math.max(q / Math.max(0.55, Math.cos(jitter)), (0.18 + 0.12 * upperBoost) * RS);
       items.push({
         matrix: makeMatrix(
           V * dx, M, V * dz,
           jitter, g, (rnd() - 0.5) * 0.78,
-          0.095 * RS + 0.42 * T, T, q / Math.max(0.55, Math.cos(jitter)),
+          primaryW, Math.max(T, 0.14 * RS * upperBoost), primaryLen,
         ),
         color: tint,
       });
@@ -322,7 +328,7 @@ export function buildFir(ctx) {
         const G = 0.12 + U * 0.205 + (rnd() - 0.5) * 0.06;
         for (const B of [-1, 1]) {
           const ut = theta + B * (0.4 + rnd() * 0.91);
-          const len = (0.10 * RS + 0.53 * T) * (1 - G * 0.38) * (0.84 + 0.34 * rnd());
+          const len = ((0.10 + 0.05 * upperBoost) * RS + 0.53 * T) * (1 - G * 0.38) * (0.84 + 0.34 * rnd());
           const Q = V + G * q;
           const ny = M - T * 0.098 * Math.sin(G * Math.PI) - Math.tan(jitter) * G * q;
           const st = (U % 2 === 0 ? 0.58 + 0.68 * rnd() : -0.3 + 0.73 * rnd()) - 0.14 * h;
@@ -331,7 +337,7 @@ export function buildFir(ctx) {
             matrix: makeMatrix(
               Q * dx, ny, Q * dz,
               st, Math.PI / 2 - ut, B * (0.25 + rnd() * 0.94),
-              len * (0.45 + 0.26 * rnd()), len, len,
+              len * (0.47 + 0.26 * rnd() + 0.10 * upperBoost), len, len,
             ),
             color: col,
           });
@@ -340,7 +346,7 @@ export function buildFir(ctx) {
 
       // tip shoot
       const J = 0.77 + rnd() * 0.12;
-      const R = 0.12 * RS + Math.max(0.16, 0.31 * T);
+      const R = (0.12 + 0.04 * upperBoost) * RS + Math.max(0.18, 0.32 * T);
       const tipR = V + J * q;
       const tipY = M - q * J * Math.tan(jitter) - 0.063 * T;
       items.push({
@@ -349,11 +355,35 @@ export function buildFir(ctx) {
           jitter * 0.55 + (rnd() - 0.5) * 0.35,
           g + (rnd() - 0.5) * 0.5,
           (rnd() - 0.5) * 0.8,
-          R * 0.6, R, R,
+          R * (0.62 + 0.10 * upperBoost), R, R,
         ),
         color: tint.clone().multiplyScalar(0.9 + 0.25 * rnd()),
       });
     }
+  }
+
+  // Dense crown-tip tuft rings right below the topper star (h = 0.85..0.985)
+  // so the upper spire reads plush and full even in bright daylight.
+  for (let c = 0; c < 32; c++) {
+    const u = c / 32;
+    const h = 0.85 + u * 0.135;
+    const theta = c * 2.39996 + (rnd() - 0.5) * 0.32;
+    const y0 = TREE.baseY + h * TREE_H;
+    const envR = radiusAt(h, theta);
+    const rOff = envR * (0.08 + 0.18 * rnd());
+    const dx = Math.cos(theta), dz = Math.sin(theta);
+    const len = Math.max(0.22 * RS, envR * (0.95 + 0.22 * rnd()));
+    const wid = len * (0.62 + 0.18 * rnd());
+    const pitch = -0.35 - u * 0.52 + (rnd() - 0.5) * 0.22;
+    const tint = new THREE.Color().setHSL(0.24 + rnd() * 0.09, 0.18 + rnd() * 0.16, 0.50 + rnd() * 0.22);
+    items.push({
+      matrix: makeMatrix(
+        rOff * dx, y0, rOff * dz,
+        pitch, Math.PI / 2 - theta, (rnd() - 0.5) * 0.65,
+        wid, len * 0.9, len,
+      ),
+      color: tint,
+    });
   }
 
   const mat = new THREE.MeshLambertMaterial({

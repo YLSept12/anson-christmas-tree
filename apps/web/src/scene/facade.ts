@@ -36,6 +36,7 @@ interface LegacySceneExtras {
   treeLightMode?: TreeLightMode;
   starAssetLoaded?: boolean;
   cabinSnowAssetLoaded?: boolean;
+  spruceAssetLoaded?: boolean;
   santaRig?: {
     loaded?: boolean;
     loadedRig?: {
@@ -500,6 +501,7 @@ class ChristmasSceneFacade implements SceneFacade {
       assetsReady: this.inner.assetsReady,
       starAssetLoaded: Boolean(extras.starAssetLoaded),
       cabinSnowAssetLoaded: Boolean(extras.cabinSnowAssetLoaded),
+      spruceAssetLoaded: Boolean(extras.spruceAssetLoaded),
       sleighLoaded: Boolean(extras.santaRig?.loaded),
       reindeerLegWeightCount,
       shootingBounds,

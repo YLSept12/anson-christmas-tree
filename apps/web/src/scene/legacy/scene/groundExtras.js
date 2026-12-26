@@ -553,26 +553,39 @@ function buildOuterFraming(ctx) {
     ctx.fenceAssetLoaded = true;
   });
 
-  // 6 low frosted dwarf pines along outer left-back & right-back edge (2 draw calls)
-  // Positioned so the Victorian streetlamp silhouette stands cleanly against the night sky
-  const pineSpecs = [
-    [9.15, -2.55, 2.20, 0.4],
-    [7.25, -5.35, 1.90, 1.9],
-    [4.95, -7.85, 2.55, 1.1],
-    [-2.75, -8.35, 2.15, 2.7],
-    [-8.55, -1.65, 1.95, 0.8],
-    [9.35, 0.95, 1.75, 2.2],
+  // Outer winter spruce grove: lightweight procedural dwarf pines act as a
+  // transient fallback until winter-spruces.glb resolves, then swap seamlessly
+  // to InstancedMesh SpruceFull & SpruceTall (4 draw calls total).
+  // All coordinates stay strictly outside r <= 6.8m clearing, behind the outer
+  // fence (r = 8.45m), clear of the cabin/streetlamp/pond, and out of the
+  // default opening camera corridor (az = 0.5).
+  const allSpruceSpecs = [
+    { x: -9.2, z: -1.6, h: 3.55, rot: 0.7, variant: 'full', tiltX: 0.015, tiltZ: -0.012, shade: 0.98, core: true },
+    { x: -11.4, z: -5.2, h: 4.65, rot: 2.1, variant: 'tall', tiltX: -0.014, tiltZ: 0.018, shade: 0.94, core: true },
+    { x: -9.8, z: -8.4, h: 4.20, rot: 4.3, variant: 'full', tiltX: 0.012, tiltZ: 0.015, shade: 0.92, core: true },
+    { x: -2.6, z: -9.2, h: 3.45, rot: 2.7, variant: 'tall', tiltX: -0.012, tiltZ: -0.014, shade: 0.96, core: true },
+    { x: 3.4, z: -11.2, h: 3.95, rot: 1.4, variant: 'full', tiltX: 0.016, tiltZ: 0.010, shade: 0.93, core: false },
+    { x: 5.2, z: -9.4, h: 3.90, rot: 1.1, variant: 'full', tiltX: -0.010, tiltZ: 0.016, shade: 1.02, core: true },
+    { x: 7.8, z: -6.8, h: 4.10, rot: 1.9, variant: 'tall', tiltX: 0.014, tiltZ: -0.015, shade: 0.97, core: true },
+    { x: 10.4, z: -3.2, h: 3.70, rot: 0.4, variant: 'full', tiltX: -0.015, tiltZ: 0.012, shade: 1.04, core: true },
+    { x: 10.6, z: 1.1, h: 3.25, rot: 2.2, variant: 'tall', tiltX: 0.011, tiltZ: 0.014, shade: 0.99, core: true },
+    { x: -8.8, z: 3.2, h: 3.30, rot: 3.6, variant: 'tall', tiltX: -0.016, tiltZ: -0.010, shade: 1.01, core: false },
+    { x: 12.8, z: -7.8, h: 4.95, rot: 5.1, variant: 'full', tiltX: 0.012, tiltZ: -0.016, shade: 0.90, core: false },
+    { x: -13.2, z: 1.4, h: 4.70, rot: 3.1, variant: 'full', tiltX: -0.012, tiltZ: 0.014, shade: 0.92, core: false },
   ];
+  const activeSpruces =
+    ctx.quality === 'saver' ? allSpruceSpecs.filter((s) => s.core) : allSpruceSpecs;
+
   const { bough, snow } = dwarfPineGeometries();
   const pineMat = standard({ color: 0x203b2c, roughness: 0.90, metalness: 0, envMapIntensity: 0.16 });
   const pineSnowMat = standard({ color: 0xc2d2e6, roughness: 0.92, metalness: 0, envMapIntensity: 0.22 });
-  const pineBoughs = new THREE.InstancedMesh(bough, pineMat, pineSpecs.length);
-  const pineSnow = new THREE.InstancedMesh(snow, pineSnowMat, pineSpecs.length);
-  pineSpecs.forEach(([x, z, h, rot], i) => {
+  const pineBoughs = new THREE.InstancedMesh(bough, pineMat, activeSpruces.length);
+  const pineSnow = new THREE.InstancedMesh(snow, pineSnowMat, activeSpruces.length);
+  activeSpruces.forEach(({ x, z, h, rot }, i) => {
     const y = groundYAt(x, z);
     dummy.position.set(x, y, z);
     dummy.rotation.set(0, rot, 0);
-    dummy.scale.set(h * 0.92, h, h * 0.92);
+    dummy.scale.set(h * 0.72, h * 0.75, h * 0.72);
     dummy.updateMatrix();
     pineBoughs.setMatrixAt(i, dummy.matrix);
     pineSnow.setMatrixAt(i, dummy.matrix);
@@ -582,6 +595,118 @@ function buildOuterFraming(ctx) {
   pineBoughs.name = 'outer-pines';
   pineSnow.name = 'outer-pines-snow';
   ctx.scene.add(pineBoughs, pineSnow);
+
+  loadGLB(ASSET_URLS.winterSpruces).then((gltf) => {
+    if (!gltf || ctx.disposed) return;
+    const fullRoot = gltf.scene.getObjectByName('SpruceFull');
+    const tallRoot = gltf.scene.getObjectByName('SpruceTall');
+    if (!fullRoot || !tallRoot) return;
+
+    const collectParts = (root) => {
+      const list = [];
+      root.traverse((o) => {
+        if (o.isMesh && o.geometry && o.material) list.push(o);
+      });
+      return list;
+    };
+    const fullParts = collectParts(fullRoot);
+    const tallParts = collectParts(tallRoot);
+    if (!fullParts.length || !tallParts.length) return;
+
+    const sharedMats = new Map();
+    const prepareSpruceMat = (srcMat) => {
+      const key = srcMat.name || srcMat.uuid;
+      if (sharedMats.has(key)) return sharedMats.get(key);
+      const mat = srcMat.clone();
+      const isLeaf = key === 'Mat_SpruceLeaf' || mat.alphaTest > 0;
+      mat.vertexColors = true;
+      mat.metalness = 0.0;
+      if (isLeaf) {
+        mat.alphaTest = 0.28;
+        mat.transparent = false;
+        mat.depthWrite = true;
+        mat.side = THREE.DoubleSide;
+        mat.roughness = 0.88;
+        mat.envMapIntensity = 0.24;
+        // Keep double-sided conifer needle cards lit from above on both faces
+        // so back-facing shoots never flip normals into dark ground bounce.
+        mat.onBeforeCompile = (shader) => {
+          shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <normal_fragment_begin>',
+            THREE.ShaderChunk.normal_fragment_begin.replace(
+              'gl_FrontFacing ? 1.0 : - 1.0',
+              '1.0',
+            ),
+          );
+        };
+        mat.customProgramCacheKey = () => 'winter-spruce-leaf-v1';
+      } else {
+        mat.roughness = 0.92;
+        mat.envMapIntensity = 0.18;
+      }
+      mat.needsUpdate = true;
+      registerEnvMaterial(mat);
+      sharedMats.set(key, mat);
+      return mat;
+    };
+
+    const allowShadows = Boolean(ctx.renderer?.shadowMap?.enabled && ctx.quality === 'high');
+    const instDummy = new THREE.Object3D();
+    const instColor = new THREE.Color();
+    const mountVariant = (parts, specs, tag) => {
+      if (!specs.length) return;
+      for (const part of parts) {
+        const mat = prepareSpruceMat(part.material);
+        const isLeaf = mat.name === 'Mat_SpruceLeaf' || mat.alphaTest > 0;
+        const partKind = isLeaf ? 'leaf' : mat.name === 'Mat_SpruceCore' ? 'core' : 'bark';
+        const im = new THREE.InstancedMesh(part.geometry, mat, specs.length);
+        im.name = `outer-spruce-${tag}-${partKind}`;
+        im.castShadow = allowShadows;
+        im.receiveShadow = allowShadows;
+        im.frustumCulled = false;
+        if (allowShadows && isLeaf && mat.map) {
+          im.customDepthMaterial = new THREE.MeshDepthMaterial({
+            depthPacking: THREE.RGBADepthPacking,
+            map: mat.map,
+            alphaTest: 0.28,
+          });
+        }
+        specs.forEach(({ x, z, h, rot, tiltX, tiltZ, shade }, i) => {
+          const y = groundYAt(x, z) - 0.03;
+          instDummy.position.set(x, y, z);
+          instDummy.rotation.set(tiltX, rot, tiltZ);
+          const xzScale = h * (0.95 + (i % 3) * 0.045);
+          instDummy.scale.set(xzScale, h, xzScale);
+          instDummy.updateMatrix();
+          im.setMatrixAt(i, instDummy.matrix);
+          const coolShift = i % 2 === 0 ? 1.0 : 0.97;
+          instColor.setRGB(shade * coolShift, shade, shade * (2 - coolShift));
+          im.setColorAt(i, instColor);
+        });
+        im.instanceMatrix.needsUpdate = true;
+        if (im.instanceColor) im.instanceColor.needsUpdate = true;
+        ctx.scene.add(im);
+      }
+    };
+
+    mountVariant(
+      fullParts,
+      activeSpruces.filter((s) => s.variant === 'full'),
+      'full',
+    );
+    mountVariant(
+      tallParts,
+      activeSpruces.filter((s) => s.variant === 'tall'),
+      'tall',
+    );
+
+    ctx.scene.remove(pineBoughs, pineSnow);
+    bough.dispose();
+    snow.dispose();
+    pineMat.dispose();
+    pineSnowMat.dispose();
+    ctx.spruceAssetLoaded = true;
+  });
 }
 
 // Cozy right-clearing vignette: park bench + steaming hot cocoa + perched robin + Victorian streetlamp

@@ -111,11 +111,13 @@ let server: StartedServer | null = null;
 let p3aShots: ReturnType<typeof createShotDir> | null = null;
 let p4Shots: ReturnType<typeof createShotDir> | null = null;
 let t3Shots: ReturnType<typeof createShotDir> | null = null;
+let t35Shots: ReturnType<typeof createShotDir> | null = null;
 
 test.beforeAll(async () => {
   p3aShots = createShotDir('v2-p3a');
   p4Shots = createShotDir('v2-p4');
   t3Shots = createShotDir('v2-t3');
+  t35Shots = createShotDir('v2-t35');
   server = await startV2Server();
 });
 
@@ -135,6 +137,10 @@ test.afterAll(async () => {
   if (t3Shots) {
     t3Shots.cleanup();
     t3Shots = null;
+  }
+  if (t35Shots) {
+    t35Shots.cleanup();
+    t35Shots = null;
   }
 });
 
@@ -252,6 +258,9 @@ for (const vp of VIEWPORTS) {
       await expect
         .poll(() => assetResponses.get('/assets/clearing-props.glb'), { timeout: 20_000 })
         .toBe(200);
+      await expect
+        .poll(() => assetResponses.get('/assets/winter-spruces.glb'), { timeout: 20_000 })
+        .toBe(200);
       await page.waitForFunction(
         () => {
           const w = window as unknown as {
@@ -260,12 +269,17 @@ for (const vp of VIEWPORTS) {
                 getDebugSnapshot?: () => {
                   starAssetLoaded: boolean;
                   cabinSnowAssetLoaded: boolean;
+                  spruceAssetLoaded: boolean;
                 };
               } | null;
             };
           };
           const snap = w.__xtree?.scene?.getDebugSnapshot?.();
-          return Boolean(snap?.starAssetLoaded === true && snap?.cabinSnowAssetLoaded === true);
+          return Boolean(
+            snap?.starAssetLoaded === true &&
+              snap?.cabinSnowAssetLoaded === true &&
+              snap?.spruceAssetLoaded === true,
+          );
         },
         { timeout: 20_000 },
       );
@@ -551,6 +565,9 @@ test('Meshopt GLB assets load under strict CSP including lazy sleigh.glb', async
     await expect
       .poll(() => assetResponses.get('/assets/clearing-props.glb'), { timeout: 20_000 })
       .toBe(200);
+    await expect
+      .poll(() => assetResponses.get('/assets/winter-spruces.glb'), { timeout: 20_000 })
+      .toBe(200);
     await page.waitForFunction(
       () => {
         const w = window as unknown as {
@@ -559,12 +576,17 @@ test('Meshopt GLB assets load under strict CSP including lazy sleigh.glb', async
               getDebugSnapshot?: () => {
                 starAssetLoaded: boolean;
                 cabinSnowAssetLoaded: boolean;
+                spruceAssetLoaded: boolean;
               };
             } | null;
           };
         };
         const snap = w.__xtree?.scene?.getDebugSnapshot?.();
-        return Boolean(snap?.starAssetLoaded === true && snap?.cabinSnowAssetLoaded === true);
+        return Boolean(
+          snap?.starAssetLoaded === true &&
+            snap?.cabinSnowAssetLoaded === true &&
+            snap?.spruceAssetLoaded === true,
+        );
       },
       { timeout: 20_000 },
     );
@@ -733,6 +755,7 @@ test('quality tiers high/balanced/saver and remount after dispose', async ({ bro
                   ready: boolean;
                   starAssetLoaded: boolean;
                   cabinSnowAssetLoaded: boolean;
+                  spruceAssetLoaded: boolean;
                 };
               } | null;
             };
@@ -741,7 +764,8 @@ test('quality tiers high/balanced/saver and remount after dispose', async ({ bro
           return Boolean(
             snap?.ready === true &&
               snap.starAssetLoaded === true &&
-              snap.cabinSnowAssetLoaded === true,
+              snap.cabinSnowAssetLoaded === true &&
+              snap.spruceAssetLoaded === true,
           );
         },
         { timeout: 45_000 },
@@ -794,6 +818,7 @@ test('quality tiers high/balanced/saver and remount after dispose', async ({ bro
                 disposed: boolean;
                 starAssetLoaded: boolean;
                 cabinSnowAssetLoaded: boolean;
+                spruceAssetLoaded: boolean;
               };
             } | null;
           };
@@ -803,7 +828,8 @@ test('quality tiers high/balanced/saver and remount after dispose', async ({ bro
           snap?.ready === true &&
             snap.disposed === false &&
             snap.starAssetLoaded === true &&
-            snap.cabinSnowAssetLoaded === true,
+            snap.cabinSnowAssetLoaded === true &&
+            snap.spruceAssetLoaded === true,
         );
       },
       { timeout: 45_000 },
@@ -975,6 +1001,7 @@ async function openPeriod(
               dayPeriod: string;
               starAssetLoaded: boolean;
               cabinSnowAssetLoaded: boolean;
+              spruceAssetLoaded: boolean;
             };
           } | null;
           getClockSnapshot?: () => { simActive: boolean; dayPeriod: string };
@@ -986,6 +1013,7 @@ async function openPeriod(
         snap?.ready === true &&
           snap.starAssetLoaded === true &&
           snap.cabinSnowAssetLoaded === true &&
+          snap.spruceAssetLoaded === true &&
           clk?.simActive === true &&
           clk.dayPeriod === period &&
           snap.dayPeriod === period,
@@ -1059,10 +1087,70 @@ test('T3 day-night cycle: 5 desktop periods & capturePhoto', async ({ browser })
         `[T3 ${p.key}] skyLuma=${sky.luma.toFixed(1)} (R=${sky.r.toFixed(1)} G=${sky.g.toFixed(1)} B=${sky.b.toFixed(1)} warm=${sky.warmth.toFixed(3)}) snowLuma=${snow.luma.toFixed(1)} blown=${(snow.blownRatio * 100).toFixed(1)}% fullLuma=${full.luma.toFixed(1)}`,
       );
       if (p.key === 'day') {
+        if (t35Shots) {
+          fs.copyFileSync(outPath, path.join(t35Shots.dir, 'day-1280x800.png'));
+        }
         dayPhotoLuma = await waitDataUrlLuma(page);
+      } else if (p.key === 'dusk') {
+        if (t35Shots) {
+          fs.copyFileSync(outPath, path.join(t35Shots.dir, 'dusk-1280x800.png'));
+        }
       } else if (p.key === 'night') {
+        if (t35Shots) {
+          fs.copyFileSync(outPath, path.join(t35Shots.dir, 'night-1280x800.png'));
+        }
         nightPhotoLuma = await waitDataUrlLuma(page);
       }
+    }
+
+    // T3.5 close-up shot framing foreground SpruceFull & SpruceTall in daytime
+    if (t35Shots) {
+      await openPeriod(activeServer.baseUrl, page, '2026-12-24T12:00:00+08:00', 'day');
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            const w = window as unknown as {
+              __xtree?: {
+                scene?: {
+                  autoRotate: boolean;
+                  orbit: {
+                    tAz: number;
+                    azimuth: number;
+                    polar: number;
+                    tPol: number;
+                    dist: number;
+                    tDist: number;
+                  };
+                  viewTargetY: number;
+                  tViewTargetY: number;
+                };
+              };
+            };
+            const sc = w.__xtree?.scene;
+            if (sc) {
+              sc.autoRotate = false;
+              sc.orbit.tAz = 1.87;
+              sc.orbit.azimuth = 1.87;
+              sc.orbit.tPol = 1.5;
+              sc.orbit.polar = 1.5;
+              sc.orbit.tDist = 16.4;
+              sc.orbit.dist = 16.4;
+              sc.tViewTargetY = 1.85;
+              sc.viewTargetY = 1.85;
+            }
+            let n = 0;
+            const step = () => {
+              n += 1;
+              if (n >= 8) resolve();
+              else requestAnimationFrame(step);
+            };
+            requestAnimationFrame(step);
+          }),
+      );
+      await page.screenshot({
+        path: path.join(t35Shots.dir, 'spruce-closeup-1280x800.png'),
+        fullPage: false,
+      });
     }
 
     const dawn = stats.dawn;
@@ -1250,7 +1338,11 @@ test('T3 day-night cycle: theme orthogonality, UI persistence & mobile 360x640',
 
   try {
     await openPeriod(activeServer.baseUrl, mPage, '2026-12-24T12:00:00+08:00', 'day');
-    await mPage.screenshot({ path: path.join(t3Shots.dir, 'day-360x640.png'), fullPage: false });
+    const mobileDayPath = path.join(t3Shots.dir, 'day-360x640.png');
+    await mPage.screenshot({ path: mobileDayPath, fullPage: false });
+    if (t35Shots) {
+      fs.copyFileSync(mobileDayPath, path.join(t35Shots.dir, 'day-360x640.png'));
+    }
 
     await openPeriod(activeServer.baseUrl, mPage, '2026-12-24T17:45:00+08:00', 'dusk');
     await mPage.screenshot({ path: path.join(t3Shots.dir, 'dusk-360x640.png'), fullPage: false });

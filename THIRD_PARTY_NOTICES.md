@@ -25,6 +25,12 @@ dedications.
 - **Vite**, **Vitest**, **TypeScript**, **Biome**, **Playwright**,
   and **@gltf-transform** (`core`, `extensions`, `functions`) under their respective
   MIT / Apache-2.0 licenses.
+- **ProcThreeTree (TreeGen Studio)** v2.27.0 (`SamG-Coder/ProcThreeTree`,
+  commit `1f01a078431417b9f16c0e23292354a81f133fa9`), MIT License — used offline
+  via `tools/assets/build-winter-spruces.mjs` to generate the winter spruce LOD
+  geometry and foliage/bark textures packed into
+  `apps/web/public/assets/winter-spruces.glb` (not bundled as a runtime JS
+  dependency).
 
 ## Self-hosted Fonts
 

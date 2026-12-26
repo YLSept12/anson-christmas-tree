@@ -176,7 +176,9 @@ async function loadGLBNoBlobRequests(loader, url) {
     const off = bv.byteOffset || 0;
     const slice = binBytes.subarray(off, off + bv.byteLength);
     const blob = new Blob([slice], { type: im.mimeType || 'image/jpeg' });
-    const bmp = await createImageBitmap(blob);
+    const bmp = await createImageBitmap(blob, { premultiplyAlpha: 'none' }).catch(() =>
+      createImageBitmap(blob),
+    );
     const tex = new THREE.Texture(bmp);
     tex.flipY = false;
     tex.wrapS = THREE.RepeatWrapping;
