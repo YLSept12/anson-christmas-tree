@@ -1037,6 +1037,8 @@ async function openPeriod(
   await lockHeroAndWaitFrames(targetPage, 6);
 }
 
+const t3DesktopQuality = process.env.KEEP_TEST_SHOTS === '1' ? '' : 'quality=saver';
+
 test('T3 day-night cycle: 5 desktop periods & capturePhoto', async ({ browser }) => {
   test.setTimeout(process.env.CI ? 360_000 : 240_000);
   const activeServer = server;
@@ -1082,7 +1084,7 @@ test('T3 day-night cycle: 5 desktop periods & capturePhoto', async ({ browser })
     let nightPhotoLuma = 0;
 
     for (const p of periods) {
-      await openPeriod(activeServer.baseUrl, page, p.iso, p.key);
+      await openPeriod(activeServer.baseUrl, page, p.iso, p.key, t3DesktopQuality);
       const outPath = path.join(t3Shots.dir, p.shot);
       await page.screenshot({ path: outPath, fullPage: false });
       const sky = samplePngRegion(outPath, 0.1, 0.9, 0.08, 0.28);
@@ -1297,7 +1299,13 @@ test('T3 day-night cycle: desktop theme orthogonality & dusk/night UI', async ({
 
   try {
     // Theme × Time-of-Day orthogonality (4 themes in day, switch to dusk, switch back to night)
-    await openPeriod(activeServer.baseUrl, page, '2026-12-24T12:00:00+08:00', 'day');
+    await openPeriod(
+      activeServer.baseUrl,
+      page,
+      '2026-12-24T12:00:00+08:00',
+      'day',
+      t3DesktopQuality,
+    );
     await page.locator('#arrangeBtn').click();
     await expect(page.locator('#arrangePanel')).toBeVisible();
     const themeCards = [
