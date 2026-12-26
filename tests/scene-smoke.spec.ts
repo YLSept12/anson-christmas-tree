@@ -1264,33 +1264,17 @@ test('T3 day-night cycle: 5 desktop periods & capturePhoto', async ({ browser })
   }
 });
 
-test('T3 day-night cycle: theme orthogonality, UI persistence & mobile 360x640', async ({
-  browser,
-}) => {
-  test.setTimeout(process.env.CI ? 300_000 : 240_000);
+test('T3 day-night cycle: desktop theme orthogonality & dusk/night UI', async ({ browser }) => {
+  test.setTimeout(process.env.CI ? 300_000 : 180_000);
   const activeServer = server;
-  if (!activeServer || !t3Shots) {
-    throw new Error('Server or T3 shot dir was not initialized');
+  if (!activeServer) {
+    throw new Error('Server was not started');
   }
 
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
   const externalRequests: string[] = [];
   const blobRequests: string[] = [];
-
-  const attachObservers = (target: import('@playwright/test').Page) => {
-    target.on('console', (msg) => {
-      if (msg.type() === 'error') consoleErrors.push(msg.text());
-    });
-    target.on('pageerror', (err) => pageErrors.push(err.message));
-    target.on('request', (req) => {
-      const url = req.url();
-      if (url.startsWith('blob:')) blobRequests.push(url);
-      else if (!url.startsWith(activeServer.baseUrl) && !url.startsWith('data:')) {
-        externalRequests.push(url);
-      }
-    });
-  };
 
   const desktopCtx = await browser.newContext({
     viewport: { width: 1280, height: 800 },
@@ -1299,7 +1283,17 @@ test('T3 day-night cycle: theme orthogonality, UI persistence & mobile 360x640',
     hasTouch: false,
   });
   const page = await desktopCtx.newPage();
-  attachObservers(page);
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('request', (req) => {
+    const url = req.url();
+    if (url.startsWith('blob:')) blobRequests.push(url);
+    else if (!url.startsWith(activeServer.baseUrl) && !url.startsWith('data:')) {
+      externalRequests.push(url);
+    }
+  });
 
   try {
     // Theme × Time-of-Day orthogonality (4 themes in day, switch to dusk, switch back to night)
@@ -1400,9 +1394,27 @@ test('T3 day-night cycle: theme orthogonality, UI persistence & mobile 360x640',
       document.dispatchEvent(new Event('visibilitychange'));
     });
     await lockHeroAndWaitFrames(page, 4);
+
+    expect(blobRequests).toEqual([]);
+    expect(externalRequests).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
   } finally {
     await desktopCtx.close();
   }
+});
+
+test('T3 day-night cycle: mobile 360x640 persistence & saver tier', async ({ browser }) => {
+  test.setTimeout(process.env.CI ? 300_000 : 180_000);
+  const activeServer = server;
+  if (!activeServer || !t3Shots) {
+    throw new Error('Server or T3 shot dir was not initialized');
+  }
+
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const externalRequests: string[] = [];
+  const blobRequests: string[] = [];
 
   // Mobile 360x640 shots (day, dusk, arrange drawer) + persistence + saver tier check
   const mobileCtx = await browser.newContext({
@@ -1412,7 +1424,17 @@ test('T3 day-night cycle: theme orthogonality, UI persistence & mobile 360x640',
     hasTouch: true,
   });
   const mPage = await mobileCtx.newPage();
-  attachObservers(mPage);
+  mPage.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  mPage.on('pageerror', (err) => pageErrors.push(err.message));
+  mPage.on('request', (req) => {
+    const url = req.url();
+    if (url.startsWith('blob:')) blobRequests.push(url);
+    else if (!url.startsWith(activeServer.baseUrl) && !url.startsWith('data:')) {
+      externalRequests.push(url);
+    }
+  });
 
   try {
     await openPeriod(activeServer.baseUrl, mPage, '2026-12-24T12:00:00+08:00', 'day');

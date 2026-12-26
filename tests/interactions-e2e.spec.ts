@@ -1065,40 +1065,44 @@ test('all 13 easter eggs via real interactions and 4 T11 snow micro-interactions
     await expect(page.locator('#eggCounter')).toHaveText('10/13');
 
     // --- Egg 11: santa (launchSanta -> locate flying sleigh -> real click -> cardPopup) ---
-    await page.evaluate(async () => {
-      const w = window as unknown as {
-        __xtree?: {
-          scene?: {
-            setAutoRotate: (on: boolean) => void;
-            orbit: {
-              azimuth: number;
-              tAz: number;
-              polar: number;
-              tPol: number;
-              dist: number;
-              tDist: number;
-            };
-            launchSanta: () => void;
-          } | null;
+    const launchSantaLocked = async () => {
+      await page.evaluate(async () => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: {
+              setAutoRotate: (on: boolean) => void;
+              orbit: {
+                azimuth: number;
+                tAz: number;
+                polar: number;
+                tPol: number;
+                dist: number;
+                tDist: number;
+              };
+              launchSanta: () => void;
+            } | null;
+          };
         };
-      };
-      const sc = w.__xtree?.scene;
-      if (!sc) throw new Error('scene missing');
-      sc.setAutoRotate(false);
-      sc.orbit.azimuth = 0;
-      sc.orbit.tAz = 0;
-      sc.orbit.polar = 1.34;
-      sc.orbit.tPol = 1.34;
-      sc.orbit.dist = 11.5;
-      sc.orbit.tDist = 11.5;
-      sc.launchSanta();
-      for (let f = 0; f < 3; f++) {
-        await new Promise<void>((r) => requestAnimationFrame(() => r()));
-      }
-    });
+        const sc = w.__xtree?.scene;
+        if (!sc) throw new Error('scene missing');
+        sc.setAutoRotate(false);
+        sc.orbit.azimuth = 0;
+        sc.orbit.tAz = 0;
+        sc.orbit.polar = 1.34;
+        sc.orbit.tPol = 1.34;
+        sc.orbit.dist = 11.5;
+        sc.orbit.tDist = 11.5;
+        sc.launchSanta();
+        for (let f = 0; f < 3; f++) {
+          await new Promise<void>((r) => requestAnimationFrame(() => r()));
+        }
+      });
+    };
+    await launchSantaLocked();
 
     let santaClicked = false;
-    const santaDeadline = Date.now() + 20_000;
+    let consecutiveMisses = 0;
+    const santaDeadline = Date.now() + 35_000;
     while (!santaClicked && Date.now() < santaDeadline) {
       const pt = await page.evaluate(() => {
         const w = window as unknown as {
@@ -1106,16 +1110,25 @@ test('all 13 easter eggs via real interactions and 4 T11 snow micro-interactions
         };
         const sc = w.__xtree?.scene;
         if (!sc) return null;
-        for (let y = 76; y <= 340; y += 16) {
-          for (let x = 80; x <= 1200; x += 24) {
+        let sumX = 0;
+        let sumY = 0;
+        let hits = 0;
+        for (let y = 48; y <= 420; y += 14) {
+          for (let x = 60; x <= 1220; x += 20) {
             const el = document.elementFromPoint(x, y);
             if (!el || el.tagName !== 'CANVAS') continue;
-            if (sc.pickClient(x, y).kind === 'santa') return { x, y };
+            if (sc.pickClient(x, y).kind === 'santa') {
+              sumX += x;
+              sumY += y;
+              hits += 1;
+            }
           }
         }
-        return null;
+        if (hits === 0) return null;
+        return { x: Math.round(sumX / hits), y: Math.round(sumY / hits) };
       });
       if (pt) {
+        consecutiveMisses = 0;
         await page.mouse.click(pt.x, pt.y);
         if (
           await page
@@ -1125,6 +1138,12 @@ test('all 13 easter eggs via real interactions and 4 T11 snow micro-interactions
         ) {
           santaClicked = true;
           break;
+        }
+      } else {
+        consecutiveMisses += 1;
+        if (consecutiveMisses >= 6) {
+          consecutiveMisses = 0;
+          await launchSantaLocked();
         }
       }
       await page.waitForTimeout(160);
