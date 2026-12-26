@@ -1166,7 +1166,7 @@ test('T3 day-night cycle: 5 periods, theme orthogonality, UI persistence, saver 
             };
             return w.__xtree?.scene?.getDebugSnapshot?.() ?? null;
           }),
-        { timeout: 10_000 },
+        { timeout: 20_000 },
       )
       .toMatchObject({ themeId: 'rose', dayPeriod: 'dusk' });
     await page.locator('#timeModeSeg button[data-time-mode="night"]').click();
@@ -1179,7 +1179,7 @@ test('T3 day-night cycle: 5 periods, theme orthogonality, UI persistence, saver 
             };
             return w.__xtree?.scene?.getDebugSnapshot?.().dayPeriod;
           }),
-        { timeout: 15_000 },
+        { timeout: 20_000 },
       )
       .toBe('night');
 

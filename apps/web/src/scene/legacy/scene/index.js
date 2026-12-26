@@ -1169,9 +1169,10 @@ export class ChristmasScene {
     const t = this.elapsed;
 
     // theme cross-fade (2.4s, smoothstep) & day-night cross-fade (1.6s, smoothstep)
+    const fadeDt = Math.min(rawDt, 0.25);
     let dirtyAtmo = false;
     if (this._themeT < 1 && this._themeTo) {
-      this._themeT = Math.min(1, this._themeT + dt / (this._themeDur || 2.4));
+      this._themeT = Math.min(1, this._themeT + fadeDt / (this._themeDur || 2.4));
       const tk = this._themeT * this._themeT * (3 - 2 * this._themeT);
       const base = this._themeBase || (this._themeBase = this._themeSnapshot());
       for (const key in this._themeTo.c) {
@@ -1189,7 +1190,7 @@ export class ChristmasScene {
       dirtyAtmo = true;
     }
     if (this._dayNightT < 1 && this._dayNightFrom && this._dayNightTo) {
-      this._dayNightT = Math.min(1, this._dayNightT + dt / (this._dayNightDur || 1.6));
+      this._dayNightT = Math.min(1, this._dayNightT + fadeDt / (this._dayNightDur || 1.6));
       const dk = this._dayNightT * this._dayNightT * (3 - 2 * this._dayNightT);
       this._dayNightState = this._lerpDayNight(this._dayNightFrom, this._dayNightTo, dk);
       if (this._dayNightT >= 1) {
