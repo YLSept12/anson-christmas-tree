@@ -1091,6 +1091,55 @@ test('T3 day-night cycle: 5 desktop periods & capturePhoto', async ({ browser })
           fs.copyFileSync(outPath, path.join(t35Shots.dir, 'day-1280x800.png'));
         }
         dayPhotoLuma = await waitDataUrlLuma(page);
+        // Reuse the already-loaded daytime page for the T3.5 foreground spruce closeup
+        // (avoids a redundant software-WebGL cold start on CI).
+        if (t35Shots) {
+          await page.evaluate(
+            () =>
+              new Promise<void>((resolve) => {
+                const w = window as unknown as {
+                  __xtree?: {
+                    scene?: {
+                      autoRotate: boolean;
+                      orbit: {
+                        tAz: number;
+                        azimuth: number;
+                        polar: number;
+                        tPol: number;
+                        dist: number;
+                        tDist: number;
+                      };
+                      viewTargetY: number;
+                      tViewTargetY: number;
+                    };
+                  };
+                };
+                const sc = w.__xtree?.scene;
+                if (sc) {
+                  sc.autoRotate = false;
+                  sc.orbit.tAz = 1.87;
+                  sc.orbit.azimuth = 1.87;
+                  sc.orbit.tPol = 1.5;
+                  sc.orbit.polar = 1.5;
+                  sc.orbit.tDist = 16.4;
+                  sc.orbit.dist = 16.4;
+                  sc.tViewTargetY = 1.85;
+                  sc.viewTargetY = 1.85;
+                }
+                let n = 0;
+                const step = () => {
+                  n += 1;
+                  if (n >= 8) resolve();
+                  else requestAnimationFrame(step);
+                };
+                requestAnimationFrame(step);
+              }),
+          );
+          await page.screenshot({
+            path: path.join(t35Shots.dir, 'spruce-closeup-1280x800.png'),
+            fullPage: false,
+          });
+        }
       } else if (p.key === 'dusk') {
         if (t35Shots) {
           fs.copyFileSync(outPath, path.join(t35Shots.dir, 'dusk-1280x800.png'));
@@ -1101,56 +1150,6 @@ test('T3 day-night cycle: 5 desktop periods & capturePhoto', async ({ browser })
         }
         nightPhotoLuma = await waitDataUrlLuma(page);
       }
-    }
-
-    // T3.5 close-up shot framing foreground SpruceFull & SpruceTall in daytime
-    if (t35Shots) {
-      await openPeriod(activeServer.baseUrl, page, '2026-12-24T12:00:00+08:00', 'day');
-      await page.evaluate(
-        () =>
-          new Promise<void>((resolve) => {
-            const w = window as unknown as {
-              __xtree?: {
-                scene?: {
-                  autoRotate: boolean;
-                  orbit: {
-                    tAz: number;
-                    azimuth: number;
-                    polar: number;
-                    tPol: number;
-                    dist: number;
-                    tDist: number;
-                  };
-                  viewTargetY: number;
-                  tViewTargetY: number;
-                };
-              };
-            };
-            const sc = w.__xtree?.scene;
-            if (sc) {
-              sc.autoRotate = false;
-              sc.orbit.tAz = 1.87;
-              sc.orbit.azimuth = 1.87;
-              sc.orbit.tPol = 1.5;
-              sc.orbit.polar = 1.5;
-              sc.orbit.tDist = 16.4;
-              sc.orbit.dist = 16.4;
-              sc.tViewTargetY = 1.85;
-              sc.viewTargetY = 1.85;
-            }
-            let n = 0;
-            const step = () => {
-              n += 1;
-              if (n >= 8) resolve();
-              else requestAnimationFrame(step);
-            };
-            requestAnimationFrame(step);
-          }),
-      );
-      await page.screenshot({
-        path: path.join(t35Shots.dir, 'spruce-closeup-1280x800.png'),
-        fullPage: false,
-      });
     }
 
     const dawn = stats.dawn;

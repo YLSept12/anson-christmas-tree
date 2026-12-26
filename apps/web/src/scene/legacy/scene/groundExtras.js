@@ -655,37 +655,51 @@ function buildOuterFraming(ctx) {
     const instColor = new THREE.Color();
     const mountVariant = (parts, specs, tag) => {
       if (!specs.length) return;
+      // Partition into 4 spatial quadrants so Three.js frustum culling skips off-camera spruces.
+      const quadrants = [[], [], [], []];
+      specs.forEach((sp, origIdx) => {
+        const qIdx = (sp.x >= 0 ? 0 : 1) + (sp.z >= 0 ? 0 : 2);
+        quadrants[qIdx].push({ ...sp, origIdx });
+      });
       for (const part of parts) {
+        if (!part.geometry.boundingSphere) part.geometry.computeBoundingSphere();
         const mat = prepareSpruceMat(part.material);
         const isLeaf = mat.name === 'Mat_SpruceLeaf' || mat.alphaTest > 0;
         const partKind = isLeaf ? 'leaf' : mat.name === 'Mat_SpruceCore' ? 'core' : 'bark';
-        const im = new THREE.InstancedMesh(part.geometry, mat, specs.length);
-        im.name = `outer-spruce-${tag}-${partKind}`;
-        im.castShadow = allowShadows;
-        im.receiveShadow = allowShadows;
-        im.frustumCulled = false;
-        if (allowShadows && isLeaf && mat.map) {
-          im.customDepthMaterial = new THREE.MeshDepthMaterial({
-            depthPacking: THREE.RGBADepthPacking,
-            map: mat.map,
-            alphaTest: 0.28,
+        const depthMat =
+          allowShadows && isLeaf && mat.map
+            ? new THREE.MeshDepthMaterial({
+                depthPacking: THREE.RGBADepthPacking,
+                map: mat.map,
+                alphaTest: 0.28,
+              })
+            : null;
+        for (let qIdx = 0; qIdx < quadrants.length; qIdx++) {
+          const qSpecs = quadrants[qIdx];
+          if (!qSpecs.length) continue;
+          const im = new THREE.InstancedMesh(part.geometry, mat, qSpecs.length);
+          im.name = `outer-spruce-${tag}-q${qIdx}-${partKind}`;
+          im.castShadow = allowShadows;
+          im.receiveShadow = allowShadows;
+          if (depthMat) im.customDepthMaterial = depthMat;
+          qSpecs.forEach(({ x, z, h, rot, tiltX, tiltZ, shade, origIdx }, i) => {
+            const y = groundYAt(x, z) - 0.03;
+            instDummy.position.set(x, y, z);
+            instDummy.rotation.set(tiltX, rot, tiltZ);
+            const xzScale = h * (0.95 + (origIdx % 3) * 0.045);
+            instDummy.scale.set(xzScale, h, xzScale);
+            instDummy.updateMatrix();
+            im.setMatrixAt(i, instDummy.matrix);
+            const coolShift = origIdx % 2 === 0 ? 1.0 : 0.97;
+            instColor.setRGB(shade * coolShift, shade, shade * (2 - coolShift));
+            im.setColorAt(i, instColor);
           });
+          im.instanceMatrix.needsUpdate = true;
+          if (im.instanceColor) im.instanceColor.needsUpdate = true;
+          im.computeBoundingSphere();
+          im.frustumCulled = true;
+          ctx.scene.add(im);
         }
-        specs.forEach(({ x, z, h, rot, tiltX, tiltZ, shade }, i) => {
-          const y = groundYAt(x, z) - 0.03;
-          instDummy.position.set(x, y, z);
-          instDummy.rotation.set(tiltX, rot, tiltZ);
-          const xzScale = h * (0.95 + (i % 3) * 0.045);
-          instDummy.scale.set(xzScale, h, xzScale);
-          instDummy.updateMatrix();
-          im.setMatrixAt(i, instDummy.matrix);
-          const coolShift = i % 2 === 0 ? 1.0 : 0.97;
-          instColor.setRGB(shade * coolShift, shade, shade * (2 - coolShift));
-          im.setColorAt(i, instColor);
-        });
-        im.instanceMatrix.needsUpdate = true;
-        if (im.instanceColor) im.instanceColor.needsUpdate = true;
-        ctx.scene.add(im);
       }
     };
 
