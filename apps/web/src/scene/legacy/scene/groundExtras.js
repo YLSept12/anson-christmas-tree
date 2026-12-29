@@ -824,11 +824,17 @@ function buildRightClearingVignette(ctx) {
   ctx.robinHit = robinHit;
   ctx.robinBasePos = { x: 0.46, y: 0.892, z: -0.320 };
   ctx.robinAltPos = { x: -0.56, y: 0.922, z: -0.320 };
+  // Safe outer campfire warming perch (>= 1.0m from fire center [4.05, -2.55])
+  const cfWarmWorld = new THREE.Vector3(3.72, groundYAt(3.72, -1.58) + 0.04, -1.58);
+  benchGroup.updateMatrixWorld(true);
+  const cfWarmLocal = benchGroup.worldToLocal(cfWarmWorld.clone());
+  ctx.robinCampfirePos = { x: cfWarmLocal.x, y: cfWarmLocal.y, z: cfWarmLocal.z };
+  ctx.robinCampfireRotY = Math.atan2(LAYOUT.campfire[0] - 3.72, LAYOUT.campfire[1] - -1.58) - benchRotY;
   ctx.robinBaseY = 0.892;
   ctx.robinBaseRotY = -0.58;
   ctx.robinAltRotY = 0.65;
   ctx.robinPerch = 'default';
-  ctx.robinFlight = { state: 'perched', startT: -10, stayUntil: -10 };
+  ctx.robinFlight = { state: 'perched', mode: 'bench', startT: -10, stayUntil: -10 };
   ctx.robinHopT = -10;
   ctx.robinHead = null;
   ctx.robinWingL = null;
@@ -1433,6 +1439,7 @@ export function startleRobin(ctx) {
   const fl = ctx.robinFlight;
   if (fl.state === 'perched' || fl.state === 'flying_back') {
     fl.state = 'flying_to_alt';
+    fl.mode = 'bench';
     fl.startT = now;
     fl.stayUntil = now + ROBIN_FLY_OUT_DUR + ROBIN_STAY_ALT_DUR;
     ctx.robinPerch = 'alt';
@@ -1446,13 +1453,37 @@ export function startleRobin(ctx) {
   return false;
 }
 
+/**
+ * Invites the bench robin to flutter down to a safe snow edge >= 1.0m outside the
+ * campfire ring to warm up briefly during marshmallow roasting, then return home.
+ */
+export function visitCampfireRobin(ctx) {
+  if (!ctx.robinGroup || !ctx.robinFlight || !ctx.robinCampfirePos) return false;
+  const now = ctx.elapsed;
+  const fl = ctx.robinFlight;
+  if (fl.state === 'perched') {
+    fl.state = 'flying_to_alt';
+    fl.mode = 'campfire';
+    fl.startT = now;
+    fl.stayUntil = now + ROBIN_FLY_OUT_DUR + 6.5;
+    ctx.robinPerch = 'alt';
+    return true;
+  }
+  return false;
+}
+
 export function animateRobin(ctx, t) {
   if (!ctx.robinGroup) return;
-  const fl = ctx.robinFlight || { state: 'perched', startT: -10, stayUntil: -10 };
+  const fl = ctx.robinFlight || { state: 'perched', mode: 'bench', startT: -10, stayUntil: -10 };
   const basePos = ctx.robinBasePos || { x: 0.46, y: 0.892, z: -0.32 };
-  const altPos = ctx.robinAltPos || { x: -0.56, y: 0.922, z: -0.32 };
+  const isFireMode = fl.mode === 'campfire' && ctx.robinCampfirePos;
+  const altPos = isFireMode
+    ? ctx.robinCampfirePos
+    : (ctx.robinAltPos || { x: -0.56, y: 0.922, z: -0.32 });
   const baseRot = ctx.robinBaseRotY == null ? -0.58 : ctx.robinBaseRotY;
-  const altRot = ctx.robinAltRotY == null ? 0.65 : ctx.robinAltRotY;
+  const altRot = isFireMode
+    ? (ctx.robinCampfireRotY == null ? 2.4 : ctx.robinCampfireRotY)
+    : (ctx.robinAltRotY == null ? 0.65 : ctx.robinAltRotY);
 
   if (fl.state === 'flying_to_alt') {
     const u = Math.min(1, Math.max(0, (t - fl.startT) / ROBIN_FLY_OUT_DUR));

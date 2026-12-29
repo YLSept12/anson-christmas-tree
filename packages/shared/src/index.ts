@@ -1,3 +1,4 @@
+export * from './campfire.js';
 export * from './contracts.js';
 export * from './day-night.js';
 export * from './festival.js';

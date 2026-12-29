@@ -10,6 +10,7 @@ import { LetterSheet } from './LetterSheet.js';
 import { PhotoModeOverlay } from './PhotoModeOverlay.js';
 import { PhotoSavePopup } from './PhotoSavePopup.js';
 import { QuizSheet } from './QuizSheet.js';
+import { RoastOverlay } from './RoastOverlay.js';
 
 interface AppProps {
   readonly onEnter: () => void;
@@ -22,6 +23,7 @@ export function App({ onEnter, onShakeEgg }: AppProps) {
       <EntryOverlay onEnter={onEnter} />
       <HudOverlay onShakeEgg={onShakeEgg} />
       <PhotoModeOverlay />
+      <RoastOverlay />
       <ArrangeDrawer />
       <QuizSheet />
       <DecorateSheet />

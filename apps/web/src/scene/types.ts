@@ -1,5 +1,7 @@
 import type {
   DayPeriod,
+  MarshmallowDonenessTier,
+  MarshmallowStage,
   OrnamentColor,
   OrnamentType,
   PublicOrnament,
@@ -39,6 +41,7 @@ export type ScenePickKind =
   | 'owl'
   | 'train-loco'
   | 'train-car'
+  | 'marshmallow'
   | 'chimney'
   | 'sky';
 
@@ -89,6 +92,7 @@ export interface SceneMountOptions {
   readonly startEntryMode?: boolean;
   readonly onLowFps?: (currentQuality: QualityTier) => void;
   readonly onSantaEvent?: (event: SceneSantaEvent) => void;
+  readonly onRoastProgress?: (doneness: number, smoking: boolean) => void;
 }
 
 export interface SceneWeatherOptions {
@@ -158,6 +162,12 @@ export interface SceneDebugSnapshot {
   readonly trainWhistleCount: number;
   readonly trainCarBumpCount: number;
   readonly trainConeVisible: boolean;
+  readonly campfireBuilt: boolean;
+  readonly campfireHeatDistortionVisible: boolean;
+  readonly campfireHolidayCupVisible: boolean;
+  readonly roastStage: MarshmallowStage;
+  readonly roastDoneness: number;
+  readonly roastSmoking: boolean;
   readonly shootingBounds: {
     readonly startY: number;
     readonly endY: number;
@@ -251,6 +261,12 @@ export interface SceneFacade {
   triggerTrainWhistle(variant?: TrainWhistleVariant): boolean;
   triggerTrainCarBump(carIndex?: number): boolean;
   setTrainPaused(paused: boolean): void;
+  startRoastMarshmallow(options?: { readonly keepDoneness?: boolean }): boolean;
+  setRoastPointer(ndcX: number, ndcY: number, dragging: boolean): void;
+  finishRoastHold(): boolean;
+  eatMarshmallow(): { readonly doneness: number; readonly stage: MarshmallowDonenessTier };
+  cancelRoastMarshmallow(): boolean;
+  setCampfireHolidayCup(visible: boolean): void;
   triggerChimneyEmbers(): boolean;
   triggerCabinDoorFeedback(): void;
   triggerCabinWindowFeedback(): void;

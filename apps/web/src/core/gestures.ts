@@ -3,6 +3,9 @@ import type { SceneFacade, ScenePickResult } from '../scene/types.js';
 export interface GestureHandlers {
   readonly isActive: () => boolean;
   readonly isBrowseMode: () => boolean;
+  readonly isRoasting?: () => boolean;
+  readonly onRoastPointer?: (ndcX: number, ndcY: number, dragging: boolean) => void;
+  readonly onRoastRelease?: () => void;
   readonly onTap: (hit: ScenePickResult, clientX: number, clientY: number, ndcY: number) => void;
   readonly onLongPress: () => void;
   readonly onFastSpin: () => void;
@@ -23,10 +26,20 @@ export function attachCanvasGestures(
 ): void {
   const pointers = new Map<number, { x: number; y: number }>();
   let downInfo: { x: number; y: number; at: number; moved: number } | null = null;
+  let roastDraggingPointerId: number | null = null;
   let pinchDist = 0;
   let lastMoveAt = 0;
   let lastGazeAt = 0;
   const fling = { t0: 0, t1: 0, az: 0, pol: 0 };
+
+  const clientToNdc = (clientX: number, clientY: number): { x: number; y: number } | null => {
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    return {
+      x: ((clientX - rect.left) / rect.width) * 2 - 1,
+      y: -((clientY - rect.top) / rect.height) * 2 + 1,
+    };
+  };
 
   canvas.addEventListener(
     'pointerdown',
@@ -35,6 +48,14 @@ export function attachCanvasGestures(
         canvas.setPointerCapture(e.pointerId);
       } catch {
         // Ignore in-app browser capture failures
+      }
+      if (handlers.isRoasting?.()) {
+        roastDraggingPointerId = e.pointerId;
+        const ndc = clientToNdc(e.clientX, e.clientY);
+        if (ndc) {
+          handlers.onRoastPointer?.(ndc.x, ndc.y, true);
+        }
+        return;
       }
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pointers.size === 2) {
@@ -56,6 +77,15 @@ export function attachCanvasGestures(
   canvas.addEventListener(
     'pointermove',
     (e: PointerEvent) => {
+      if (handlers.isRoasting?.()) {
+        if (roastDraggingPointerId === e.pointerId) {
+          const ndc = clientToNdc(e.clientX, e.clientY);
+          if (ndc) {
+            handlers.onRoastPointer?.(ndc.x, ndc.y, true);
+          }
+        }
+        return;
+      }
       const now = performance.now();
       if (now - lastGazeAt >= 32) {
         lastGazeAt = now;
@@ -112,6 +142,18 @@ export function attachCanvasGestures(
   );
 
   const endPointer = (e: PointerEvent): void => {
+    if (roastDraggingPointerId === e.pointerId) {
+      roastDraggingPointerId = null;
+      if (handlers.isRoasting?.()) {
+        handlers.onRoastRelease?.();
+      }
+      return;
+    }
+    if (handlers.isRoasting?.()) {
+      pointers.delete(e.pointerId);
+      downInfo = null;
+      return;
+    }
     const wasDown = downInfo;
     pointers.delete(e.pointerId);
     if (pointers.size > 0) return;
@@ -171,6 +213,7 @@ export function attachCanvasGestures(
     'wheel',
     (e: WheelEvent) => {
       e.preventDefault();
+      if (handlers.isRoasting?.()) return;
       const step = Math.max(-120, Math.min(120, e.deltaY)) * 0.0012;
       scene.zoomBy(Math.exp(step));
       handlers.onZoom(scene.orbitDist);

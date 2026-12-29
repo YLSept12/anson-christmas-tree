@@ -116,6 +116,7 @@ let t36Shots: ReturnType<typeof createShotDir> | null = null;
 let t4Shots: ReturnType<typeof createShotDir> | null = null;
 let t6Shots: ReturnType<typeof createShotDir> | null = null;
 let t7Shots: ReturnType<typeof createShotDir> | null = null;
+let t8Shots: ReturnType<typeof createShotDir> | null = null;
 
 test.beforeAll(async () => {
   p3aShots = createShotDir('v2-p3a');
@@ -126,6 +127,7 @@ test.beforeAll(async () => {
   t4Shots = createShotDir('v2-t4');
   t6Shots = KEEP_TEST_SHOTS ? createShotDir('v2-t6') : null;
   t7Shots = KEEP_TEST_SHOTS ? createShotDir('v2-t7') : null;
+  t8Shots = KEEP_TEST_SHOTS ? createShotDir('v2-t8') : null;
   server = await startV2Server();
 });
 
@@ -165,6 +167,10 @@ test.afterAll(async () => {
   if (t7Shots) {
     t7Shots.cleanup();
     t7Shots = null;
+  }
+  if (t8Shots) {
+    t8Shots.cleanup();
+    t8Shots = null;
   }
 });
 
@@ -2689,5 +2695,183 @@ test('T7 toy steam train loop, headlamp cone quality/day-night gate & visual sho
     } finally {
       await mobileCtx.close();
     }
+  }
+});
+
+test('T8 campfire fBm shader, quality heat-distortion gate, holiday cup & visual shots', async ({
+  browser,
+}) => {
+  test.setTimeout(process.env.CI ? 240_000 : 150_000);
+  const activeServer = server;
+  if (!activeServer) {
+    throw new Error('Server was not initialized');
+  }
+
+  const desktopCtx = await browser.newContext({
+    viewport: KEEP_TEST_SHOTS ? { width: 1280, height: 800 } : { width: 640, height: 400 },
+    deviceScaleFactor: 1,
+  });
+  const page = await desktopCtx.newPage();
+
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const externalRequests: string[] = [];
+  const blobRequests: string[] = [];
+
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('request', (req) => {
+    const url = req.url();
+    if (url.startsWith('blob:')) blobRequests.push(url);
+    else if (!url.startsWith(activeServer.baseUrl) && !url.startsWith('data:')) {
+      externalRequests.push(url);
+    }
+  });
+
+  type CampfireSnap = {
+    campfireBuilt: boolean;
+    campfireHeatDistortionVisible: boolean;
+    campfireHolidayCupVisible: boolean;
+    roastStage: string;
+    quality: string;
+    dayPeriod: string;
+  };
+
+  const readCampfireSnap = async (targetPage: import('@playwright/test').Page) =>
+    targetPage.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: { scene?: { getDebugSnapshot?: () => CampfireSnap } | null };
+      };
+      return w.__xtree?.scene?.getDebugSnapshot?.() ?? null;
+    });
+
+  const frameCampfire = async (
+    targetPage: import('@playwright/test').Page,
+    opts: { az: number; pol: number; dist: number; targetY: number },
+  ) => {
+    await targetPage.evaluate(
+      (cfg) =>
+        new Promise<void>((resolve) => {
+          const w = window as unknown as {
+            __xtree?: {
+              scene?: {
+                autoRotate: boolean;
+                orbit: {
+                  azimuth: number;
+                  tAz: number;
+                  polar: number;
+                  tPol: number;
+                  dist: number;
+                  tDist: number;
+                };
+                viewTargetY: number;
+                tViewTargetY: number;
+              };
+            };
+          };
+          const sc = w.__xtree?.scene;
+          if (sc) {
+            sc.autoRotate = false;
+            sc.orbit.azimuth = cfg.az;
+            sc.orbit.tAz = cfg.az;
+            sc.orbit.polar = cfg.pol;
+            sc.orbit.tPol = cfg.pol;
+            sc.orbit.dist = cfg.dist;
+            sc.orbit.tDist = cfg.dist;
+            sc.viewTargetY = cfg.targetY;
+            sc.tViewTargetY = cfg.targetY;
+          }
+          let n = 0;
+          const step = () => {
+            n += 1;
+            if (n >= 8) resolve();
+            else requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        }),
+      opts,
+    );
+  };
+
+  try {
+    // 1. Balanced Christmas Eve night: campfire built, heat shimmer enabled, holiday cocoa cup visible
+    await openPeriod(
+      activeServer.baseUrl,
+      page,
+      '2026-12-24T21:00:00+08:00',
+      'night',
+      KEEP_TEST_SHOTS ? '' : 'quality=balanced',
+    );
+    await lockHeroAndWaitFrames(page, 6);
+    const eveNight = await readCampfireSnap(page);
+    expect(eveNight?.campfireBuilt).toBe(true);
+    expect(eveNight?.campfireHeatDistortionVisible).toBe(true);
+    expect(eveNight?.campfireHolidayCupVisible).toBe(true);
+    expect(eveNight?.roastStage).toBe('idle');
+
+    if (KEEP_TEST_SHOTS && t8Shots) {
+      // Overview framing right-rear snowy clearing campfire beside hero tree, train track, bench & streetlamp
+      await frameCampfire(page, { az: 0.96, pol: 1.31, dist: 11.8, targetY: 2.35 });
+      await page.screenshot({
+        path: path.join(t8Shots.dir, 'campfire-overview-night-1280x800.png'),
+        fullPage: false,
+      });
+
+      // Clean-view close-up framing stone ring, logs, fBm flames, snow glow, marshmallow stump & holiday cup
+      await page.keyboard.press('h');
+      await expect(page.locator('#cleanExit')).toBeVisible();
+      await frameCampfire(page, { az: 2.08, pol: 1.4, dist: 7.65, targetY: -0.35 });
+      await page.screenshot({
+        path: path.join(t8Shots.dir, 'campfire-closeup-1280x800.png'),
+        fullPage: false,
+      });
+      await page.keyboard.press('h');
+    }
+
+    // 2. Christmas Eve daytime: restrained daylight flame & holiday cup still visible
+    await openPeriod(
+      activeServer.baseUrl,
+      page,
+      '2026-12-24T12:00:00+08:00',
+      'day',
+      KEEP_TEST_SHOTS ? '' : 'quality=balanced',
+    );
+    await lockHeroAndWaitFrames(page, 6);
+    const eveDay = await readCampfireSnap(page);
+    expect(eveDay?.dayPeriod).toBe('day');
+    expect(eveDay?.campfireBuilt).toBe(true);
+    expect(eveDay?.campfireHolidayCupVisible).toBe(true);
+
+    if (KEEP_TEST_SHOTS && t8Shots) {
+      await frameCampfire(page, { az: 1.06, pol: 1.29, dist: 10.6, targetY: 1.75 });
+      await page.screenshot({
+        path: path.join(t8Shots.dir, 'campfire-day-1280x800.png'),
+        fullPage: false,
+      });
+    }
+
+    // 3. Saver tier on non-holiday night (Dec 20): heat distortion hidden & holiday cocoa cup hidden
+    await openPeriod(
+      activeServer.baseUrl,
+      page,
+      '2026-12-20T21:00:00+08:00',
+      'night',
+      'quality=saver',
+    );
+    await lockHeroAndWaitFrames(page, 6);
+    const saverNonHoliday = await readCampfireSnap(page);
+    expect(saverNonHoliday?.quality).toBe('saver');
+    expect(saverNonHoliday?.campfireBuilt).toBe(true);
+    expect(saverNonHoliday?.campfireHeatDistortionVisible).toBe(false);
+    expect(saverNonHoliday?.campfireHolidayCupVisible).toBe(false);
+
+    expect(blobRequests).toEqual([]);
+    expect(externalRequests).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await desktopCtx.close();
   }
 });

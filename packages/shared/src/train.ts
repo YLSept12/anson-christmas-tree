@@ -69,6 +69,7 @@ export const CLEARING_TRAIN_OBSTACLES: readonly TrainObstacle[] = [
   { name: 'cabin-body', x: -5.9, z: -4.2, occupiedRadius: 2.15 },
   { name: 'bench', x: 4.35, z: -0.35, occupiedRadius: 0.72 },
   { name: 'streetlamp', x: 5.35, z: -1.6, occupiedRadius: 0.3 },
+  { name: 'campfire', x: 4.05, z: -2.55, occupiedRadius: 0.65 },
   { name: 'pond', x: 5.45, z: 1.35, occupiedRadius: 1.5 },
   { name: 'path-lantern-0', x: -3.6, z: -2.22, occupiedRadius: 0.12 },
   { name: 'path-lantern-1', x: -4.01, z: -0.33, occupiedRadius: 0.12 },

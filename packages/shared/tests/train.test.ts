@@ -50,10 +50,13 @@ function sampleClosedCatmullRom(
 }
 
 describe('toy steam train track, pacing, and cooldown rules', () => {
-  it('maintains positive physical clearance from all 17 clearing landmarks', () => {
+  it('maintains positive physical clearance from all clearing landmarks including campfire', () => {
     const samples = sampleClosedCatmullRom(TRAIN_TRACK_WAYPOINTS, 30);
     const report = evaluateTrackClearances(samples, CLEARING_TRAIN_OBSTACLES);
     expect(report.length).toBe(CLEARING_TRAIN_OBSTACLES.length);
+    const campfireReport = report.find((item) => item.name === 'campfire');
+    expect(campfireReport).toBeDefined();
+    expect(campfireReport?.netClearance).toBeGreaterThan(0.35);
     for (const item of report) {
       expect(
         item.netClearance,

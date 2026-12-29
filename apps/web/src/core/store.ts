@@ -6,6 +6,7 @@ import {
   type FestivalPhase,
   type HolidayStampKey,
   MAX_PER_DEVICE,
+  type MarshmallowStage,
   type OrnamentColor,
   type PublicOrnament,
   type StandardOrnamentType,
@@ -17,6 +18,7 @@ import {
   createTrainCooldownState,
   getDayNightState,
   isValidTimeOfDayMode,
+  pickMarshmallowEatLine,
   resolveEffectiveHour,
   tryConsumeTrainSseNotify,
 } from '@anson-tree/shared';
@@ -172,6 +174,7 @@ export function getEffectiveHolidayContext(): EffectiveHolidayContext {
 export function syncSceneClockState(force = false): void {
   const clock = getFestivalClock();
   activeScene?.setSantaHolidayWindow(clock.isHolidayWindow);
+  activeScene?.setCampfireHolidayCup(clock.isHolidayWindow);
   const holiday = getEffectiveHolidayContext();
   activeScene?.setChristmasDayActive(
     holiday.ready && holiday.isChristmasDay,
@@ -243,6 +246,9 @@ export const treeLightMode = signal<TreeLightMode>(0);
 export const activeSheet = signal<SheetName | null>(null);
 export const cleanMode = signal<boolean>(false);
 export const photoMode = signal<boolean>(false);
+export const roastStage = signal<MarshmallowStage>('idle');
+export const roastDoneness = signal<number>(0);
+export const roastSmoking = signal<boolean>(false);
 export const foundEggs = signal<Set<string>>(loadFoundEggs());
 export const eggPillPop = signal<number>(0);
 export const boxUnlocked = signal<boolean>(loadBoxUnlocked());
@@ -629,6 +635,7 @@ export function clearMascotBubble(): void {
 export function setCleanMode(on: boolean): void {
   if (on) {
     if (!entered.value) return;
+    if (roastStage.value !== 'idle') cancelRoast({ silent: true });
     if (photoMode.value) exitPhotoMode();
     if (activeSheet.value !== null || isCabinFocusing()) closeSheet();
     clearMascotBubble();
@@ -640,6 +647,79 @@ export function setCleanMode(on: boolean): void {
     cleanMode.value = false;
     document.body.classList.remove('clean');
     uiTick(76, 0.08);
+  }
+}
+
+// ---------- campfire marshmallow roasting (zero backend / zero persistence) ----------
+export function syncRoastProgress(doneness: number, smoking: boolean): void {
+  roastDoneness.value = doneness;
+  roastSmoking.value = smoking;
+}
+
+export function startRoast(options: { readonly keepDoneness?: boolean } = {}): boolean {
+  if (!entered.value || photoMode.value) return false;
+  if (activeSheet.value !== null || isCabinFocusing()) return false;
+  if (cleanMode.value) {
+    cleanMode.value = false;
+    document.body.classList.remove('clean');
+  }
+  clearMascotBubble();
+  clearAutoRotateTimer();
+  const ok = activeScene?.startRoastMarshmallow(options) ?? false;
+  if (!ok) return false;
+  roastStage.value = 'roasting';
+  if (!options.keepDoneness) {
+    roastDoneness.value = 0;
+    roastSmoking.value = false;
+  }
+  document.body.classList.add('roasting');
+  activeMusic?.playCampfireCrackle(false);
+  uiTick(82, 0.08);
+  return true;
+}
+
+export function updateRoastPointer(ndcX: number, ndcY: number, dragging: boolean): void {
+  if (roastStage.value !== 'roasting') return;
+  activeScene?.setRoastPointer(ndcX, ndcY, dragging);
+}
+
+export function finishRoast(): void {
+  if (roastStage.value !== 'roasting') return;
+  activeScene?.finishRoastHold();
+  const snap = activeScene?.getDebugSnapshot();
+  if (snap) {
+    roastDoneness.value = snap.roastDoneness;
+    roastSmoking.value = snap.roastSmoking;
+  }
+  roastStage.value = 'ready';
+  uiTick(84, 0.08);
+}
+
+export function eatRoast(): void {
+  if (roastStage.value === 'idle') return;
+  const res = activeScene?.eatMarshmallow() ?? {
+    doneness: roastDoneness.value,
+    stage: 'raw',
+  };
+  roastStage.value = 'idle';
+  roastDoneness.value = 0;
+  roastSmoking.value = false;
+  document.body.classList.remove('roasting');
+  activeMusic?.playMarshmallowEat();
+  showToast(pickMarshmallowEatLine(res.doneness), 3000);
+  scheduleAutoRotateResume();
+}
+
+export function cancelRoast(options: { readonly silent?: boolean } = {}): void {
+  if (roastStage.value === 'idle') return;
+  activeScene?.cancelRoastMarshmallow();
+  roastStage.value = 'idle';
+  roastDoneness.value = 0;
+  roastSmoking.value = false;
+  document.body.classList.remove('roasting');
+  if (!options.silent) {
+    uiTick(76, 0.08);
+    scheduleAutoRotateResume();
   }
 }
 
@@ -658,6 +738,9 @@ function clearPhotoHistory(): void {
 
 export function enterPhotoMode(): void {
   if (!entered.value || photoMode.value) return;
+  if (roastStage.value !== 'idle') {
+    cancelRoast({ silent: true });
+  }
   if (cleanMode.value) {
     cleanMode.value = false;
     document.body.classList.remove('clean');
@@ -711,6 +794,10 @@ export function exitPhotoMode(options: { fromPopState?: boolean } = {}): void {
 export function openSheet(name: SheetName): void {
   blurTyping();
   clearMascotBubble();
+
+  if (roastStage.value !== 'idle') {
+    cancelRoast({ silent: true });
+  }
 
   if (photoMode.value && name !== 'photoSave') {
     exitPhotoMode();
@@ -1098,4 +1185,10 @@ export function resetAllTimers(): void {
   annualCardHandledThisSession = false;
   claimingAnnualGift = false;
   trainSseCooldown = createTrainCooldownState();
+  roastStage.value = 'idle';
+  roastDoneness.value = 0;
+  roastSmoking.value = false;
+  if (typeof document !== 'undefined') {
+    document.body.classList.remove('roasting');
+  }
 }

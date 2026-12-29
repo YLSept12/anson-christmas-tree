@@ -408,11 +408,13 @@ let server: StartedServer | null = null;
 let p03Shots: ReturnType<typeof createShotDir> | null = null;
 let t2Shots: ReturnType<typeof createShotDir> | null = null;
 let t5Shots: ReturnType<typeof createShotDir> | null = null;
+let t8Shots: ReturnType<typeof createShotDir> | null = null;
 
 test.beforeAll(async () => {
   p03Shots = createShotDir('v2-p03');
   t2Shots = createShotDir('v2-t2');
   t5Shots = KEEP_TEST_SHOTS ? createShotDir('v2-t5') : null;
+  t8Shots = KEEP_TEST_SHOTS ? createShotDir('v2-t8') : null;
   server = await startV2Server();
 });
 
@@ -432,6 +434,10 @@ test.afterAll(async () => {
   if (t5Shots) {
     t5Shots.cleanup();
     t5Shots = null;
+  }
+  if (t8Shots) {
+    t8Shots.cleanup();
+    t8Shots = null;
   }
 });
 
@@ -2617,6 +2623,207 @@ test('T7 train loco whistle cooldown, car bump & SSE new-ornament debounce', asy
       return w.__xtree?.scene?.getDebugSnapshot?.().trainWhistleCount ?? 0;
     });
     expect(afterSse).toBe(beforeSse.trainWhistleCount + 1);
+
+    expect(blobRequests).toEqual([]);
+    expect(externalRequests).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('T8 marshmallow roast drag flow, off-fire stop, eat feedback & photo mode guard', async ({
+  browser,
+}) => {
+  test.setTimeout(process.env.CI ? 240_000 : 150_000);
+  const active = server;
+  if (!active) throw new Error('Shared interactions server missing');
+
+  const ctx = await browser.newContext({
+    viewport: { width: 360, height: 640 },
+    deviceScaleFactor: 1,
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await ctx.newPage();
+
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const externalRequests: string[] = [];
+  const blobRequests: string[] = [];
+  const writeApiRequests: string[] = [];
+  let trackWrites = false;
+
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('request', (req) => {
+    const url = req.url();
+    if (url.startsWith('blob:')) blobRequests.push(url);
+    else if (!url.startsWith(active.baseUrl) && !url.startsWith('data:')) {
+      externalRequests.push(url);
+    }
+    if (trackWrites && req.method() !== 'GET' && req.method() !== 'HEAD') {
+      writeApiRequests.push(`${req.method()} ${url}`);
+    }
+  });
+
+  type RoastSnap = {
+    campfireBuilt: boolean;
+    roastStage: 'idle' | 'roasting' | 'ready';
+    roastDoneness: number;
+    roastSmoking: boolean;
+  };
+
+  const readRoastSnap = async () =>
+    page.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: { scene?: { getDebugSnapshot?: () => RoastSnap } | null };
+      };
+      return w.__xtree?.scene?.getDebugSnapshot?.() ?? null;
+    });
+
+  try {
+    const qualityParam = KEEP_TEST_SHOTS ? '' : '&quality=saver';
+    await page.goto(`${active.baseUrl}/?simTime=2026-12-24T21:00:00+08:00${qualityParam}`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30_000,
+    });
+    await waitSceneReady(page);
+    await page.locator('#enterBtn').click();
+    await expect(page.locator('#topbar')).toBeVisible();
+
+    const initialStorage = await page.evaluate(() => JSON.stringify(localStorage));
+    trackWrites = true;
+
+    const fireViews: ViewCandidate[] = [
+      { az: 2.04, pol: 1.5, dist: 17.5 },
+      { az: 2.04, pol: 1.48, dist: 16.5 },
+      { az: 1.94, pol: 1.5, dist: 17.8 },
+      { az: 2.14, pol: 1.48, dist: 17.2 },
+    ];
+    const mallowPt = await findPickPoint(page, ['marshmallow'], fireViews, {
+      step: 6,
+      yMin: 80,
+      yMax: 520,
+    });
+    await lockOrbitView(page, mallowPt.view);
+
+    // 1. Tap fireside marshmallow plate -> enters roasting mode
+    await page.mouse.click(mallowPt.x, mallowPt.y);
+    await expect(page.locator('#roastOverlay')).toBeVisible({ timeout: 15_000 });
+    const started = await readRoastSnap();
+    expect(started?.campfireBuilt).toBe(true);
+    expect(started?.roastStage).toBe('roasting');
+    expect(started?.roastDoneness).toBe(0);
+
+    // 2. Drag over fire center (180, 310) and hold until marshmallow turns golden-toasted (> 0.48)
+    await page.mouse.move(280, 320);
+    await page.mouse.down();
+    await page.mouse.move(180, 310, { steps: 6 });
+
+    await page.waitForFunction(
+      () => {
+        const w = window as unknown as {
+          __xtree?: { scene?: { getDebugSnapshot?: () => { roastDoneness: number } } | null };
+        };
+        return (w.__xtree?.scene?.getDebugSnapshot?.().roastDoneness ?? 0) > 0.48;
+      },
+      { timeout: 30_000 },
+    );
+
+    // 3. Move skewer away from fire while still holding -> doneness must stop increasing
+    await page.mouse.move(18, 220, { steps: 5 });
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        }),
+    );
+    const offFireBefore = (await readRoastSnap())?.roastDoneness ?? 0;
+    await page.waitForTimeout(450);
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        }),
+    );
+    const offFireAfter = (await readRoastSnap())?.roastDoneness ?? 0;
+    expect(offFireAfter).toBeCloseTo(offFireBefore, 4);
+
+    // 4. Release pointer -> enters ready state with >=44x44 "吃掉" button & 0 horizontal overflow
+    await page.mouse.up();
+    const eatBtn = page.locator('#roastEatBtn');
+    await expect(eatBtn).toBeVisible({ timeout: 15_000 });
+    const readySnap = await readRoastSnap();
+    expect(readySnap?.roastStage).toBe('ready');
+
+    const eatBox = await eatBtn.boundingBox();
+    expect(eatBox?.width ?? 0).toBeGreaterThanOrEqual(44);
+    expect(eatBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+
+    if (KEEP_TEST_SHOTS && t8Shots) {
+      await page.waitForFunction(
+        () => {
+          const el = document.getElementById('roastOverlay');
+          return Boolean(el && Number.parseFloat(getComputedStyle(el).opacity) > 0.98);
+        },
+        { timeout: 10_000 },
+      );
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            let n = 0;
+            const step = () => {
+              n += 1;
+              if (n >= 16) resolve();
+              else requestAnimationFrame(step);
+            };
+            requestAnimationFrame(step);
+          }),
+      );
+      await page.screenshot({
+        path: path.join(t8Shots.dir, 'roast-marshmallow-360x640.png'),
+        fullPage: false,
+      });
+    }
+
+    // 5. Click "吃掉" -> returns to idle, shows warm toast, zero persistence / zero API writes
+    await eatBtn.click();
+    await expect(page.locator('#roastOverlay')).toBeHidden({ timeout: 15_000 });
+    const afterEat = await readRoastSnap();
+    expect(afterEat?.roastStage).toBe('idle');
+    const toast = page.locator('.toast');
+    await expect(toast).toBeVisible({ timeout: 10_000 });
+    const toastText = (await toast.textContent()) ?? '';
+    expect(toastText.trim().length).toBeGreaterThanOrEqual(6);
+
+    const finalStorage = await page.evaluate(() => JSON.stringify(localStorage));
+    expect(finalStorage).toBe(initialStorage);
+    expect(writeApiRequests).toEqual([]);
+
+    // 6. Photo mode guard: campfire stays burning, no roasting overlay, tapping marshmallow ignored
+    await page.locator('#arrangeBtn').click();
+    await expect(page.locator('#savePhotoBtn')).toBeVisible({ timeout: 10_000 });
+    await page.locator('#savePhotoBtn').click();
+    await expect(page.locator('#photoModeBar')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#roastOverlay')).toBeHidden();
+    await lockOrbitView(page, mallowPt.view);
+    await page.mouse.click(mallowPt.x, mallowPt.y);
+    await page.waitForTimeout(250);
+    const inPhotoSnap = await readRoastSnap();
+    expect(inPhotoSnap?.campfireBuilt).toBe(true);
+    expect(inPhotoSnap?.roastStage).toBe('idle');
+    await expect(page.locator('#roastOverlay')).toBeHidden();
+    await page.locator('#photoExitBtn').click();
+    await expect(page.locator('#photoModeBar')).toBeHidden({ timeout: 10_000 });
 
     expect(blobRequests).toEqual([]);
     expect(externalRequests).toEqual([]);

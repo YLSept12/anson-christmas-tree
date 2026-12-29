@@ -43,6 +43,16 @@ import {
   triggerTrainWhistle,
   updateTrain,
 } from './train.js';
+import {
+  buildCampfire,
+  cancelRoastMarshmallow,
+  eatMarshmallow,
+  finishRoastHold,
+  setCampfireHolidayCup,
+  setRoastPointer,
+  startRoastMarshmallow,
+  updateCampfire,
+} from './campfire.js';
 import { buildSnow } from './snow.js';
 import {
   burst, fireworks, goldenRain, sparkleAt, snowAvalanche,
@@ -167,6 +177,13 @@ export class ChristmasScene {
     this.trainCarBumpCount = 0;
     this.trainConeVisible = false;
     this._trainUserPaused = false;
+    this.campfireBuilt = false;
+    this.campfireHeatDistortionVisible = false;
+    this.campfireHolidayCupVisible = false;
+    this.roastStage = 'idle';
+    this.roastDoneness = 0;
+    this.roastSmoking = false;
+    this.onRoastProgress = null;
     this.nextShootAt = 9 + Math.random() * 7;
     this._baseColors = {
       key: G.uKeyColor.value.clone(), sky: G.uSkyColor.value.clone(),
@@ -203,6 +220,7 @@ export class ChristmasScene {
     buildOwl(this);
     buildDecals(this);
     buildTrain(this);
+    buildCampfire(this);
     buildSnow(this);
     // gift boxes are pickable (they hop when tapped)
     this.giftHits = [];
@@ -422,6 +440,7 @@ export class ChristmasScene {
     if (this.robinHit) targets.push(this.robinHit);
     if (this.trainLocoHit) targets.push(this.trainLocoHit);
     if (this.trainCarHits) for (const c of this.trainCarHits) targets.push(c);
+    if (this.marshmallowHit) targets.push(this.marshmallowHit);
     this.ornaments.forEach((g) => g.traverse((o) => {
       if (o.name === 'ornament-hit') targets.push(o);
     }));
@@ -476,6 +495,7 @@ export class ChristmasScene {
       if (o.name === 'robin-hit') return { kind: 'robin' };
       if (o.name === 'train-loco-hit') return { kind: 'train-loco' };
       if (o.name === 'train-car-hit') return { kind: 'train-car', index: o.userData.trainCarIndex || 1 };
+      if (o.name === 'marshmallow-hit') return { kind: 'marshmallow' };
       if (o.name === 'star' || o.name === 'star-pick') return { kind: 'star' };
       if (o.name === 'moon') return { kind: 'moon' };
       if (o.name === 'snowman-hit') return { kind: 'snowman' };
@@ -496,6 +516,7 @@ export class ChristmasScene {
   launchSanta(opts) { return launchSanta(this, opts); }
   setSantaHolidayWindow(isHoliday) {
     this.santaHolidayWindow = Boolean(isHoliday);
+    setCampfireHolidayCup(this, this.santaHolidayWindow);
     if (this.santaMachine && this.santaMachine.phase === 'idle') {
       this.santaMachine = {
         ...this.santaMachine,
@@ -627,6 +648,31 @@ export class ChristmasScene {
     this._trainUserPaused = Boolean(paused);
     const hidden = typeof document !== 'undefined' && document.visibilityState !== 'visible';
     setTrainPaused(this, this._trainUserPaused || hidden);
+  }
+  /** Begin interactive marshmallow roasting near the snowy clearing campfire. */
+  startRoastMarshmallow(opts) {
+    if (this.campfire) this.campfire.onRoastProgress = this.onRoastProgress;
+    return startRoastMarshmallow(this, opts);
+  }
+  /** Update roasting skewer target position from normalized device coords. */
+  setRoastPointer(ndcX, ndcY, dragging = true) {
+    setRoastPointer(this, ndcX, ndcY, dragging);
+  }
+  /** Release skewer drag and move marshmallow into foreground showcase ready state. */
+  finishRoastHold() {
+    return finishRoastHold(this);
+  }
+  /** Eat the roasted marshmallow with a warm sparkle burst and restore camera orbit. */
+  eatMarshmallow() {
+    return eatMarshmallow(this);
+  }
+  /** Exit marshmallow roasting cleanly and restore camera orbit. */
+  cancelRoastMarshmallow() {
+    return cancelRoastMarshmallow(this);
+  }
+  /** Toggle visibility of the holiday-only fireside miniature Christmas cocoa cup. */
+  setCampfireHolidayCup(visible) {
+    setCampfireHolidayCup(this, visible);
   }
   /** Feed throttled normalized pointer coords for gentle angle-clamped owl gaze tracking. */
   setPointerNdc(ndcX, ndcY) {
@@ -1497,6 +1543,8 @@ export class ChristmasScene {
       Math.sin(polar) * Math.cos(azimuth) * dist,
     );
     this.camera.lookAt(0, this.viewTargetY, 0);
+    if (this.campfire) this.campfire.onRoastProgress = this.onRoastProgress;
+    updateCampfire(this, t, dt, fadeDt);
     this.moonGroup.lookAt(this.camera.position);
 
     // point sprites are sized in world units: keep the scale in sync
@@ -1993,6 +2041,9 @@ export class ChristmasScene {
     this.trainCabooseAnchor = null;
     this.trainLocoHit = null;
     this.trainCarHits = null;
+    this.campfire = null;
+    this.marshmallowHit = null;
+    this.onRoastProgress = null;
     clearEnvMaterials();
     clearOrnamentCache();
     clearSharedTextures();
