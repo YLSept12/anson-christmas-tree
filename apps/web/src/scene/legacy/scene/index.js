@@ -28,7 +28,7 @@ import { setQuality, setEnvironmentMap, clearEnvMaterials } from './pbr.js';
 import { buildGround } from './ground.js';
 import { buildVillage } from './village.js';
 import { buildCabin, clearCabinTextures } from './cabin.js';
-import { buildGroundExtras } from './groundExtras.js';
+import { buildGroundExtras, animateAnnualGift } from './groundExtras.js';
 import { buildCharacter, characterWave } from './character.js';
 import { buildTree, animateTree, surfacePoint, clearStarTexture, TREE } from './tree.js';
 import { clearFirTexture } from './fir.js';
@@ -268,6 +268,7 @@ export class ChristmasScene {
     const group = createOrnament(data.type, data.color, {
       photoUrl: data.photoUrl,
       anisotropy: this._ornamentAnisotropy(),
+      holidayYear: data.holidayYear,
     });
     const isPhoto = data.type === 'photo';
     const p = surfacePoint(data.theta, data.height, data.radius * (isPhoto ? 1.07 : 1.05));
@@ -354,6 +355,14 @@ export class ChristmasScene {
         ? this.moonMesh
         : null;
     const targets = [this.starMesh, this.starPick, moonPickable, this.snowmanHit].filter(Boolean);
+    if (
+      this.annualGiftActive &&
+      this.annualGiftGroup &&
+      this.annualGiftGroup.visible &&
+      this.annualGiftHit
+    ) {
+      targets.push(this.annualGiftHit);
+    }
     if (this.giftHits) for (const g of this.giftHits) targets.push(g);
     if (this.mailboxHit) targets.push(this.mailboxHit);
     if (this.mascotHit) targets.push(this.mascotHit);
@@ -419,6 +428,7 @@ export class ChristmasScene {
       if (o.name === 'star' || o.name === 'star-pick') return { kind: 'star' };
       if (o.name === 'moon') return { kind: 'moon' };
       if (o.name === 'snowman-hit') return { kind: 'snowman' };
+      if (o.name === 'annual-gift-hit') return { kind: 'annual-gift' };
       if (o.name === 'gift-hit') return { kind: 'gift', index: o.userData.giftIndex };
     }
     return { kind: 'none' };
@@ -483,6 +493,34 @@ export class ChristmasScene {
     g.hopT = this.elapsed;
     this._glowBoost = Math.max(this._glowBoost || 1, 1.25);
     return true;
+  }
+  /** Toggle visibility and claimed visual state of the Christmas Day (12/25) annual limited gift. */
+  setChristmasDayActive(active, claimed) {
+    const nextActive = Boolean(active);
+    this.annualGiftActive = nextActive;
+    if (claimed !== undefined) {
+      this.annualGiftClaimed = Boolean(claimed);
+    }
+    if (this.annualGiftGroup) {
+      this.annualGiftGroup.visible = nextActive;
+      if (!nextActive && this.annualGiftLidPivot) {
+        this.annualGiftLidPivot.rotation.x = 0;
+        this.annualGiftLidPivot.position.y = 0.34;
+        if (this.annualGiftInnerGlowMat) this.annualGiftInnerGlowMat.opacity = 0;
+      }
+    }
+  }
+  /** Play lid-open hop animation and warm golden stardust burst on the annual limited gift. */
+  openAnnualGift() {
+    this.annualGiftClaimed = true;
+    this.annualGiftOpenT = this.elapsed;
+    this._glowBoost = Math.max(this._glowBoost || 1, 1.38);
+    if (this.annualGiftGroup && this.annualGiftGroup.visible) {
+      const origin = new THREE.Vector3(0, 0.42, 0);
+      this.annualGiftGroup.localToWorld(origin);
+      const n = this.quality === 'saver' ? 18 : 42;
+      burst(this, origin, [0xffe7a8, 0xffc65c, 0xfff8e2, 0xf2a84c], n, 1.85, 1.65, 0.08, -1.25);
+    }
   }
 
   // T11 ambient clearing micro-interactions ----------------------------
@@ -1582,6 +1620,7 @@ export class ChristmasScene {
 
     // tree: topper breathing + rays, gift pop-in / hop / twirl
     animateTree(this, t, dt);
+    animateAnnualGift(this, t);
     if (this.treeGlow) {
       const targetTree = this._targetTreeGlowIntensity == null
         ? (this._baseLight ? this._baseLight.tree : 36) * (this.candleMode ? 1.45 : 0.96)

@@ -763,6 +763,13 @@ export class MusicEngine {
     }
   }
 
+  playGiftChime(): void {
+    if (this.disposed || !this.ctx || this.muted || this.ctx.state !== 'running') return;
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+    const t = this.ctx.currentTime;
+    [N.C5, N.E5, N.G5, N.B5, N.C6].forEach((n, i) => this.bell(n, t + i * 0.085, 0.18, 1.55));
+  }
+
   playLampSwitch(mode = 0): void {
     if (!this.ctx || !this.master || this.muted || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime;

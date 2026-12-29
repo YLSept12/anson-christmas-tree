@@ -2,6 +2,9 @@ import {
   type CabinLetter,
   type DayNightState,
   EGG_TOTAL,
+  ERROR_CODES,
+  type FestivalPhase,
+  type HolidayStampKey,
   MAX_PER_DEVICE,
   type OrnamentColor,
   type PublicOrnament,
@@ -22,23 +25,34 @@ import type {
   TreeLightMode,
 } from '../scene/types.js';
 import { applyThemeCss, themeById } from '../theme/themes.js';
-import { fetchMe, fetchOrnaments } from './api.js';
-import { getAutoTimeHour, getFestivalClock, getNowMs, syncClockFromServer } from './clock.js';
+import { ApiError, claimAnnualGift, fetchMe, fetchOrnaments } from './api.js';
+import {
+  clockSimActive,
+  getAutoTimeHour,
+  getFestivalClock,
+  getNowMs,
+  syncClockFromServer,
+} from './clock.js';
 import { EGG_KEYS, HINT_BROWSE, MASCOT_LINES, PHOTO_URL_RE } from './constants.js';
 import {
+  type HolidayStampMap,
   loadBoxUnlocked,
   loadFoundEggs,
+  loadHolidayStamps,
   loadMilestoneCelebrated,
   loadSnowLevel,
   loadThemeId,
   loadTimeMode,
+  loadXmasCardYear,
   saveBoxUnlocked,
   saveFoundEggs,
+  saveHolidayStamps,
   saveMilestoneCelebrated,
   saveQualityPref,
   saveSnowLevel,
   saveThemeId,
   saveTimeMode,
+  saveXmasCardYear,
   setAutoEnterFlag,
 } from './storage.js';
 
@@ -67,8 +81,18 @@ export interface CardData {
   readonly text: string;
   readonly author: string;
   readonly badge?: string | undefined;
+  readonly holidayBadge?: string | undefined;
   readonly meta?: string | undefined;
   readonly photoUrl?: string | undefined;
+}
+
+export interface EffectiveHolidayContext {
+  readonly ready: boolean;
+  readonly phase: FestivalPhase;
+  readonly year: number;
+  readonly isChristmasDay: boolean;
+  readonly isPreview: boolean;
+  readonly annualGiftClaimed: boolean;
 }
 
 export interface ToastData {
@@ -98,12 +122,57 @@ let autoResumeTimer: ReturnType<typeof setTimeout> | null = null;
 let eggCelebrateTimer: ReturnType<typeof setTimeout> | null = null;
 let unsubscribeMusicState: (() => void) | null = null;
 let lastSyncedMoonDateKey: string | null = null;
+let annualCardHandledThisSession = false;
+let claimingAnnualGift = false;
 
 const MASCOT_COOLDOWN_MS = 1200;
+
+export function getEffectiveHolidayContext(): EffectiveHolidayContext {
+  const me = visitorMe.value;
+  if (!me) {
+    const fallbackClock = getFestivalClock();
+    return {
+      ready: false,
+      phase: 'off_season',
+      year: fallbackClock.year,
+      isChristmasDay: false,
+      isPreview: false,
+      annualGiftClaimed: false,
+    };
+  }
+  if (clockSimActive.value) {
+    const simClock = getFestivalClock();
+    const isPreview = simClock.phase !== me.holiday.phase || simClock.year !== me.holiday.year;
+    return {
+      ready: true,
+      phase: simClock.phase,
+      year: simClock.year,
+      isChristmasDay: simClock.phase === 'christmas_day',
+      isPreview,
+      annualGiftClaimed: isPreview ? previewGiftClaimed.value : me.holiday.annualGiftClaimed,
+    };
+  }
+  return {
+    ready: true,
+    phase: me.holiday.phase,
+    year: me.holiday.year,
+    isChristmasDay: me.holiday.phase === 'christmas_day',
+    isPreview: false,
+    annualGiftClaimed: me.holiday.annualGiftClaimed,
+  };
+}
 
 export function syncSceneClockState(force = false): void {
   const clock = getFestivalClock();
   activeScene?.setSantaHolidayWindow(clock.isHolidayWindow);
+  const holiday = getEffectiveHolidayContext();
+  activeScene?.setChristmasDayActive(
+    holiday.ready && holiday.isChristmasDay,
+    holiday.annualGiftClaimed,
+  );
+  if (holiday.ready && holiday.isChristmasDay) {
+    maybeShowAnnualChristmasCard();
+  }
   if (!force && lastSyncedMoonDateKey === clock.dateKey) return;
   lastSyncedMoonDateKey = clock.dateKey;
   activeScene?.setMoonDate(getNowMs());
@@ -142,9 +211,12 @@ export const sceneReady = signal<boolean>(false);
 export const webglFailed = signal<boolean>(false);
 
 export const ornamentsMap = signal<Map<string, PublicOrnament>>(new Map());
+export const ornamentsLoaded = signal<boolean>(false);
 export const ornamentCount = signal<number>(0);
 export const letterCount = signal<number>(0);
 export const visitorMe = signal<VisitorMeResponse | null>(null);
+export const holidayStamps = signal<HolidayStampMap>(loadHolidayStamps());
+export const previewGiftClaimed = signal<boolean>(false);
 
 const initialTimeModePref = loadTimeMode();
 export const themeId = signal<ThemeId>(loadThemeId());
@@ -322,6 +394,121 @@ export function unlockMusicBox(): void {
     findEgg('musicbox', '解锁隐藏BGM「八音盒」');
   } else {
     showToast('八音盒为你而响');
+  }
+}
+
+export function unlockHolidayStamp(
+  key: HolidayStampKey,
+  year: number,
+  options: { readonly persist?: boolean } = {},
+): void {
+  const current = holidayStamps.value;
+  if (current[key] === year) return;
+  const next: HolidayStampMap = { ...current, [key]: year };
+  holidayStamps.value = next;
+  if (options.persist !== false) {
+    saveHolidayStamps(next);
+  }
+}
+
+export function maybeShowAnnualChristmasCard(): void {
+  if (!entered.value || annualCardHandledThisSession || !ornamentsLoaded.value) return;
+  if (activeSheet.value !== null || photoMode.value || cleanMode.value || isCabinFocusing()) {
+    return;
+  }
+  const holiday = getEffectiveHolidayContext();
+  if (!holiday.ready || !holiday.isChristmasDay) return;
+
+  if (!holiday.isPreview && loadXmasCardYear() === holiday.year) {
+    annualCardHandledThisSession = true;
+    return;
+  }
+
+  annualCardHandledThisSession = true;
+  if (!holiday.isPreview) {
+    saveXmasCardYear(holiday.year);
+  }
+  unlockHolidayStamp('xmas_card', holiday.year, { persist: !holiday.isPreview });
+
+  showCard({
+    icon: 'star',
+    holidayBadge: holiday.isPreview
+      ? `✦ ${holiday.year} 年度圣诞卡 · 预览`
+      : `✦ ${holiday.year} 年度圣诞卡`,
+    badge: `${holiday.year} 年圣诞快乐`,
+    text: `这棵树上已经挂了 ${ornamentCount.value} 件大家的装饰。愿今晚的暖光与冬雪，陪你度过平安喜乐的圣诞夜。`,
+    author: '— Anson的圣诞树',
+    meta: '已点亮圣诞限定印章 · 年度圣诞卡',
+  });
+}
+
+export async function claimAnnualGiftAction(): Promise<void> {
+  if (claimingAnnualGift) return;
+  const holiday = getEffectiveHolidayContext();
+  if (!holiday.ready || !holiday.isChristmasDay) return;
+
+  if (holiday.annualGiftClaimed) {
+    showToast('今年已经拆过圣诞限定礼盒啦');
+    return;
+  }
+
+  claimingAnnualGift = true;
+  try {
+    const res = await claimAnnualGift(holiday.isPreview ? { preview: true } : {});
+    if (res.preview) {
+      previewGiftClaimed.value = true;
+    } else if (visitorMe.value) {
+      visitorMe.value = {
+        ...visitorMe.value,
+        holiday: {
+          ...visitorMe.value.holiday,
+          annualGiftClaimed: true,
+          claimedRewardId: res.rewardId,
+        },
+      };
+    }
+
+    activeScene?.openAnnualGift();
+    activeMusic?.playGiftChime();
+    if (res.effect === 'golden_rain') activeScene?.goldenRain();
+    else if (res.effect === 'fireworks') activeScene?.fireworks();
+    else if (res.effect === 'rainbow_wave') activeScene?.rainbowWave();
+    else activeScene?.pulseLights();
+
+    unlockHolidayStamp('xmas_gift', res.year, { persist: !res.preview });
+    showCard({
+      icon: 'gift',
+      holidayBadge: res.preview
+        ? `✦ ${res.year} 年度限定礼盒 · 预览`
+        : `✦ ${res.year} 年度限定礼盒`,
+      badge: res.title,
+      text: res.text,
+      author: '— 树下的年度礼盒',
+      meta: '已点亮圣诞限定印章 · 年度限定礼盒',
+    });
+  } catch (err) {
+    if (err instanceof ApiError) {
+      if (err.status === 409 || err.code === ERROR_CODES.ALREADY_CLAIMED) {
+        if (visitorMe.value) {
+          visitorMe.value = {
+            ...visitorMe.value,
+            holiday: {
+              ...visitorMe.value.holiday,
+              annualGiftClaimed: true,
+              claimedRewardId: err.rewardId ?? visitorMe.value.holiday.claimedRewardId,
+            },
+          };
+        }
+        activeScene?.setChristmasDayActive(true, true);
+        showToast(err.message || '今年已经拆过圣诞限定礼盒啦');
+        return;
+      }
+      showToast(err.message || '年度限定礼盒暂未开放');
+      return;
+    }
+    showToast('礼盒暂时没打开，稍后再试');
+  } finally {
+    claimingAnnualGift = false;
   }
 }
 
@@ -718,6 +905,8 @@ export async function refreshOrnaments(initial = false, signal?: AbortSignal): P
       result.data.letterCount,
       initial,
     );
+    ornamentsLoaded.value = true;
+    maybeShowAnnualChristmasCard();
   } catch {
     // Keep last known snapshot when offline or aborted
   }
@@ -866,4 +1055,6 @@ export function resetAllTimers(): void {
   pushedPhotoHistory = false;
   autoResumeTimer = null;
   eggCelebrateTimer = null;
+  annualCardHandledThisSession = false;
+  claimingAnnualGift = false;
 }

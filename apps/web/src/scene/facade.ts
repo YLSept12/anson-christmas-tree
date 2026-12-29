@@ -31,6 +31,7 @@ function toLegacyOrnament(ornament: PublicOrnament) {
     height: ornament.height,
     radius: ornament.radius,
     ...(ornament.photoUrl ? { photoUrl: ornament.photoUrl } : {}),
+    ...(typeof ornament.holidayYear === 'number' ? { holidayYear: ornament.holidayYear } : {}),
   };
 }
 
@@ -173,6 +174,10 @@ class ChristmasSceneFacade implements SceneFacade {
 
   get tViewTargetY(): number {
     return this.inner.tViewTargetY;
+  }
+
+  set tViewTargetY(value: number) {
+    this.inner.tViewTargetY = value;
   }
 
   get entryMode(): boolean {
@@ -443,6 +448,16 @@ class ChristmasSceneFacade implements SceneFacade {
     return this.inner.hopGift(index);
   }
 
+  setChristmasDayActive(active: boolean, claimed?: boolean): void {
+    if (this.disposed) return;
+    this.inner.setChristmasDayActive(active, claimed);
+  }
+
+  openAnnualGift(): void {
+    if (this.disposed) return;
+    this.inner.openAnnualGift();
+  }
+
   nudgeSign(): void {
     if (this.disposed) return;
     this.inner.nudgeSign();
@@ -548,6 +563,10 @@ class ChristmasSceneFacade implements SceneFacade {
       santaFlightCount: this.inner.santaMachine?.flightCount ?? 0,
       moonPhaseLabel: this.inner.moonPhaseInfo?.label ?? '',
       moonVisibility: this.inner._moonVisibility ?? 1,
+      annualGiftVisible: Boolean(
+        this.inner.annualGiftActive && this.inner.annualGiftGroup?.visible,
+      ),
+      annualGiftClaimed: Boolean(this.inner.annualGiftClaimed),
       shootingBounds,
     };
   }

@@ -1161,4 +1161,248 @@ export function buildGroundExtras(ctx) {
   buildRightClearingVignette(ctx);
   buildIcePond(ctx);
   buildOuterFraming(ctx);
+  // T5: Christmas Day (12/25) annual limited gift box at tree base (hidden on all other 364 days)
+  buildAnnualGift(ctx);
+}
+
+// Restrained luxury winter-night annual gift box (deep wine-red velvet + champagne-gold
+// satin ribbons + hinged lid pivot + warm inner glow + breathing starburst halo).
+function buildAnnualGift(ctx) {
+  const gx = -1.25;
+  const gz = 1.98;
+  const gy = groundYAt(gx, gz) + 0.025;
+
+  const root = new THREE.Group();
+  root.name = 'annual-gift';
+  root.position.set(gx, gy, gz);
+  root.rotation.y = 0.56;
+  root.visible = false;
+
+  const velvetMat = physical({
+    color: 0x6b1420,
+    roughness: 0.76,
+    metalness: 0.04,
+    sheen: 1.0,
+    sheenRoughness: 0.52,
+    sheenColor: new THREE.Color(0xc85a68),
+    envMapIntensity: 0.55,
+    emissive: 0x2c070c,
+    emissiveIntensity: 0.16,
+  });
+
+  const goldRibbonMat = physical({
+    color: 0xebc068,
+    roughness: 0.28,
+    metalness: 0.56,
+    clearcoat: 0.25,
+    clearcoatRoughness: 0.2,
+    envMapIntensity: 1.25,
+    emissive: 0xd49b36,
+    emissiveIntensity: 0.22,
+  });
+
+  const goldTrimMat = physical({
+    color: 0xf4d284,
+    roughness: 0.22,
+    metalness: 0.72,
+    envMapIntensity: 1.4,
+    emissive: 0xe6ad44,
+    emissiveIntensity: 0.32,
+  });
+
+  const w = 0.44;
+  const h = 0.34;
+  const d = 0.44;
+
+  // Main box body (sits on y = 0 .. h)
+  const bodyMesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), velvetMat);
+  bodyMesh.position.y = h * 0.5;
+  root.add(bodyMesh);
+
+  // Subtle champagne-gold base plinth & upper lip trim
+  const baseTrim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.022, 0.024, d + 0.022), goldTrimMat);
+  baseTrim.position.y = 0.012;
+  root.add(baseTrim);
+
+  // Crossing satin ribbons around box body
+  const ribW = 0.068;
+  const bodyRibX = new THREE.Mesh(new THREE.BoxGeometry(w + 0.012, h + 0.004, ribW), goldRibbonMat);
+  bodyRibX.position.y = h * 0.5;
+  const bodyRibZ = new THREE.Mesh(new THREE.BoxGeometry(ribW, h + 0.004, d + 0.012), goldRibbonMat);
+  bodyRibZ.position.y = h * 0.5;
+  root.add(bodyRibX, bodyRibZ);
+
+  // Small gold faceted star seal on front face
+  const seal = new THREE.Mesh(new THREE.OctahedronGeometry(0.036, 0), goldTrimMat);
+  seal.position.set(0, h * 0.52, d * 0.5 + 0.016);
+  seal.scale.set(1, 1, 0.45);
+  root.add(seal);
+
+  // Warm golden inner glow plane (illuminates cleanly when lid opens)
+  const innerGlowMat = new THREE.MeshBasicMaterial({
+    color: 0xffe4a0,
+    transparent: true,
+    opacity: 0.0,
+    toneMapped: false,
+  });
+  const innerGlow = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.84, d * 0.84), innerGlowMat);
+  innerGlow.rotation.x = -Math.PI / 2;
+  innerGlow.position.y = h + 0.002;
+  root.add(innerGlow);
+
+  // Hinged lid pivot at rear top edge so lid can lift & tilt open cleanly
+  const lidPivot = new THREE.Group();
+  lidPivot.name = 'annual-gift-lid';
+  lidPivot.position.set(0, h, -d * 0.5);
+  root.add(lidPivot);
+
+  const lidH = 0.088;
+  const lidW = w + 0.036;
+  const lidD = d + 0.036;
+  const lidBody = new THREE.Mesh(new THREE.BoxGeometry(lidW, lidH, lidD), velvetMat);
+  lidBody.position.set(0, lidH * 0.5, d * 0.5);
+  lidPivot.add(lidBody);
+
+  const lidRim = new THREE.Mesh(new THREE.BoxGeometry(lidW + 0.01, 0.016, lidD + 0.01), goldTrimMat);
+  lidRim.position.set(0, 0.008, d * 0.5);
+  lidPivot.add(lidRim);
+
+  const lidRibX = new THREE.Mesh(new THREE.BoxGeometry(lidW + 0.012, lidH + 0.008, ribW), goldRibbonMat);
+  lidRibX.position.set(0, lidH * 0.5, d * 0.5);
+  const lidRibZ = new THREE.Mesh(new THREE.BoxGeometry(ribW, lidH + 0.008, lidD + 0.012), goldRibbonMat);
+  lidRibZ.position.set(0, lidH * 0.5, d * 0.5);
+  lidPivot.add(lidRibX, lidRibZ);
+
+  // Sculpted champagne-gold double ribbon bow on lid top
+  const bowY = lidH + 0.025;
+  const bowZ = d * 0.5;
+  for (const s of [-1, 1]) {
+    const loopOuter = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.018, 8, 20), goldRibbonMat);
+    loopOuter.position.set(s * 0.072, bowY + 0.022, bowZ);
+    loopOuter.rotation.set(0.32, s * 0.45, s * 0.62);
+    loopOuter.scale.set(1.12, 0.72, 1);
+    lidPivot.add(loopOuter);
+
+    const loopCross = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.014, 7, 16), goldRibbonMat);
+    loopCross.position.set(0, bowY + 0.018, bowZ + s * 0.062);
+    loopCross.rotation.set(s * 0.52, Math.PI / 2, 0.25);
+    loopCross.scale.set(1.05, 0.7, 1);
+    lidPivot.add(loopCross);
+  }
+  const bowKnot = new THREE.Mesh(new THREE.SphereGeometry(0.032, 12, 10), goldTrimMat);
+  bowKnot.position.set(0, bowY + 0.014, bowZ);
+  lidPivot.add(bowKnot);
+
+  // Breathing warm-gold starburst halos
+  const haloInner = glowSprite(0xffe092, 1.05, 0.24);
+  haloInner.position.set(0, h + 0.14, 0);
+  haloInner.renderOrder = 3;
+  const haloOuter = glowSprite(0xffbe5c, 1.85, 0.11);
+  haloOuter.position.set(0, h + 0.12, 0);
+  haloOuter.renderOrder = 2;
+  root.add(haloInner, haloOuter);
+
+  // Enlarged invisible tap target for effortless mobile picking without touching regular gifts
+  const hit = new THREE.Mesh(
+    new THREE.SphereGeometry(0.5, 10, 8),
+    new THREE.MeshBasicMaterial({ visible: false }),
+  );
+  hit.position.set(0, 0.24, 0);
+  hit.name = 'annual-gift-hit';
+  root.add(hit);
+
+  root.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = false;
+      o.receiveShadow = false;
+    }
+  });
+
+  ctx.scene.add(root);
+  ctx.annualGiftGroup = root;
+  ctx.annualGiftLidPivot = lidPivot;
+  ctx.annualGiftInnerGlowMat = innerGlowMat;
+  ctx.annualGiftHaloInner = haloInner;
+  ctx.annualGiftHaloOuter = haloOuter;
+  ctx.annualGiftHit = hit;
+  ctx.annualGiftBaseY = gy;
+  ctx.annualGiftBaseRotY = 0.56;
+  ctx.annualGiftActive = false;
+  ctx.annualGiftClaimed = false;
+  ctx.annualGiftOpenT = -10;
+}
+
+export function animateAnnualGift(ctx, t) {
+  if (!ctx.annualGiftGroup || !ctx.annualGiftActive || !ctx.annualGiftGroup.visible) return;
+  const lid = ctx.annualGiftLidPivot;
+  const openAge = t - (ctx.annualGiftOpenT == null ? -10 : ctx.annualGiftOpenT);
+  const opening = openAge >= 0 && openAge < 1.15;
+
+  if (opening) {
+    const u = openAge / 1.15;
+    const hop = Math.sin(Math.min(1, u * 1.45) * Math.PI) * 0.14 * (1 - u * 0.45);
+    ctx.annualGiftGroup.position.y = ctx.annualGiftBaseY + hop;
+    ctx.annualGiftGroup.rotation.y = ctx.annualGiftBaseRotY + Math.sin(u * Math.PI) * 0.18;
+    const ease = 1 - Math.pow(1 - u, 3);
+    const overshoot = Math.sin(u * Math.PI) * 0.16;
+    if (lid) {
+      lid.rotation.x = -(ease * 0.34 + overshoot);
+      lid.position.y = 0.34 + Math.sin(u * Math.PI) * 0.035;
+    }
+    if (ctx.annualGiftInnerGlowMat) {
+      ctx.annualGiftInnerGlowMat.opacity = Math.min(0.95, ease * 0.88 + Math.sin(u * Math.PI) * 0.22);
+    }
+    if (ctx.annualGiftHaloInner) {
+      ctx.annualGiftHaloInner.material.opacity = 0.36 + Math.sin(u * Math.PI) * 0.24;
+      ctx.annualGiftHaloInner.scale.setScalar(1.22 + Math.sin(u * Math.PI) * 0.42);
+    }
+    if (ctx.annualGiftHaloOuter) {
+      ctx.annualGiftHaloOuter.material.opacity = 0.16 + Math.sin(u * Math.PI) * 0.12;
+      ctx.annualGiftHaloOuter.scale.setScalar(2.05 + Math.sin(u * Math.PI) * 0.45);
+    }
+    return;
+  }
+
+  ctx.annualGiftGroup.position.y = ctx.annualGiftBaseY;
+  ctx.annualGiftGroup.rotation.y = ctx.annualGiftBaseRotY;
+
+  if (ctx.annualGiftClaimed) {
+    // Claimed resting state: lid gently ajar with steady warm golden glow inside
+    if (lid) {
+      lid.rotation.x = -0.32 + Math.sin(t * 1.45) * 0.018;
+      lid.position.y = 0.34;
+    }
+    if (ctx.annualGiftInnerGlowMat) {
+      ctx.annualGiftInnerGlowMat.opacity = 0.62 + Math.sin(t * 1.9) * 0.08;
+    }
+    if (ctx.annualGiftHaloInner) {
+      ctx.annualGiftHaloInner.material.opacity = 0.22 + Math.sin(t * 1.8) * 0.04;
+      ctx.annualGiftHaloInner.scale.setScalar(1.12);
+    }
+    if (ctx.annualGiftHaloOuter) {
+      ctx.annualGiftHaloOuter.material.opacity = 0.09 + Math.sin(t * 1.4) * 0.02;
+      ctx.annualGiftHaloOuter.scale.setScalar(1.75);
+    }
+  } else {
+    // Unclaimed Christmas Day state: inviting warm breathing glow + gentle occasional lid wiggle
+    const breath = 0.5 + 0.5 * Math.sin(t * 2.2);
+    const wiggleWin = t % 4.6;
+    const wiggle =
+      wiggleWin > 3.9 ? Math.sin(((wiggleWin - 3.9) / 0.7) * Math.PI * 3) * 0.045 : 0;
+    if (lid) {
+      lid.rotation.x = -Math.abs(wiggle) * 0.55;
+      lid.position.y = 0.34 + Math.abs(wiggle) * 0.12;
+    }
+    if (ctx.annualGiftInnerGlowMat) {
+      ctx.annualGiftInnerGlowMat.opacity = 0;
+    }
+    if (ctx.annualGiftHaloInner) {
+      ctx.annualGiftHaloInner.material.opacity = 0.24 + breath * 0.14;
+      ctx.annualGiftHaloInner.scale.setScalar(1.06 + breath * 0.16);
+    }
+    if (ctx.annualGiftHaloOuter) {
+      ctx.annualGiftHaloOuter.material.opacity = 0.1 + breath * 0.07;
+      ctx.annualGiftHaloOuter.scale.setScalar(1.8 + breath * 0.24);
+    }
+  }
 }

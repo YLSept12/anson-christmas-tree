@@ -1,4 +1,9 @@
-import { MAX_LETTERS_PER_DEVICE, MAX_PER_DEVICE, type VisitorMeResponse } from '@anson-tree/shared';
+import {
+  MAX_LETTERS_PER_DEVICE,
+  MAX_PER_DEVICE,
+  type VisitorMeResponse,
+  getFestivalClockState,
+} from '@anson-tree/shared';
 import { Hono } from 'hono';
 import type { ServerConfig } from '../config.js';
 import { verifyQuizToken } from '../domain/crypto.js';
@@ -36,6 +41,9 @@ export function createMeRoute({ store, adminStore, config, now }: MeRouteDeps): 
     const isAdmin = isAdminAuthenticated(c, adminStore, nowMs);
     const allowSimTime = !config.isProduction || isAdmin || config.allowSimTime;
 
+    const clock = getFestivalClockState(nowMs);
+    const claim = store.holidayGifts.findByDeviceAndYear(deviceHash, clock.year);
+
     const remainingOrnaments = Math.max(0, MAX_PER_DEVICE - usedOrnaments);
     const remainingLetters = Math.max(0, MAX_LETTERS_PER_DEVICE - usedLetters);
 
@@ -49,6 +57,13 @@ export function createMeRoute({ store, adminStore, config, now }: MeRouteDeps): 
       serverNowMs: nowMs,
       isAdmin,
       allowSimTime,
+      holiday: {
+        phase: clock.phase,
+        year: clock.year,
+        annualGiftAvailable: clock.phase === 'christmas_day',
+        annualGiftClaimed: Boolean(claim),
+        claimedRewardId: claim?.rewardId ?? null,
+      },
     };
     return c.json(payload, 200);
   });

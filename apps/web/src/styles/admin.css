@@ -474,6 +474,18 @@ textarea:focus {
 }
 
 /* ---------- settings / passkeys / cabin / quiz editor ---------- */
+.preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.preview-link-btn {
+  flex: 1 1 140px;
+  min-height: 44px;
+  white-space: nowrap;
+}
+
 .passkey-list {
   display: flex;
   flex-direction: column;

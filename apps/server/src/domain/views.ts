@@ -21,6 +21,7 @@ export interface OrnamentViewInput {
   readonly system: boolean;
   readonly blessing: string | null;
   readonly photoFile: string | null;
+  readonly holidayYear?: number | null;
   readonly createdAt: string;
 }
 
@@ -52,6 +53,9 @@ export function toPublicOrnament(record: OrnamentViewInput): PublicOrnament {
   if (record.type === 'photo' && record.photoFile && PHOTO_FILE_RE.test(record.photoFile)) {
     view.photoUrl = `/api/photos/${record.photoFile}`;
   }
+  if (typeof record.holidayYear === 'number') {
+    view.holidayYear = record.holidayYear;
+  }
   return view;
 }
 
@@ -72,6 +76,9 @@ export function toAdminOrnament(record: OrnamentViewInput): AdminOrnament {
   };
   if (record.type === 'photo' && record.photoFile && PHOTO_FILE_RE.test(record.photoFile)) {
     view.photoUrl = `/api/photos/${record.photoFile}`;
+  }
+  if (typeof record.holidayYear === 'number') {
+    view.holidayYear = record.holidayYear;
   }
   return view;
 }

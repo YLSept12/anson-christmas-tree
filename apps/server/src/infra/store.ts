@@ -6,10 +6,10 @@ import {
   type QuizConfig,
   quizConfigSchema,
 } from '@anson-tree/shared';
-import { asc, count, eq } from 'drizzle-orm';
+import { and, asc, count, eq } from 'drizzle-orm';
 import type { ServerConfig } from '../config.js';
 import type { DatabaseHandle } from './db.js';
-import { letters, ornaments, settings } from './schema.js';
+import { annualGiftClaims, letters, ornaments, settings } from './schema.js';
 
 export const SETTINGS_KEYS = {
   QUIZ_CONFIG: 'quiz_config',
@@ -34,8 +34,21 @@ export interface OrnamentRecord {
   system: boolean;
   blessing: string | null;
   photoFile: string | null;
+  holidayYear: number | null;
   createdAt: string;
 }
+
+export interface AnnualGiftClaimRecord {
+  id: string;
+  deviceHash: string;
+  year: number;
+  rewardId: string;
+  claimedAt: string;
+}
+
+export type ClaimAnnualGiftResult =
+  | { readonly ok: true; readonly claim: AnnualGiftClaimRecord }
+  | { readonly ok: false; readonly existing: AnnualGiftClaimRecord };
 
 export interface LetterRecord {
   id: string;
@@ -68,6 +81,11 @@ export interface AppStore {
     countByDeviceHash(deviceHash: string): number;
     insert(record: LetterRecord): void;
     deleteById(id: string): boolean;
+  };
+  readonly holidayGifts: {
+    findByDeviceAndYear(deviceHash: string, year: number): AnnualGiftClaimRecord | null;
+    claimOnce(record: AnnualGiftClaimRecord): ClaimAnnualGiftResult;
+    count(): number;
   };
   readonly settings: {
     getRaw(key: string): string | null;
@@ -105,8 +123,29 @@ function mapOrnamentRow(row: typeof ornaments.$inferSelect): OrnamentRecord {
     system: row.system,
     blessing: row.blessing,
     photoFile: row.photoFile,
+    holidayYear: row.holidayYear ?? null,
     createdAt: row.createdAt,
   };
+}
+
+function mapAnnualGiftClaimRow(row: typeof annualGiftClaims.$inferSelect): AnnualGiftClaimRecord {
+  return {
+    id: row.id,
+    deviceHash: row.deviceHash,
+    year: row.year,
+    rewardId: row.rewardId,
+    claimedAt: row.claimedAt,
+  };
+}
+
+function isUniqueConstraintError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = 'code' in err ? String((err as { code?: unknown }).code ?? '') : '';
+  if (code.includes('SQLITE_CONSTRAINT_UNIQUE') || code.includes('SQLITE_CONSTRAINT_PRIMARYKEY')) {
+    return true;
+  }
+  const msg = err instanceof Error ? err.message : '';
+  return msg.includes('UNIQUE constraint failed');
 }
 
 function mapLetterRow(row: typeof letters.$inferSelect): LetterRecord {
@@ -285,6 +324,7 @@ export function createAppStore(dbHandle: DatabaseHandle, config: ServerConfig): 
             system: record.system,
             blessing: record.blessing,
             photoFile: record.photoFile,
+            holidayYear: record.holidayYear,
             createdAt: record.createdAt,
           })
           .run();
@@ -325,6 +365,7 @@ export function createAppStore(dbHandle: DatabaseHandle, config: ServerConfig): 
                 system: record.system,
                 blessing: record.blessing,
                 photoFile: record.photoFile,
+                holidayYear: record.holidayYear,
                 createdAt: record.createdAt,
               })
               .run();
@@ -379,6 +420,69 @@ export function createAppStore(dbHandle: DatabaseHandle, config: ServerConfig): 
         if (!existing) return false;
         db.delete(letters).where(eq(letters.id, id)).run();
         return true;
+      },
+    },
+    holidayGifts: {
+      findByDeviceAndYear(deviceHash: string, year: number): AnnualGiftClaimRecord | null {
+        const row = db
+          .select()
+          .from(annualGiftClaims)
+          .where(and(eq(annualGiftClaims.deviceHash, deviceHash), eq(annualGiftClaims.year, year)))
+          .get();
+        return row ? mapAnnualGiftClaimRow(row) : null;
+      },
+      claimOnce(record: AnnualGiftClaimRecord): ClaimAnnualGiftResult {
+        return db.transaction(
+          (tx) => {
+            const existing = tx
+              .select()
+              .from(annualGiftClaims)
+              .where(
+                and(
+                  eq(annualGiftClaims.deviceHash, record.deviceHash),
+                  eq(annualGiftClaims.year, record.year),
+                ),
+              )
+              .get();
+            if (existing) {
+              return { ok: false, existing: mapAnnualGiftClaimRow(existing) };
+            }
+            try {
+              tx.insert(annualGiftClaims)
+                .values({
+                  id: record.id,
+                  deviceHash: record.deviceHash,
+                  year: record.year,
+                  rewardId: record.rewardId,
+                  claimedAt: record.claimedAt,
+                })
+                .run();
+              return { ok: true, claim: record };
+            } catch (err) {
+              if (isUniqueConstraintError(err)) {
+                const raced = tx
+                  .select()
+                  .from(annualGiftClaims)
+                  .where(
+                    and(
+                      eq(annualGiftClaims.deviceHash, record.deviceHash),
+                      eq(annualGiftClaims.year, record.year),
+                    ),
+                  )
+                  .get();
+                if (raced) {
+                  return { ok: false, existing: mapAnnualGiftClaimRow(raced) };
+                }
+              }
+              throw err;
+            }
+          },
+          { behavior: 'immediate' },
+        );
+      },
+      count(): number {
+        const row = db.select({ total: count() }).from(annualGiftClaims).get();
+        return row?.total ?? 0;
       },
     },
     settings: {

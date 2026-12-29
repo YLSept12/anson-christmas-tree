@@ -33,6 +33,7 @@ export interface ServerConfig {
   readonly photosDir: string;
   readonly trustProxy: boolean;
   readonly allowSimTime: boolean;
+  readonly testServerNowMs: number | null;
   readonly nodeEnv: 'development' | 'production' | 'test';
   readonly isProduction: boolean;
   readonly quizSeedFile: string;
@@ -86,6 +87,19 @@ export function parseConfig(env: NodeJS.ProcessEnv): ServerConfig {
   );
   const webDistDir = path.resolve(parsed.data.WEB_DIST_DIR ?? DEFAULT_WEB_DIST_DIR);
 
+  const isProduction = parsed.data.NODE_ENV === 'production';
+  let testServerNowMs: number | null = null;
+  if (
+    !isProduction &&
+    typeof env.TEST_SERVER_NOW_MS === 'string' &&
+    env.TEST_SERVER_NOW_MS.trim().length > 0
+  ) {
+    const candidate = Number(env.TEST_SERVER_NOW_MS.trim());
+    if (Number.isSafeInteger(candidate) && candidate > 0) {
+      testServerNowMs = candidate;
+    }
+  }
+
   return {
     port: parsed.data.PORT,
     host: parsed.data.HOST,
@@ -94,8 +108,9 @@ export function parseConfig(env: NodeJS.ProcessEnv): ServerConfig {
     photosDir: path.join(dataDir, 'photos'),
     trustProxy: parsed.data.TRUST_PROXY,
     allowSimTime: parsed.data.ALLOW_SIM_TIME,
+    testServerNowMs,
     nodeEnv: parsed.data.NODE_ENV,
-    isProduction: parsed.data.NODE_ENV === 'production',
+    isProduction,
     quizSeedFile,
     quizExampleFile,
     cabinSeedFile,

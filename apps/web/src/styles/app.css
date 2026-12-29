@@ -1528,6 +1528,122 @@ body.toasting #hint {
   color: var(--mist);
 }
 
+.holiday-stamps-section {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(243, 212, 139, 0.2);
+}
+
+.holiday-stamps-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.holiday-stamps-title {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--gold-300);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.holiday-stamps-title .ic {
+  width: 16px;
+  height: 16px;
+  color: var(--gold-300);
+}
+
+.holiday-stamps-count {
+  font-size: var(--fs-xs);
+  color: var(--gold-200);
+  background: rgba(243, 212, 139, 0.14);
+  border: 1px solid rgba(243, 212, 139, 0.28);
+  border-radius: var(--r-pill);
+  padding: 2px 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.holiday-stamp-list {
+  margin-top: 0;
+}
+
+.stamp-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  min-width: 0;
+}
+
+.stamp-row > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.stamp-row .ic {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  color: var(--slate);
+  flex: 0 0 auto;
+}
+
+.stamp-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--slate);
+}
+
+.stamp-date {
+  font-style: normal;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--slate);
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.stamp-row > div > span {
+  display: block;
+  font-size: var(--fs-xs);
+  color: var(--slate);
+  font-weight: 400;
+  margin-top: 2px;
+}
+
+.stamp-row.got {
+  background: linear-gradient(135deg, rgba(140, 32, 48, 0.24), rgba(243, 212, 139, 0.12));
+  border-color: rgba(243, 212, 139, 0.42);
+}
+
+.stamp-row.got .ic {
+  color: var(--gold-300);
+}
+
+.stamp-row.got .stamp-row-head {
+  color: var(--cream-100);
+}
+
+.stamp-row.got .stamp-date {
+  color: var(--gold-300);
+}
+
+.stamp-row.got > div > span {
+  color: var(--mist);
+}
+
 /* ---------- quiz ---------- */
 .quiz-progress-native {
   appearance: none;
@@ -2291,6 +2407,19 @@ body.toasting #hint {
   font-weight: 600;
   border-radius: var(--r-pill);
   padding: 5px 14px;
+  margin: 0 0 10px;
+}
+
+.card-holiday-badge {
+  display: inline-block;
+  background: linear-gradient(135deg, #7d1b28, #9c2b3a);
+  color: #ffe9b8;
+  border: 1px solid rgba(243, 212, 139, 0.55);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  border-radius: var(--r-pill);
+  padding: 4px 12px;
   margin: 0 0 10px;
 }
 

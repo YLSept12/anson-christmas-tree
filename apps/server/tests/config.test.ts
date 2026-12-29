@@ -31,6 +31,21 @@ describe('parseConfig', () => {
     expect(cfg.isProduction).toBe(true);
   });
 
+  it('parses TEST_SERVER_NOW_MS only in non-production and ignores it in production', () => {
+    const devCfg = parseConfig({
+      NODE_ENV: 'test',
+      TEST_SERVER_NOW_MS: '1798200000000',
+    });
+    expect(devCfg.testServerNowMs).toBe(1_798_200_000_000);
+
+    const prodCfg = parseConfig({
+      NODE_ENV: 'production',
+      TEST_SERVER_NOW_MS: '1798200000000',
+    });
+    expect(prodCfg.isProduction).toBe(true);
+    expect(prodCfg.testServerNowMs).toBeNull();
+  });
+
   it('fails fast on invalid PORT, TRUST_PROXY, or NODE_ENV', () => {
     expect(() => parseConfig({ PORT: '0' })).toThrow(/Invalid server configuration/);
     expect(() => parseConfig({ PORT: '70000' })).toThrow(/Invalid server configuration/);

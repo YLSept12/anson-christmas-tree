@@ -4,7 +4,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { type Locator, type Page, expect, test } from '@playwright/test';
-import { createShotDir } from './helpers/shots.js';
+import { KEEP_TEST_SHOTS, createShotDir } from './helpers/shots.js';
 
 const ROOT = process.cwd();
 const SERVER_ENTRY = path.join(ROOT, 'apps', 'server', 'dist', 'index.js');
@@ -406,10 +406,12 @@ async function rapidTap(page: Page, locator: Locator, times: number): Promise<vo
 let server: StartedServer | null = null;
 let p03Shots: ReturnType<typeof createShotDir> | null = null;
 let t2Shots: ReturnType<typeof createShotDir> | null = null;
+let t5Shots: ReturnType<typeof createShotDir> | null = null;
 
 test.beforeAll(async () => {
   p03Shots = createShotDir('v2-p03');
   t2Shots = createShotDir('v2-t2');
+  t5Shots = KEEP_TEST_SHOTS ? createShotDir('v2-t5') : null;
   server = await startV2Server();
 });
 
@@ -425,6 +427,10 @@ test.afterAll(async () => {
   if (t2Shots) {
     t2Shots.cleanup();
     t2Shots = null;
+  }
+  if (t5Shots) {
+    t5Shots.cleanup();
+    t5Shots = null;
   }
 });
 
@@ -1674,5 +1680,508 @@ test('annual countdown phases, midnight rollovers, off-season toggle, triple-tap
   } finally {
     await context.close();
     await simServer.stop();
+  }
+});
+
+test('T5 Christmas exclusives: non-12/25 gating, production isolation, 12/25 card, DB-unique annual gift, ornament stamp & holiday stamps', async ({
+  browser,
+}) => {
+  test.setTimeout(process.env.CI ? 240_000 : 180_000);
+  const desktopViewport = KEEP_TEST_SHOTS
+    ? { width: 1280, height: 800 }
+    : { width: 640, height: 400 };
+  const sceneQuality = KEEP_TEST_SHOTS ? 'balanced' : 'saver';
+
+  // 1. Non-Christmas day (2026-12-24): annual gift strictly hidden & non-pickable, no annual card
+  const eveServer = await startV2Server({
+    NODE_ENV: 'test',
+    TEST_SERVER_NOW_MS: String(Date.parse('2026-12-24T21:00:00+08:00')),
+  });
+  const eveCtx = await browser.newContext({
+    viewport: desktopViewport,
+    deviceScaleFactor: 1,
+  });
+  const evePage = await eveCtx.newPage();
+  try {
+    const eveMePromise = evePage.waitForResponse((r) => r.url().endsWith('/api/me'));
+    await evePage.goto(`${eveServer.baseUrl}/?quality=saver`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30_000,
+    });
+    await eveMePromise;
+    await waitSceneReady(evePage);
+    await evePage.locator('#enterBtn').click();
+    await expect(evePage.locator('#topbar')).toBeVisible();
+    await expect(evePage.locator('#cardPopup')).toBeHidden();
+
+    const eveCheck = await evePage.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: {
+          scene?: {
+            setAutoRotate: (on: boolean) => void;
+            orbit: {
+              azimuth: number;
+              tAz: number;
+              polar: number;
+              tPol: number;
+              dist: number;
+              tDist: number;
+            };
+            pickClient: (x: number, y: number) => { kind: string };
+            getDebugSnapshot?: () => {
+              annualGiftVisible: boolean;
+              annualGiftClaimed: boolean;
+            };
+          } | null;
+        };
+      };
+      const sc = w.__xtree?.scene;
+      let annualGiftHits = 0;
+      if (sc) {
+        sc.setAutoRotate(false);
+        sc.orbit.azimuth = 0.5;
+        sc.orbit.tAz = 0.5;
+        for (let y = 80; y < window.innerHeight - 60; y += 20) {
+          for (let x = 20; x < window.innerWidth - 20; x += 20) {
+            if (sc.pickClient(x, y).kind === 'annual-gift') annualGiftHits += 1;
+          }
+        }
+      }
+      return {
+        snap: sc?.getDebugSnapshot?.() ?? null,
+        annualGiftHits,
+      };
+    });
+    expect(eveCheck.snap?.annualGiftVisible).toBe(false);
+    expect(eveCheck.annualGiftHits).toBe(0);
+  } finally {
+    await eveCtx.close();
+    await eveServer.stop();
+  }
+
+  // 2. Production isolation: anonymous visitor crafting ?simTime=2026-12-25 cannot unlock gift/card or claim
+  const prodServer = await startV2Server({
+    NODE_ENV: 'production',
+    TEST_SERVER_NOW_MS: String(Date.parse('2026-12-25T20:00:00+08:00')),
+  });
+  const prodCtx = await browser.newContext({
+    viewport: { width: 360, height: 640 },
+    deviceScaleFactor: 1,
+    isMobile: true,
+    hasTouch: true,
+  });
+  const prodPage = await prodCtx.newPage();
+  try {
+    const prodMePromise = prodPage.waitForResponse((r) => r.url().endsWith('/api/me'));
+    await prodPage.goto(
+      `${prodServer.baseUrl}/?quality=saver&simTime=${encodeURIComponent('2026-12-25T20:00:00+08:00')}`,
+      { waitUntil: 'domcontentloaded', timeout: 30_000 },
+    );
+    const prodMe = (await (await prodMePromise).json()) as {
+      allowSimTime: boolean;
+      holiday: { phase: string; annualGiftAvailable: boolean };
+    };
+    expect(prodMe.allowSimTime).toBe(false);
+
+    if (prodMe.holiday.phase !== 'christmas_day') {
+      await waitSceneReady(prodPage);
+      await prodPage.locator('#enterBtn').click();
+      await expect(prodPage.locator('#topbar')).toBeVisible();
+      await expect(prodPage.locator('#cardPopup')).toBeHidden();
+      const prodState = await prodPage.evaluate(async () => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: { getDebugSnapshot?: () => { annualGiftVisible: boolean } } | null;
+          };
+        };
+        const res = await fetch('/api/holiday/gift/claim', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ preview: true }),
+        });
+        const body = (await res.json()) as { code?: string };
+        return {
+          annualGiftVisible: w.__xtree?.scene?.getDebugSnapshot?.().annualGiftVisible ?? null,
+          claimStatus: res.status,
+          claimCode: body.code ?? null,
+        };
+      });
+      expect(prodState.annualGiftVisible).toBe(false);
+      expect(prodState.claimStatus).toBe(403);
+      expect(prodState.claimCode).toBe('HOLIDAY_NOT_ACTIVE');
+    }
+  } finally {
+    await prodCtx.close();
+    await prodServer.stop();
+  }
+
+  // 3. Authoritative 12/25 Christmas Day server (via non-production TEST_SERVER_NOW_MS)
+  const xmasServer = await startV2Server({
+    NODE_ENV: 'test',
+    TEST_SERVER_NOW_MS: String(Date.parse('2026-12-25T20:00:00+08:00')),
+  });
+
+  // 3a. Desktop hero & closeup shots of tree-base annual gift box (when KEEP_TEST_SHOTS=1)
+  if (KEEP_TEST_SHOTS && t5Shots) {
+    const deskCtx = await browser.newContext({
+      viewport: desktopViewport,
+      deviceScaleFactor: 1,
+    });
+    const deskPage = await deskCtx.newPage();
+    try {
+      const meP = deskPage.waitForResponse((r) => r.url().endsWith('/api/me'));
+      await deskPage.goto(`${xmasServer.baseUrl}/?quality=${sceneQuality}`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 30_000,
+      });
+      await meP;
+      await waitSceneReady(deskPage, true);
+      await deskPage.locator('#enterBtn').click();
+      await expect(deskPage.locator('#cardPopup')).toBeVisible({ timeout: 15_000 });
+      await deskPage.locator('#cardClose').click();
+      await expect(deskPage.locator('#cardPopup')).toBeHidden();
+
+      await lockOrbitView(deskPage, { az: 0.5, pol: 1.34, dist: 11.5 });
+      await deskPage.waitForTimeout(300);
+      await deskPage.screenshot({
+        path: path.join(t5Shots.dir, 'annual-gift-tree-1280x800.png'),
+        fullPage: false,
+      });
+
+      // Press H to toggle clean view so HUD never obscures the close-up gift box
+      await deskPage.keyboard.press('h');
+      await expect(deskPage.locator('#cleanExit')).toBeVisible();
+      await deskPage.evaluate(async () => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: {
+              setAutoRotate: (on: boolean) => void;
+              orbit: {
+                azimuth: number;
+                tAz: number;
+                polar: number;
+                tPol: number;
+                dist: number;
+                tDist: number;
+              };
+              viewTargetY: number;
+              tViewTargetY: number;
+            } | null;
+          };
+        };
+        const sc = w.__xtree?.scene;
+        if (!sc) return;
+        const apply = () => {
+          sc.setAutoRotate(false);
+          sc.orbit.azimuth = -0.35;
+          sc.orbit.tAz = -0.35;
+          sc.orbit.polar = 1.24;
+          sc.orbit.tPol = 1.24;
+          sc.orbit.dist = 6.2;
+          sc.orbit.tDist = 6.2;
+          sc.viewTargetY = 0.55;
+          sc.tViewTargetY = 0.55;
+        };
+        for (let i = 0; i < 6; i++) {
+          apply();
+          await new Promise<void>((r) => requestAnimationFrame(() => r()));
+        }
+        apply();
+      });
+      await deskPage.screenshot({
+        path: path.join(t5Shots.dir, 'annual-gift-closeup-1280x800.png'),
+        fullPage: false,
+      });
+      await deskPage.keyboard.press('h');
+    } finally {
+      await deskCtx.close();
+    }
+  }
+
+  // 3b. Mobile 360x640 end-to-end authoritative 12/25 flow
+  const mobileCtx = await browser.newContext({
+    viewport: { width: 360, height: 640 },
+    deviceScaleFactor: 1,
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await mobileCtx.newPage();
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const externalRequests: string[] = [];
+  const blobRequests: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('request', (req) => {
+    const url = req.url();
+    if (url.startsWith('blob:')) blobRequests.push(url);
+    else if (!url.startsWith(xmasServer.baseUrl) && !url.startsWith('data:')) {
+      externalRequests.push(url);
+    }
+  });
+
+  try {
+    // First entry on 2026-12-25 -> annual Christmas card appears with 2026 & real ornament count
+    const me1 = page.waitForResponse((r) => r.url().endsWith('/api/me'));
+    await page.goto(`${xmasServer.baseUrl}/?quality=${sceneQuality}`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30_000,
+    });
+    await me1;
+    await waitSceneReady(page);
+    await page.locator('#enterBtn').click();
+    await expect(page.locator('#cardPopup')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('#cardBadge')).toContainText('2026');
+    await expect(page.locator('#cardText')).toContainText('1 件');
+
+    if (KEEP_TEST_SHOTS && t5Shots) {
+      await page.waitForFunction(
+        () => {
+          const el = document.querySelector('#cardPopup .card');
+          return el !== null && Number.parseFloat(getComputedStyle(el).opacity) > 0.98;
+        },
+        { timeout: 10_000 },
+      );
+      await page.screenshot({
+        path: path.join(t5Shots.dir, 'xmas-card-360x640.png'),
+        fullPage: false,
+      });
+    }
+    await page.locator('#cardClose').click();
+    await expect(page.locator('#cardPopup')).toBeHidden();
+
+    // Reload -> annual Christmas card does NOT pop a second time in the same year
+    const me2 = page.waitForResponse((r) => r.url().endsWith('/api/me'));
+    await page.goto(`${xmasServer.baseUrl}/?quality=saver`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30_000,
+    });
+    await me2;
+    await waitSceneReady(page);
+    await page.locator('#enterBtn').click();
+    await expect(page.locator('#topbar')).toBeVisible();
+    await page.waitForTimeout(400);
+    await expect(page.locator('#cardPopup')).toBeHidden();
+
+    // Locate and click 3D annual gift box -> DB claim succeeds (200) & opens blessing card
+    const giftSnapBefore = await page.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: {
+          scene?: {
+            getDebugSnapshot?: () => {
+              annualGiftVisible: boolean;
+              annualGiftClaimed: boolean;
+            };
+          } | null;
+        };
+      };
+      return w.__xtree?.scene?.getDebugSnapshot?.() ?? null;
+    });
+    expect(giftSnapBefore).toMatchObject({ annualGiftVisible: true, annualGiftClaimed: false });
+
+    const giftViews: ViewCandidate[] = [
+      { az: -0.2, pol: 1.3, dist: 12.0 },
+      { az: 0.35, pol: 1.32, dist: 14.5 },
+      { az: -0.55, pol: 1.28, dist: 10.5 },
+    ];
+    const giftPt = await findPickPoint(page, ['annual-gift'], giftViews, {
+      step: 12,
+      yMin: 80,
+      yMax: 520,
+    });
+    await lockOrbitView(page, giftPt.view);
+
+    const claimRespPromise = page.waitForResponse(
+      (r) => r.url().endsWith('/api/holiday/gift/claim') && r.request().method() === 'POST',
+    );
+    await page.mouse.click(giftPt.x, giftPt.y);
+    const claimResp = await claimRespPromise;
+    expect(claimResp.status()).toBe(200);
+    const claimJson = (await claimResp.json()) as { preview: boolean; year: number };
+    expect(claimJson.preview).toBe(false);
+    expect(claimJson.year).toBe(2026);
+
+    await expect(page.locator('#cardPopup')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('#cardHolidayBadge')).toContainText('2026 年度限定礼盒');
+    if (KEEP_TEST_SHOTS && t5Shots) {
+      await page.waitForTimeout(450);
+      await page.screenshot({
+        path: path.join(t5Shots.dir, 'annual-gift-opened-360x640.png'),
+        fullPage: false,
+      });
+    }
+    await page.locator('#cardClose').click();
+    await expect(page.locator('#cardPopup')).toBeHidden();
+
+    // Reload -> /api/me confirms annualGiftClaimed=true, and direct duplicate claim hits server 409防重领
+    const me3 = page.waitForResponse((r) => r.url().endsWith('/api/me'));
+    await page.goto(`${xmasServer.baseUrl}/?quality=saver`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30_000,
+    });
+    const me3Json = (await (await me3).json()) as {
+      holiday: { annualGiftClaimed: boolean; year: number };
+    };
+    expect(me3Json.holiday.annualGiftClaimed).toBe(true);
+    expect(me3Json.holiday.year).toBe(2026);
+    await waitSceneReady(page);
+    await page.locator('#enterBtn').click();
+
+    // Verify server enforces 409 ALREADY_CLAIMED using the exact same browser cookie jar
+    const dupRes = await page.request.post(`${xmasServer.baseUrl}/api/holiday/gift/claim`, {
+      data: {},
+      headers: { Origin: xmasServer.baseUrl },
+    });
+    expect(dupRes.status()).toBe(409);
+    const dupBody = (await dupRes.json()) as { code?: string };
+    expect(dupBody.code).toBe('ALREADY_CLAIMED');
+
+    // Clicking already-opened gift box in UI shows calm toast without fireworks or console error
+    const reclickPt = await findPickPoint(page, ['annual-gift'], giftViews, {
+      step: 12,
+      yMin: 80,
+      yMax: 520,
+    });
+    await lockOrbitView(page, reclickPt.view);
+    await page.mouse.click(reclickPt.x, reclickPt.y);
+    await expect(page.locator('.toast-text')).toContainText('今年已经拆过圣诞限定礼盒啦');
+    await expect(page.locator('#cardPopup')).toBeHidden();
+
+    // Place a new ornament on 12/25 -> authoritative holidayYear=2026 & visible on ornament card
+    const quizCfg = JSON.parse(fs.readFileSync(QUIZ_EXAMPLE_PATH, 'utf8')) as QuizExampleConfig;
+    const answers: Record<string, string> = {};
+    for (const q of quizCfg.questions) answers[q.id] = q.answer;
+
+    const placed = await page.evaluate(async (ans) => {
+      const qr = await fetch('/api/quiz/submit', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ answers: ans }),
+      });
+      if (!qr.ok) throw new Error(`quiz failed: ${qr.status}`);
+      const or = await fetch('/api/ornaments', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'ball',
+          color: 'gold',
+          theta: 1.07,
+          height: 0.48,
+          radius: 1.06,
+          anonymous: false,
+          name: '圣诞访客',
+        }),
+      });
+      if (!or.ok) throw new Error(`ornament failed: ${or.status}`);
+      return (await or.json()) as { ornament: { id: string; holidayYear?: number } };
+    }, answers);
+    expect(placed.ornament.holidayYear).toBe(2026);
+
+    // Wait for SSE/snapshot to mount the new ornament, then click it in 3D canvas
+    await page.waitForFunction(
+      () => {
+        const w = window as unknown as { __xtree?: { scene?: { ornamentCount?: number } | null } };
+        return (w.__xtree?.scene?.ornamentCount ?? 0) >= 2;
+      },
+      { timeout: 15_000 },
+    );
+
+    const ornPt = await findPickPoint(
+      page,
+      ['ornament'],
+      [
+        { az: 0.5, pol: 1.32, dist: 12.5 },
+        { az: 0.5, pol: 1.24, dist: 10.5 },
+      ],
+      { step: 10, yMin: 90, yMax: 500 },
+    );
+    // Ensure we hit the newly placed ornament specifically if possible
+    const clickedTarget = await page.evaluate(
+      async ({ targetId }) => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: {
+              setAutoRotate: (on: boolean) => void;
+              orbit: {
+                azimuth: number;
+                tAz: number;
+                polar: number;
+                tPol: number;
+                dist: number;
+                tDist: number;
+              };
+              pickClient: (x: number, y: number) => { kind: string; id?: string };
+            } | null;
+          };
+        };
+        const sc = w.__xtree?.scene;
+        if (!sc) return null;
+        sc.setAutoRotate(false);
+        sc.orbit.azimuth = 0.5;
+        sc.orbit.tAz = 0.5;
+        sc.orbit.polar = 1.26;
+        sc.orbit.tPol = 1.26;
+        sc.orbit.dist = 11.5;
+        sc.orbit.tDist = 11.5;
+        for (let f = 0; f < 3; f++) {
+          await new Promise<void>((r) => requestAnimationFrame(() => r()));
+        }
+        for (let y = 90; y <= 500; y += 8) {
+          for (let x = 24; x <= 336; x += 8) {
+            const hit = sc.pickClient(x, y);
+            if (hit.kind === 'ornament' && hit.id === targetId) return { x, y };
+          }
+        }
+        return null;
+      },
+      { targetId: placed.ornament.id },
+    );
+    const tapPt = clickedTarget ?? ornPt;
+    await page.mouse.click(tapPt.x, tapPt.y);
+    await expect(page.locator('#cardPopup')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#cardHolidayBadge')).toContainText('✦ 2026 圣诞日');
+    await page.locator('#cardClose').click();
+    await expect(page.locator('#cardPopup')).toBeHidden();
+
+    // Open #eggPanel: regular #eggList .egg-row strictly 13, #holidayStampList shows earned stamps, no overflow
+    await page.locator('#eggPill').click();
+    await expect(page.locator('#eggPanel')).toBeVisible();
+    await expect(page.locator('#eggList .egg-row')).toHaveCount(13);
+    await expect(page.locator('#holidayStampList .stamp-row')).toHaveCount(3);
+    await expect(page.locator('#holidayStampList [data-stamp-key="xmas_card"].got')).toBeVisible();
+    await expect(page.locator('#holidayStampList [data-stamp-key="xmas_gift"].got')).toBeVisible();
+
+    // Scroll #eggPanel to the bottom so the holiday stamps section is clearly visible in mobile shot
+    const eggOverflow = await page.evaluate(() => {
+      const panel = document.getElementById('eggPanel');
+      if (panel) panel.scrollTop = panel.scrollHeight;
+      return {
+        docOverflow: document.documentElement.scrollWidth - window.innerWidth,
+        panelOverflow: panel ? panel.scrollWidth - panel.clientWidth : 0,
+      };
+    });
+    expect(eggOverflow.docOverflow).toBeLessThanOrEqual(1);
+    expect(eggOverflow.panelOverflow).toBeLessThanOrEqual(1);
+
+    if (KEEP_TEST_SHOTS && t5Shots) {
+      await page.waitForTimeout(450);
+      await page.screenshot({
+        path: path.join(t5Shots.dir, 'eggs-holiday-stamps-360x640.png'),
+        fullPage: false,
+      });
+    }
+
+    expect(blobRequests).toEqual([]);
+    expect(externalRequests).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await mobileCtx.close();
+    await xmasServer.stop();
   }
 });

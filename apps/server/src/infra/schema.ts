@@ -1,4 +1,4 @@
-import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 export const ornaments = sqliteTable(
   'ornaments',
@@ -16,6 +16,7 @@ export const ornaments = sqliteTable(
     system: integer('system', { mode: 'boolean' }).notNull().default(false),
     blessing: text('blessing'),
     photoFile: text('photo_file'),
+    holidayYear: integer('holiday_year'),
     createdAt: text('created_at').notNull(),
   },
   (table) => [index('ornaments_device_hash_idx').on(table.deviceHash)],
@@ -73,4 +74,16 @@ export const adminSessions = sqliteTable(
     userAgent: text('user_agent'),
   },
   (table) => [index('admin_sessions_expires_at_idx').on(table.expiresAt)],
+);
+
+export const annualGiftClaims = sqliteTable(
+  'annual_gift_claims',
+  {
+    id: text('id').primaryKey(),
+    deviceHash: text('device_hash').notNull(),
+    year: integer('year').notNull(),
+    rewardId: text('reward_id').notNull(),
+    claimedAt: text('claimed_at').notNull(),
+  },
+  (table) => [uniqueIndex('annual_gift_claims_device_year_uidx').on(table.deviceHash, table.year)],
 );

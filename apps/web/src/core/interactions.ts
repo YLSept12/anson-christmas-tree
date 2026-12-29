@@ -10,12 +10,14 @@ import {
 import { attachCanvasGestures } from './gestures.js';
 import {
   activeSheet,
+  claimAnnualGiftAction,
   cleanMode,
   clearAutoRotateTimer,
   closeSheet,
   entered,
   exitPhotoMode,
   findEgg,
+  getEffectiveHolidayContext,
   isCabinFocusing,
   openSheet,
   ornamentsMap,
@@ -29,6 +31,7 @@ import {
   treeLightMode,
   triggerMascot,
   uiTick,
+  unlockHolidayStamp,
   visitorMe,
 } from './store.js';
 
@@ -60,6 +63,8 @@ export function openOrnamentCard(id: string): void {
   const meta = `${colorLabel}${typeLabel}${when ? ` · ${when} 挂上` : ''}`;
   const typeIcon = isPhoto ? 'photo' : ornament.type;
   const photoUrl = isPhoto ? ornament.photoUrl : undefined;
+  const holidayBadge =
+    typeof ornament.holidayYear === 'number' ? `✦ ${ornament.holidayYear} 圣诞日` : undefined;
 
   if (ornament.system) {
     showCard({
@@ -68,6 +73,7 @@ export function openOrnamentCard(id: string): void {
       author: '— 圣诞老人',
       badge: '圣诞老人挂的',
       meta,
+      ...(holidayBadge ? { holidayBadge } : {}),
       ...(photoUrl ? { photoUrl } : {}),
     });
   } else if (typeof ornament.score === 'number') {
@@ -77,6 +83,7 @@ export function openOrnamentCard(id: string): void {
       author: `挂在${TIER_LABELS_BY_SCORE[ornament.score] ?? '树上'} · 想说的话在信箱里`,
       badge: `${who} · 答对 ${ornament.score} 题`,
       meta,
+      ...(holidayBadge ? { holidayBadge } : {}),
       ...(photoUrl ? { photoUrl } : {}),
     });
   } else {
@@ -86,6 +93,7 @@ export function openOrnamentCard(id: string): void {
       author: '圣诞快乐！',
       badge: `${who} 挂的`,
       meta,
+      ...(holidayBadge ? { holidayBadge } : {}),
       ...(photoUrl ? { photoUrl } : {}),
     });
   }
@@ -243,12 +251,21 @@ export function attachSceneInteractions(
         if (!claim.claimed) break;
         if (claim.mode === 'holiday') {
           const clock = getFestivalClock();
+          const holiday = getEffectiveHolidayContext();
           const moonName = claim.moonPhaseLabel || '冬夜明月';
+          const isEve = (holiday.ready ? holiday.phase : clock.phase) === 'christmas_eve';
+          if (isEve) {
+            unlockHolidayStamp('eve_santa', holiday.ready ? holiday.year : clock.year, {
+              persist: !holiday.isPreview,
+            });
+          }
           showCard({
             icon: 'santa',
+            ...(isEve ? { holidayBadge: `✦ ${clock.targetYear} 平安夜` } : {}),
             badge: `${clock.targetYear} 年 · ${moonName}之夜`,
             text: `${clock.targetYear} 年的${moonName}之夜，被你抓到啦！今晚的圣诞礼物已悄悄放进树下，圣诞快乐！`,
             author: '— 圣诞老人',
+            ...(isEve ? { meta: '已点亮圣诞限定印章 · 平安夜雪橇' } : {}),
           });
         } else {
           showCard({
@@ -274,6 +291,9 @@ export function attachSceneInteractions(
       case 'gift':
         if (hit.index !== undefined) scene.hopGift(hit.index);
         uiTick(81, 0.12);
+        break;
+      case 'annual-gift':
+        void claimAnnualGiftAction();
         break;
       case 'streetlamp': {
         const labels = ['灯效 · 暖金星芒', '灯效 · 金色流光', '灯效 · 复古彩灯'] as const;

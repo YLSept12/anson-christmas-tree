@@ -68,6 +68,9 @@ export function OrnamentsTab({ items, onDelete }: OrnamentsTabProps) {
                 {typeof item.score === 'number' ? (
                   <span class="tag tag-gold">{item.score} 题</span>
                 ) : null}
+                {typeof item.holidayYear === 'number' ? (
+                  <span class="tag tag-gold">✦ {item.holidayYear} 圣诞日</span>
+                ) : null}
               </div>
               {isConfirming ? (
                 <div class="row-actions">
