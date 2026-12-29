@@ -3,10 +3,14 @@ import {
   type DayPeriod,
   type FestivalClockState,
   type FestivalPhase,
+  type WeatherKind,
+  type WeatherMode,
   getDayNightState,
   getFestivalClockState,
   getTimeOfDayHour,
   parseSimTimeParam,
+  parseWeatherParam,
+  resolveDailyWeather,
 } from '@anson-tree/shared';
 import { signal } from '@preact/signals';
 
@@ -22,11 +26,14 @@ export interface ClockSnapshot {
   readonly simActive: boolean;
   readonly localHour: number;
   readonly dayPeriod: DayPeriod;
+  readonly weatherMode: WeatherMode;
+  readonly weatherKind: WeatherKind;
 }
 
 export interface ClockSyncResult {
   readonly simChanged: boolean;
   readonly simActivated: boolean;
+  readonly weatherChanged: boolean;
 }
 
 function readSimTimeFromLocation(): number | null {
@@ -38,11 +45,22 @@ function readSimTimeFromLocation(): number | null {
   }
 }
 
+function readWeatherFromLocation(): WeatherKind | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return parseWeatherParam(new URLSearchParams(window.location.search).get('weather'));
+  } catch {
+    return null;
+  }
+}
+
 const rawSimTimeMs = readSimTimeFromLocation();
+const rawWeatherParam = readWeatherFromLocation();
 let serverOffsetMs = 0;
 let simActive = Boolean(import.meta.env.DEV && rawSimTimeMs !== null);
 let simBaseMs = simActive && rawSimTimeMs !== null ? rawSimTimeMs : 0;
 let simAnchorPerf = simActive && typeof performance !== 'undefined' ? performance.now() : 0;
+let weatherOverrideActive = Boolean(import.meta.env.DEV && rawWeatherParam !== null);
 
 export function getNowMs(): number {
   if (simActive) {
@@ -63,9 +81,21 @@ export function getAutoDayNightState(): DayNightState {
   return getDayNightState(getAutoTimeHour());
 }
 
+export function getWeatherOverride(): WeatherKind | null {
+  return weatherOverrideActive ? rawWeatherParam : null;
+}
+
+export function getEffectiveWeather(): { readonly mode: WeatherMode; readonly kind: WeatherKind } {
+  if (weatherOverrideActive && rawWeatherParam !== null) {
+    return { mode: rawWeatherParam, kind: rawWeatherParam };
+  }
+  return { mode: 'auto', kind: resolveDailyWeather(getFestivalClock().dateKey) };
+}
+
 export const festivalClock = signal<FestivalClockState>(getFestivalClock());
 export const dayNightClock = signal<DayNightState>(getAutoDayNightState());
 export const clockSimActive = signal<boolean>(simActive);
+export const weatherPreviewActive = signal<boolean>(weatherOverrideActive);
 
 export function refreshClock(): FestivalClockState {
   const next = getFestivalClock();
@@ -73,18 +103,20 @@ export function refreshClock(): FestivalClockState {
   festivalClock.value = next;
   dayNightClock.value = nextDayNight;
   clockSimActive.value = simActive;
+  weatherPreviewActive.value = weatherOverrideActive;
   return next;
 }
 
 /**
  * Calibrate client clock offset from authoritative server time and gate `?simTime=`
- * behind dev mode or server-verified preview permission (admin / ALLOW_SIM_TIME).
+ * and `?weather=` behind dev mode or server-verified preview permission (admin / ALLOW_SIM_TIME).
  */
 export function syncClockFromServer(serverNowMs: number, allowSimTime: boolean): ClockSyncResult {
   if (Number.isFinite(serverNowMs)) {
     serverOffsetMs = serverNowMs - Date.now();
   }
   const prevSim = simActive;
+  const prevWeather = weatherOverrideActive;
   const canSim = Boolean(import.meta.env.DEV || allowSimTime);
   if (rawSimTimeMs !== null && canSim) {
     if (!simActive) {
@@ -95,16 +127,19 @@ export function syncClockFromServer(serverNowMs: number, allowSimTime: boolean):
   } else {
     simActive = false;
   }
+  weatherOverrideActive = Boolean(rawWeatherParam !== null && canSim);
   refreshClock();
   return {
     simChanged: prevSim !== simActive,
     simActivated: !prevSim && simActive,
+    weatherChanged: prevWeather !== weatherOverrideActive,
   };
 }
 
 export function getClockSnapshot(): ClockSnapshot {
   const state = getFestivalClock();
   const dn = getAutoDayNightState();
+  const weather = getEffectiveWeather();
   return {
     nowMs: state.nowMs,
     phase: state.phase,
@@ -117,6 +152,8 @@ export function getClockSnapshot(): ClockSnapshot {
     simActive,
     localHour: dn.hour,
     dayPeriod: dn.period,
+    weatherMode: weather.mode,
+    weatherKind: weather.kind,
   };
 }
 

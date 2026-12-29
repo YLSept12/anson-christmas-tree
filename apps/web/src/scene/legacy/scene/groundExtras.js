@@ -446,10 +446,14 @@ function buildIcePond(ctx) {
   const reedMat = new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     vertexColors: true,
-    uniforms: { uTime: pondMat.uniforms.uTime },
+    uniforms: {
+      uTime: pondMat.uniforms.uTime,
+      uWind: { value: new THREE.Vector2(0, 0) },
+    },
     vertexShader: /* glsl */`
       attribute float aTip;
       uniform float uTime;
+      uniform vec2 uWind;
       varying vec3 vColor;
       varying float vTip;
       void main(){
@@ -457,8 +461,9 @@ function buildIcePond(ctx) {
         vTip = aTip;
         vec3 p = position;
         float sway = sin(uTime * 1.45 + p.x * 2.2 + p.z * 1.7) * 0.036 + cos(uTime * 2.6 + p.z * 3.1) * 0.012;
-        p.x += sway * aTip * aTip;
-        p.z += sway * 0.45 * aTip * aTip;
+        float bend = aTip * aTip;
+        p.x += (sway + uWind.x * 0.085) * bend;
+        p.z += (sway * 0.45 + uWind.y * 0.085) * bend;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
       }
     `,
@@ -472,6 +477,7 @@ function buildIcePond(ctx) {
       }
     `,
   });
+  ctx.reedUniforms = reedMat.uniforms;
   const reedMesh = new THREE.Mesh(reedGeo, reedMat);
   reedMesh.name = 'pond-reeds';
   reedMesh.frustumCulled = false;
@@ -816,8 +822,13 @@ function buildRightClearingVignette(ctx) {
   benchGroup.add(robinGroup);
   ctx.robinGroup = robinGroup;
   ctx.robinHit = robinHit;
+  ctx.robinBasePos = { x: 0.46, y: 0.892, z: -0.320 };
+  ctx.robinAltPos = { x: -0.56, y: 0.922, z: -0.320 };
   ctx.robinBaseY = 0.892;
   ctx.robinBaseRotY = -0.58;
+  ctx.robinAltRotY = 0.65;
+  ctx.robinPerch = 'default';
+  ctx.robinFlight = { state: 'perched', startT: -10, stayUntil: -10 };
   ctx.robinHopT = -10;
   ctx.robinHead = null;
   ctx.robinWingL = null;
@@ -1403,6 +1414,125 @@ export function animateAnnualGift(ctx, t) {
     if (ctx.annualGiftHaloOuter) {
       ctx.annualGiftHaloOuter.material.opacity = 0.1 + breath * 0.07;
       ctx.annualGiftHaloOuter.scale.setScalar(1.8 + breath * 0.24);
+    }
+  }
+}
+
+const ROBIN_FLY_OUT_DUR = 0.95;
+const ROBIN_STAY_ALT_DUR = 6.0;
+const ROBIN_FLY_BACK_DUR = 1.05;
+
+/**
+ * Startles the perched bench robin (called when the signpost owl hoots):
+ * the robin flutters in a smooth arc to the opposite end of the bench backrest,
+ * pauses for a few seconds, then gracefully glides back to its original spot.
+ */
+export function startleRobin(ctx) {
+  if (!ctx.robinGroup || !ctx.robinFlight) return false;
+  const now = ctx.elapsed;
+  const fl = ctx.robinFlight;
+  if (fl.state === 'perched' || fl.state === 'flying_back') {
+    fl.state = 'flying_to_alt';
+    fl.startT = now;
+    fl.stayUntil = now + ROBIN_FLY_OUT_DUR + ROBIN_STAY_ALT_DUR;
+    ctx.robinPerch = 'alt';
+    return true;
+  }
+  if (fl.state === 'perched_alt') {
+    fl.stayUntil = Math.max(fl.stayUntil, now + 4.5);
+    ctx.robinHopT = now;
+    return true;
+  }
+  return false;
+}
+
+export function animateRobin(ctx, t) {
+  if (!ctx.robinGroup) return;
+  const fl = ctx.robinFlight || { state: 'perched', startT: -10, stayUntil: -10 };
+  const basePos = ctx.robinBasePos || { x: 0.46, y: 0.892, z: -0.32 };
+  const altPos = ctx.robinAltPos || { x: -0.56, y: 0.922, z: -0.32 };
+  const baseRot = ctx.robinBaseRotY == null ? -0.58 : ctx.robinBaseRotY;
+  const altRot = ctx.robinAltRotY == null ? 0.65 : ctx.robinAltRotY;
+
+  if (fl.state === 'flying_to_alt') {
+    const u = Math.min(1, Math.max(0, (t - fl.startT) / ROBIN_FLY_OUT_DUR));
+    const ease = u * u * (3 - 2 * u);
+    const arc = Math.sin(u * Math.PI) * 0.52;
+    ctx.robinGroup.position.set(
+      basePos.x + (altPos.x - basePos.x) * ease,
+      basePos.y + (altPos.y - basePos.y) * ease + arc,
+      basePos.z + (altPos.z - basePos.z) * ease + Math.sin(u * Math.PI) * 0.14,
+    );
+    ctx.robinGroup.rotation.y = -Math.PI * 0.52 * (1 - ease * 0.35) + altRot * (ease * 0.35);
+    ctx.robinGroup.rotation.x = Math.sin(u * Math.PI) * 0.22;
+    const flap = Math.sin(u * Math.PI * 14) * 0.95 + 0.55;
+    if (ctx.robinWingL) ctx.robinWingL.rotation.z = flap;
+    if (ctx.robinWingR) ctx.robinWingR.rotation.z = -flap;
+    if (u >= 1) {
+      fl.state = 'perched_alt';
+      fl.stayUntil = t + ROBIN_STAY_ALT_DUR;
+      ctx.robinPerch = 'alt';
+      ctx.robinGroup.rotation.x = 0;
+    }
+    return;
+  }
+
+  if (fl.state === 'flying_back') {
+    const u = Math.min(1, Math.max(0, (t - fl.startT) / ROBIN_FLY_BACK_DUR));
+    const ease = u * u * (3 - 2 * u);
+    const arc = Math.sin(u * Math.PI) * 0.48;
+    ctx.robinGroup.position.set(
+      altPos.x + (basePos.x - altPos.x) * ease,
+      altPos.y + (basePos.y - altPos.y) * ease + arc,
+      altPos.z + (basePos.z - altPos.z) * ease + Math.sin(u * Math.PI) * 0.12,
+    );
+    ctx.robinGroup.rotation.y = Math.PI * 0.48 * (1 - ease * 0.4) + baseRot * (ease * 0.4);
+    ctx.robinGroup.rotation.x = Math.sin(u * Math.PI) * 0.18;
+    const flap = Math.sin(u * Math.PI * 14) * 0.9 + 0.5;
+    if (ctx.robinWingL) ctx.robinWingL.rotation.z = flap;
+    if (ctx.robinWingR) ctx.robinWingR.rotation.z = -flap;
+    if (u >= 1) {
+      fl.state = 'perched';
+      ctx.robinPerch = 'default';
+      ctx.robinGroup.rotation.x = 0;
+    }
+    return;
+  }
+
+  if (fl.state === 'perched_alt' && t >= fl.stayUntil) {
+    fl.state = 'flying_back';
+    fl.startT = t;
+    return;
+  }
+
+  const isAlt = fl.state === 'perched_alt';
+  const anchor = isAlt ? altPos : basePos;
+  const rotAnchor = isAlt ? altRot : baseRot;
+  const rage = t - (ctx.robinHopT == null ? -10 : ctx.robinHopT);
+
+  ctx.robinGroup.rotation.x = 0;
+  if (rage >= 0 && rage < 0.85) {
+    const u = rage / 0.85;
+    ctx.robinGroup.position.set(
+      anchor.x,
+      anchor.y + Math.abs(Math.sin(u * Math.PI * 2)) * 0.16 * (1 - u * 0.35),
+      anchor.z,
+    );
+    ctx.robinGroup.rotation.y = rotAnchor + Math.sin(u * Math.PI * 2) * 0.32;
+    const flap = Math.sin(u * Math.PI * 10) * 0.85 + 0.55;
+    if (ctx.robinWingL) ctx.robinWingL.rotation.z = flap;
+    if (ctx.robinWingR) ctx.robinWingR.rotation.z = -flap;
+    if (ctx.robinHead) ctx.robinHead.rotation.z = Math.sin(u * Math.PI * 4) * 0.18;
+  } else {
+    ctx.robinGroup.position.set(anchor.x, anchor.y, anchor.z);
+    ctx.robinGroup.rotation.y = rotAnchor;
+    if (ctx.robinWingL) ctx.robinWingL.rotation.z = 0;
+    if (ctx.robinWingR) ctx.robinWingR.rotation.z = 0;
+    if (ctx.robinHead) {
+      const tiltWin = t % 5.4;
+      const tilt = tiltWin > 4.2 ? Math.sin(((tiltWin - 4.2) / 1.2) * Math.PI) * 0.22 : 0;
+      ctx.robinHead.rotation.z = tilt;
+      ctx.robinHead.rotation.y = Math.sin(t * 0.7) * 0.16;
     }
   }
 }

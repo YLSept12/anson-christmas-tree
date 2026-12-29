@@ -125,6 +125,7 @@ export function attachSceneInteractions(
   let moonTapAt = 0;
   let signTaps = 0;
   let signTapTimer: ReturnType<typeof setTimeout> | null = null;
+  let owlRobinTimer: ReturnType<typeof setTimeout> | null = null;
   let lastSkyTapAt = 0;
   let keyBuffer = '';
   let lastShake = 0;
@@ -133,8 +134,10 @@ export function attachSceneInteractions(
   const clearLocalTimers = (): void => {
     if (starTapTimer !== null) clearTimeout(starTapTimer);
     if (signTapTimer !== null) clearTimeout(signTapTimer);
+    if (owlRobinTimer !== null) clearTimeout(owlRobinTimer);
     starTapTimer = null;
     signTapTimer = null;
+    owlRobinTimer = null;
   };
   signal.addEventListener('abort', clearLocalTimers, { once: true });
 
@@ -314,6 +317,20 @@ export function attachSceneInteractions(
         scene.triggerRobinHop();
         music.playRobinChirp();
         break;
+      case 'owl': {
+        const hooted = scene.triggerOwlTap();
+        if (hooted) {
+          music.playOwlHoot();
+          if (owlRobinTimer !== null) clearTimeout(owlRobinTimer);
+          owlRobinTimer = setTimeout(() => {
+            owlRobinTimer = null;
+            if (!signal.aborted && !scene.disposed) {
+              music.playRobinChirp();
+            }
+          }, 150);
+        }
+        break;
+      }
       case 'chimney':
         scene.triggerChimneyEmbers();
         music.playHearthCrackle();

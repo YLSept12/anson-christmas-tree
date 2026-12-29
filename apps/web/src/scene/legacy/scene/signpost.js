@@ -99,9 +99,9 @@ export function buildSignpost(sc) {
   face.rotation.z = tilt;
   g.add(face);
 
-  const hit = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.95, 0.42),
+  const hit = new THREE.Mesh(new THREE.BoxGeometry(1.64, 0.76, 0.42),
     new THREE.MeshBasicMaterial({ visible: false }));
-  hit.position.set(0, 1.08, 0.08);
+  hit.position.set(0, 0.99, 0.08);
   hit.name = 'sign-hit';
   g.add(hit);
   sc.signHit = hit;
@@ -131,8 +131,8 @@ export function buildSignpost(sc) {
         registerEnvMaterial(o.material);
       }
     });
-    // Dispose old GeoBucket fallback meshes while keeping painted canvas face & hit box
-    const oldParts = g.children.filter((ch) => ch !== face && ch !== hit);
+    // Dispose old GeoBucket fallback meshes while keeping painted canvas face, hit box & perched owl
+    const oldParts = g.children.filter((ch) => ch !== face && ch !== hit && ch.name !== 'owl');
     oldParts.forEach((ch) => {
       g.remove(ch);
       disposeObjectGeometries(ch);

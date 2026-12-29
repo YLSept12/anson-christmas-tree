@@ -5,6 +5,7 @@ import {
   type ClockSnapshot,
   getAutoTimeHour,
   getClockSnapshot,
+  getEffectiveWeather,
   getFestivalClock,
   getNowMs,
   startClockSync,
@@ -59,6 +60,7 @@ const initialTheme = loadThemeId();
 const initialSnow = loadSnowLevel();
 const initialTimeMode = loadTimeMode();
 const initialHour = resolveEffectiveHour(initialTimeMode, getAutoTimeHour());
+const initialWeather = getEffectiveWeather();
 applyThemeCss(themeById(initialTheme));
 
 const music = new MusicEngine();
@@ -90,6 +92,8 @@ if (canvas) {
       snowLevel: initialSnow,
       timeMode: initialTimeMode,
       hour: initialHour,
+      weatherMode: initialWeather.mode,
+      weatherKind: initialWeather.kind,
       moonDateMs: getNowMs(),
       isHolidayWindow: getFestivalClock().isHolidayWindow,
       startEntryMode: true,

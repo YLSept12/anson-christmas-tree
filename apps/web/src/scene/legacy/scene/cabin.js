@@ -648,6 +648,43 @@ export function buildCabin(ctx) {
     ctx.smoke.push({ sprite: s, phase: i / smokeCount });
   }
 
+  // Pooled melt-water droplets under front eave / porch icicles (active only in 'calm' weather)
+  const dripOrigins = [
+    [-1.48, eaveY - 0.16, eaveZ + 0.14],
+    [1.36, eaveY - 0.18, eaveZ + 0.14],
+    [-0.48, 1.94, D / 2 + 0.87],
+    [0.44, 1.92, D / 2 + 0.87],
+  ];
+  const dripCount = ctx.quality === 'saver' ? 2 : 4;
+  const dripGeo = new THREE.SphereGeometry(0.022, 6, 5);
+  const dripMat = new THREE.MeshBasicMaterial({
+    color: 0xdcf1ff,
+    transparent: true,
+    opacity: 0.82,
+    depthWrite: false,
+  });
+  ctx.icicleDrips = [];
+  for (let i = 0; i < dripCount; i++) {
+    const [dx, dy, dz] = dripOrigins[i];
+    const drop = new THREE.Mesh(dripGeo, dripMat);
+    drop.name = `icicle-drip-${i}`;
+    drop.position.set(dx, dy, dz);
+    drop.scale.set(0.75, 1.45, 0.75);
+    drop.visible = false;
+    drop.renderOrder = 4;
+    cabin.add(drop);
+    ctx.icicleDrips.push({
+      mesh: drop,
+      ox: dx,
+      oy: dy,
+      oz: dz,
+      active: false,
+      age: 0,
+      cooldown: 1.2 + i * 2.1,
+      seed: i * 1.73 + 0.5,
+    });
+  }
+
   // Asynchronously swap procedural cabin snow and icicles for the Blender-sculpted GLB.
   ctx.cabinSnowAssetLoaded = false;
   loadGLB(ASSET_URLS.t7Sculpted).then((gltf) => {
@@ -770,4 +807,56 @@ export function buildCabin(ctx) {
     }
     ctx.cabinPropsAssetLoaded = true;
   });
+}
+
+/**
+ * Updates pooled icicle melt droplets (zero per-frame allocations).
+ * Only spawns new droplets when dripRate > 0.1 (calm / snow-stop weather).
+ */
+export function updateIcicleDrips(ctx, dt, dripRate) {
+  const drips = ctx.icicleDrips;
+  if (!drips || !drips.length) return;
+  const allowSpawn = dripRate > 0.1;
+  const saverSlow = ctx.quality === 'saver' ? 1.55 : 1.0;
+
+  for (let i = 0; i < drips.length; i++) {
+    const d = drips[i];
+    if (!d.active) {
+      if (!allowSpawn) {
+        if (d.mesh.visible) d.mesh.visible = false;
+        continue;
+      }
+      d.cooldown -= dt * dripRate;
+      if (d.cooldown <= 0) {
+        d.active = true;
+        d.age = 0;
+        d.mesh.position.set(d.ox, d.oy, d.oz);
+        d.mesh.scale.set(0.35, 0.55, 0.35);
+        d.mesh.visible = true;
+      }
+      continue;
+    }
+
+    d.age += dt;
+    if (d.age < 0.34) {
+      // Swell gently at the icicle tip before detaching
+      const g = d.age / 0.34;
+      const sx = 0.4 + g * 0.42;
+      const sy = 0.65 + g * 0.95;
+      d.mesh.position.set(d.ox, d.oy - g * 0.035, d.oz);
+      d.mesh.scale.set(sx, sy, sx);
+    } else {
+      const fallT = d.age - 0.34;
+      const y = d.oy - 0.035 - 0.5 * 5.6 * fallT * fallT;
+      if (y <= 0.08) {
+        d.active = false;
+        d.mesh.visible = false;
+        d.seed = (d.seed * 3.17 + 1.13) % 7.0;
+        d.cooldown = (3.4 + d.seed * 0.75) * saverSlow;
+      } else {
+        d.mesh.position.set(d.ox, y, d.oz);
+        d.mesh.scale.set(0.65, 1.85, 0.65);
+      }
+    }
+  }
 }

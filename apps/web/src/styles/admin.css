@@ -486,6 +486,45 @@ textarea:focus {
   white-space: nowrap;
 }
 
+.preview-sub {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(247, 234, 210, 0.14);
+}
+
+.preview-sub-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--mist);
+}
+
+.preview-sub-head .ic {
+  color: var(--gold-300);
+}
+
+.preview-weather-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.preview-weather-btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 6px;
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .preview-weather-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 .passkey-list {
   display: flex;
   flex-direction: column;

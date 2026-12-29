@@ -6,7 +6,12 @@ import type {
   SantaMode,
   SantaPhase,
   TimeOfDayMode,
+  WeatherKind,
+  WeatherMode,
 } from '@anson-tree/shared';
+
+export type OwlState = 'idle' | 'dozing' | 'active' | 'hoot';
+export type RobinPerch = 'default' | 'alt';
 
 export type ThemeId = 'emerald' | 'aurora' | 'champagne' | 'rose';
 export type QualityTier = 'high' | 'balanced' | 'saver';
@@ -30,6 +35,7 @@ export type ScenePickKind =
   | 'streetlamp'
   | 'cocoa'
   | 'robin'
+  | 'owl'
   | 'chimney'
   | 'sky';
 
@@ -73,11 +79,19 @@ export interface SceneMountOptions {
   readonly snowLevel?: SnowLevel;
   readonly timeMode?: TimeOfDayMode;
   readonly hour?: number;
+  readonly weatherMode?: WeatherMode;
+  readonly weatherKind?: WeatherKind;
   readonly moonDateMs?: number;
   readonly isHolidayWindow?: boolean;
   readonly startEntryMode?: boolean;
   readonly onLowFps?: (currentQuality: QualityTier) => void;
   readonly onSantaEvent?: (event: SceneSantaEvent) => void;
+}
+
+export interface SceneWeatherOptions {
+  readonly mode: WeatherMode;
+  readonly kind: WeatherKind;
+  readonly instant?: boolean;
 }
 
 export interface SceneTimeOfDayOptions {
@@ -126,6 +140,16 @@ export interface SceneDebugSnapshot {
   readonly moonVisibility: number;
   readonly annualGiftVisible: boolean;
   readonly annualGiftClaimed: boolean;
+  readonly weatherMode: WeatherMode;
+  readonly weatherKind: WeatherKind;
+  readonly windStrength: number;
+  readonly windAngleRad: number;
+  readonly fogDensity: number;
+  readonly starOpacity: number;
+  readonly snowWeatherOpacity: number;
+  readonly owlLoaded: boolean;
+  readonly owlState: OwlState;
+  readonly robinPerch: RobinPerch;
   readonly shootingBounds: {
     readonly startY: number;
     readonly endY: number;
@@ -168,6 +192,8 @@ export interface SceneFacade {
   // Atmosphere, theme & quality
   setTheme(id: ThemeId, options?: { instant?: boolean }): ThemeId;
   setTimeOfDay(options: SceneTimeOfDayOptions): void;
+  setWeather(options: SceneWeatherOptions): void;
+  setPointerNdc(ndcX: number, ndcY: number): void;
   setSnowLevel(level: SnowLevel): SnowLevel;
   setCandleMode(on: boolean): void;
   setTreeLightMode(mode: TreeLightMode): TreeLightMode;
@@ -213,6 +239,7 @@ export interface SceneFacade {
   triggerStreetlampPulse(): boolean;
   triggerCocoaSteam(): boolean;
   triggerRobinHop(): boolean;
+  triggerOwlTap(): boolean;
   triggerChimneyEmbers(): boolean;
   triggerCabinDoorFeedback(): void;
   triggerCabinWindowFeedback(): void;

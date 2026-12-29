@@ -1,6 +1,5 @@
-// Snowfall. One draw call, zero per-frame CPU work: the fall is computed in
-// the vertex shader. Size and speed are per-flake, so perspective gives us
-// near/far depth layering for free (big close flakes drift faster).
+// Snowfall. One draw call per layer, zero per-frame CPU work: the fall and unified
+// wind drift are computed in the vertex shader with seamless volume wrapping.
 import * as THREE from 'three';
 import { dotTexture, flakeTexture } from './textures.js';
 
@@ -29,10 +28,14 @@ function layer(ctx, { count, radius, minSize, maxSize, minSpeed, maxSpeed, map, 
   geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
   const uniforms = {
     uTime: { value: 0 }, uFall: { value: 0 }, uHeight: { value: HEIGHT },
+    uRadius: { value: radius },
+    uWind: { value: new THREE.Vector2(0, 0) },
+    uWindOffset: { value: new THREE.Vector2(0, 0) },
     uPxPerUnit: { value: 1500 },
     uMaxPx: { value: maxPx },
     uNearFade: { value: nearFade },
     uOpacity: { value: opacity }, uBaseOpacity: { value: opacity },
+    uWeatherOpacity: { value: 1.0 },
     uMap: { value: map },
   };
   const mat = new THREE.ShaderMaterial({
@@ -40,15 +43,21 @@ function layer(ctx, { count, radius, minSize, maxSize, minSpeed, maxSpeed, map, 
     blending: blending || THREE.NormalBlending,
     vertexShader: `
       attribute float aSpeed; attribute float aPhase; attribute float aSize;
-      uniform float uTime; uniform float uFall; uniform float uHeight; uniform float uPxPerUnit;
-      uniform float uMaxPx; uniform float uNearFade;
+      uniform float uTime; uniform float uFall; uniform float uHeight; uniform float uRadius;
+      uniform vec2 uWind; uniform vec2 uWindOffset;
+      uniform float uPxPerUnit; uniform float uMaxPx; uniform float uNearFade;
       varying float vAlpha;
       void main(){
         vec3 p = position;
         float fall = mod(p.y - uFall * aSpeed, uHeight);
+        float span = uRadius * 2.0;
+        float fallDist = uHeight - fall;
+        float swayX = sin(uTime * 0.33 + aPhase) * 0.38 + sin(uTime * 0.11 + aPhase * 2.0) * 0.55;
+        float swayZ = cos(uTime * 0.27 + aPhase * 1.7) * 0.38;
+        float driftScale = 0.65 + 0.55 * aSpeed;
         p.y = fall;
-        p.x += sin(uTime * 0.33 + aPhase) * 0.38 + sin(uTime * 0.11 + aPhase * 2.0) * 0.55;
-        p.z += cos(uTime * 0.27 + aPhase * 1.7) * 0.38;
+        p.x = mod(p.x + swayX + uWindOffset.x * driftScale + uWind.x * fallDist * 0.22 + uRadius, span) - uRadius;
+        p.z = mod(p.z + swayZ + uWindOffset.y * driftScale + uWind.y * fallDist * 0.22 + uRadius, span) - uRadius;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         // a flake drifting right up to the lens must never become a screen-filling blob
         gl_PointSize = min(aSize * uPxPerUnit / max(0.5, -mv.z), uMaxPx);
@@ -57,10 +66,10 @@ function layer(ctx, { count, radius, minSize, maxSize, minSpeed, maxSpeed, map, 
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: `
-      uniform sampler2D uMap; uniform float uOpacity; varying float vAlpha;
+      uniform sampler2D uMap; uniform float uOpacity; uniform float uWeatherOpacity; varying float vAlpha;
       void main(){
         vec4 t = texture2D(uMap, gl_PointCoord);
-        gl_FragColor = vec4(t.rgb, t.a * vAlpha * uOpacity);
+        gl_FragColor = vec4(t.rgb, t.a * vAlpha * uOpacity * uWeatherOpacity);
       }`,
     defines: { },
   });
@@ -87,4 +96,3 @@ export function buildSnow(ctx) {
     }),
   ];
 }
-

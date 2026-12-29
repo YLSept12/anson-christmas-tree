@@ -27,14 +27,15 @@ import { G } from './materials.js';
 import { setQuality, setEnvironmentMap, clearEnvMaterials } from './pbr.js';
 import { buildGround } from './ground.js';
 import { buildVillage } from './village.js';
-import { buildCabin, clearCabinTextures } from './cabin.js';
-import { buildGroundExtras, animateAnnualGift } from './groundExtras.js';
+import { buildCabin, clearCabinTextures, updateIcicleDrips } from './cabin.js';
+import { buildGroundExtras, animateAnnualGift, animateRobin } from './groundExtras.js';
 import { buildCharacter, characterWave } from './character.js';
 import { buildTree, animateTree, surfacePoint, clearStarTexture, TREE } from './tree.js';
 import { clearFirTexture } from './fir.js';
 import { clearAssetCaches, disposeMaterialTextures } from './meshLoader.js';
 import { buildMailbox, mailboxCelebrate } from './mailbox.js';
 import { buildSignpost } from './signpost.js';
+import { buildOwl, triggerOwlTap, updateOwl } from './owl.js';
 import { buildSnow } from './snow.js';
 import {
   burst, fireworks, goldenRain, sparkleAt, snowAvalanche,
@@ -48,7 +49,9 @@ import {
   claimSantaBlessing,
   createSantaState,
   getDayNightState,
+  getWeatherPreset,
   isSantaInteractivePhase,
+  lerpWeatherParams,
   resolveSantaMode,
 } from '@anson-tree/shared';
 
@@ -128,6 +131,29 @@ export class ChristmasScene {
     this._daylight = 0.0;
     this._targetTreeGlowIntensity = 36 * 0.96;
     this._themeBase = null;
+    this.weatherMode = 'auto';
+    this.weatherKind = 'snow';
+    this._weatherState = { ...getWeatherPreset('snow') };
+    this._weatherFrom = null;
+    this._weatherTo = null;
+    this._weatherT = 1;
+    this._weatherDur = 2.2;
+    this._weatherCabinGlowMul = 1.0;
+    this.wind = {
+      x: Math.cos(this._weatherState.windAngleRad) * this._weatherState.windStrength,
+      z: Math.sin(this._weatherState.windAngleRad) * this._weatherState.windStrength,
+      strength: this._weatherState.windStrength,
+      gust: 0,
+      phase: 0,
+      angle: this._weatherState.windAngleRad,
+    };
+    this.snowWindOffset = { x: 0, z: 0 };
+    this.pointerNdc = { x: 0, y: 0, active: false, lastAt: -10 };
+    this._smokeOrigin = new THREE.Vector3();
+    this._steamOrigin = new THREE.Vector3();
+    this.owlLoaded = false;
+    this.owlState = 'idle';
+    this.robinPerch = 'default';
     this.nextShootAt = 9 + Math.random() * 7;
     this._baseColors = {
       key: G.uKeyColor.value.clone(), sky: G.uSkyColor.value.clone(),
@@ -161,6 +187,7 @@ export class ChristmasScene {
     buildTree(this);
     buildMailbox(this);
     buildSignpost(this);
+    buildOwl(this);
     buildDecals(this);
     buildSnow(this);
     // gift boxes are pickable (they hop when tapped)
@@ -370,6 +397,7 @@ export class ChristmasScene {
     if (this.cabinDoorHit) targets.push(this.cabinDoorHit);
     if (this.cabinWindowHits) for (const w of this.cabinWindowHits) targets.push(w);
     if (this.cabinHit) targets.push(this.cabinHit);
+    if (this.owlHit) targets.push(this.owlHit);
     if (this.signHit) targets.push(this.signHit);
     if (this.streetlampHit) targets.push(this.streetlampHit);
     if (this.cocoaHit) targets.push(this.cocoaHit);
@@ -421,6 +449,7 @@ export class ChristmasScene {
       if (o.name === 'ornament-hit') return { kind: 'ornament', id: o.userData.ornamentId };
       if (o.name === 'mailbox-hit') return { kind: 'mailbox' };
       if (o.name === 'mascot-hit') return { kind: 'mascot' };
+      if (o.name === 'owl-hit') return { kind: 'owl' };
       if (o.name === 'sign-hit') return { kind: 'sign' };
       if (o.name === 'streetlamp-hit') return { kind: 'streetlamp' };
       if (o.name === 'cocoa-hit') return { kind: 'cocoa' };
@@ -558,6 +587,47 @@ export class ChristmasScene {
       burst(this, p, [0xffffff, 0xdbe8f8, 0xc3d8f0], n, 1.1, 1.25, 0.05, -2.1);
     }
     return true;
+  }
+  /** Tap signpost winter owl: soft hoot, wing flutter, and startled bench robin. */
+  triggerOwlTap() {
+    return triggerOwlTap(this);
+  }
+  /** Feed throttled normalized pointer coords for gentle angle-clamped owl gaze tracking. */
+  setPointerNdc(ndcX, ndcY) {
+    if (!Number.isFinite(ndcX) || !Number.isFinite(ndcY)) return;
+    this.pointerNdc.x = THREE.MathUtils.clamp(ndcX, -1, 1);
+    this.pointerNdc.y = THREE.MathUtils.clamp(ndcY, -1, 1);
+    this.pointerNdc.active = true;
+    this.pointerNdc.lastAt = this.elapsed;
+  }
+  /** Orthogonal daily winter weather control with 2.2s smooth transitions. */
+  setWeather({ mode = 'auto', kind = 'snow', instant = false } = {}) {
+    this.weatherMode = mode;
+    this.weatherKind = kind;
+    const next = getWeatherPreset(kind);
+    if (instant || !this._weatherState) {
+      this._weatherState = { ...next };
+      this._weatherFrom = null;
+      this._weatherTo = null;
+      this._weatherT = 1;
+      this.wind.strength = next.windStrength;
+      this.wind.angle = next.windAngleRad;
+      this.wind.x = Math.cos(next.windAngleRad) * next.windStrength;
+      this.wind.z = Math.sin(next.windAngleRad) * next.windStrength;
+      this._applyAtmosphere();
+      return this._weatherState;
+    }
+    if (this._weatherT < 1 && this._weatherTo && this._weatherTo.kind === next.kind) {
+      return this._weatherTo;
+    }
+    if (this._weatherState.kind === next.kind && this._weatherT >= 1) {
+      return this._weatherState;
+    }
+    this._weatherFrom = { ...this._weatherState };
+    this._weatherTo = { ...next };
+    this._weatherT = 0;
+    this._weatherDur = 2.2;
+    return next;
   }
   /** Tap cabin chimney flue: stoke fireplace embers + warmer fuller smoke. */
   triggerChimneyEmbers() {
@@ -991,8 +1061,9 @@ export class ChristmasScene {
     live.auroraC.copy(tc.auroraC);
     live.groundTint.copy(tmp.groundTint);
 
+    const ws = this._weatherState || getWeatherPreset('snow');
     this.scene.background.copy(tmp.fog);
-    const fogDensity = blendNum(tn.fogDensity, 0.0145, 0.0095, 0.0128, tn.fogDensity * 1.08);
+    const fogDensity = blendNum(tn.fogDensity, 0.0145, 0.0095, 0.0128, tn.fogDensity * 1.08) * ws.fogMul;
     this.scene.fog.density = fogDensity;
     G.uFogDensity.value = fogDensity;
 
@@ -1008,11 +1079,11 @@ export class ChristmasScene {
       this.skyUniforms.uSunGlow.value = blendNum(0.0, 0.48, 0.62, 0.85, 0.0);
       this.skyUniforms.uDuskGlow.value = blendNum(0.0, 0.62, 0.0, 1.0, 0.0);
       this.skyUniforms.uDaylight.value = blendNum(0.0, 0.28, 1.0, 0.34, 0.0);
-      this.skyUniforms.uMilkyWay.value = blendNum(1.0, 0.14, 0.0, 0.22, 1.08);
+      this.skyUniforms.uMilkyWay.value = blendNum(1.0, 0.14, 0.0, 0.22, 1.08) * Math.min(1.25, ws.starMul);
       this.skyUniforms.uCloudLight.value = blendNum(0.0, 0.48, 1.0, 0.72, 0.0);
     }
 
-    // 4. Stars, aurora, moon, pond, snow sparkles
+    // 4. Stars, aurora, moon, pond, snow sparkles & weather snow opacity
     this._dayNightAuroraMul = blendNum(1.0, 0.04, 0.0, 0.10, 0.78);
     if (this.auroraUniforms) {
       const aMul = tn.auroraMul * this._dayNightAuroraMul;
@@ -1021,8 +1092,14 @@ export class ChristmasScene {
       });
     }
     if (this.starUniforms && this.starUniforms.uOpacity) {
-      this.starUniforms.uOpacity.value = blendNum(1.0, 0.28, 0.0, 0.32, 1.05);
+      this.starUniforms.uOpacity.value = blendNum(1.0, 0.28, 0.0, 0.32, 1.05) * ws.starMul;
     }
+    if (this.snowUniforms) {
+      this.snowUniforms.forEach((u) => {
+        if (u.uWeatherOpacity) u.uWeatherOpacity.value = ws.snowOpacityMul;
+      });
+    }
+    this._weatherCabinGlowMul = ws.cabinGlowMul;
     const moonVis = blendNum(1.0, 0.38, 0.0, 0.68, 1.0);
     this._moonVisibility = moonVis;
     if (this.moonUniforms && this.moonUniforms.uVisibility) {
@@ -1306,6 +1383,17 @@ export class ChristmasScene {
       }
       dirtyAtmo = true;
     }
+    if (this._weatherT < 1 && this._weatherFrom && this._weatherTo) {
+      this._weatherT = Math.min(1, this._weatherT + fadeDt / (this._weatherDur || 2.2));
+      const wk = this._weatherT * this._weatherT * (3 - 2 * this._weatherT);
+      this._weatherState = lerpWeatherParams(this._weatherFrom, this._weatherTo, wk);
+      if (this._weatherT >= 1) {
+        this._weatherState = { ...this._weatherTo };
+        this._weatherFrom = null;
+        this._weatherTo = null;
+      }
+      dirtyAtmo = true;
+    }
     if (dirtyAtmo) {
       this._applyAtmosphere();
     }
@@ -1332,6 +1420,22 @@ export class ChristmasScene {
 
     // camera damping + auto rotate + spin inertia
     const motionMul = this._motionMul == null ? 1 : this._motionMul;
+
+    // Unified shared winter wind field (consumed by snow, smoke, steam, ornaments, owl, reeds, future T7/T8)
+    const ws = this._weatherState || getWeatherPreset('snow');
+    const gustWave = Math.sin(t * 0.42) * 0.16 + Math.sin(t * 0.97 + 1.3) * 0.09;
+    const effWindStrength = Math.max(0, ws.windStrength * (1 + gustWave) * motionMul);
+    const effWindAngle = ws.windAngleRad + Math.sin(t * 0.28 + 0.6) * 0.07;
+    this.wind.strength = effWindStrength;
+    this.wind.gust = gustWave;
+    this.wind.phase = t;
+    this.wind.angle = effWindAngle;
+    this.wind.x = Math.cos(effWindAngle) * effWindStrength;
+    this.wind.z = Math.sin(effWindAngle) * effWindStrength;
+    if (this.reedUniforms && this.reedUniforms.uWind) {
+      this.reedUniforms.uWind.value.set(this.wind.x, this.wind.z);
+    }
+
     if (this.autoRotate) this.orbit.tAz += dt * 0.07 * motionMul;
     if (Math.abs(this.spinVel) > 0.001) {
       this.orbit.tAz += this.spinVel * dt;
@@ -1399,8 +1503,10 @@ export class ChristmasScene {
       this.sparkleUniforms.uPxPerUnit.value = this.pxPerUnit;
     }
 
-    // cabin + path lanterns + distant village glow (scaled cleanly by time-of-day)
+    // cabin + path lanterns + distant village glow (scaled cleanly by time-of-day & weather)
     const lampMul = this._lampGlowMul == null ? 1 : this._lampGlowMul;
+    const cabinWeatherMul = this._weatherCabinGlowMul == null ? 1 : this._weatherCabinGlowMul;
+    const cabinWinWeatherMul = 1 + (cabinWeatherMul - 1) * 0.65;
     const doorRem = (this.cabinDoorFlashUntil || 0) - t;
     const doorBoost = doorRem > 0 ? Math.sin((doorRem / 0.78) * Math.PI) : 0;
     const winRem = (this.cabinWindowFlashUntil || 0) - t;
@@ -1410,7 +1516,7 @@ export class ChristmasScene {
         const isLamp = m === this.porchLampCoreMat;
         const boost = isLamp ? doorBoost * 0.65 : winBoost * 0.42;
         const dayDim = lampMul + (1 - lampMul) * (isLamp ? 0.25 : 0.36);
-        const f = (0.95 + Math.sin(t * 5.3 + i * 2.1) * 0.03 + Math.sin(t * 11.7 + i) * 0.018) * dayDim + boost;
+        const f = ((0.95 + Math.sin(t * 5.3 + i * 2.1) * 0.03 + Math.sin(t * 11.7 + i) * 0.018) * dayDim + boost) * cabinWinWeatherMul;
         if (m.userData && m.userData.flicker) {
           m.emissiveIntensity = m.userData.baseEmissive * f;
         } else if (m.userData && m.userData.baseColor) {
@@ -1422,11 +1528,11 @@ export class ChristmasScene {
     if (this.cabinGlows) {
       this.cabinGlows.forEach((sp) => {
         const baseOp = sp.userData.baseOpacity == null ? 0.13 : sp.userData.baseOpacity;
-        sp.material.opacity = baseOp * (lampMul + winBoost * 0.5);
+        sp.material.opacity = baseOp * (lampMul + winBoost * 0.5) * cabinWeatherMul;
       });
     }
     if (this.porchLampGlow) {
-      this.porchLampGlow.material.opacity = (0.3 + doorBoost * 0.32) * (lampMul + doorBoost * 0.6);
+      this.porchLampGlow.material.opacity = (0.3 + doorBoost * 0.32) * (lampMul + doorBoost * 0.6) * cabinWeatherMul;
       this.porchLampGlow.scale.setScalar(1.15 + doorBoost * 0.45);
     }
     if (this.pathLanternMats) {
@@ -1456,8 +1562,10 @@ export class ChristmasScene {
       });
     }
     if (this.porchLantern) {
+      const windSway = this.wind.strength * 0.065;
       this.porchLantern.rotation.z =
-        Math.sin(t * 1.3) * 0.07 + (doorBoost > 0 ? Math.sin(t * 18) * 0.14 * doorBoost : 0);
+        windSway + Math.sin(t * (1.3 + this.wind.strength * 0.7)) * (0.065 + windSway * 0.6) +
+        (doorBoost > 0 ? Math.sin(t * 18) * 0.14 * doorBoost : 0);
     }
     if (this.signpost) {
       if (this.signSwing > 0) {
@@ -1468,15 +1576,28 @@ export class ChristmasScene {
         this.signpost.rotation.z = 0;
       }
     }
+    updateOwl(this, t, dt);
+    updateIcicleDrips(this, dt, ws.icicleDripRate);
+
     if (this.smoke && this.cabin) {
-      const origin = this.cabin.localToWorld(this.chimneyLocal.clone());
+      this._smokeOrigin.copy(this.chimneyLocal);
+      this.cabin.localToWorld(this._smokeOrigin);
+      const origin = this._smokeOrigin;
       const stoked = t < (this.chimneyEmberUntil || 0);
+      const wx = this.wind.x;
+      const wz = this.wind.z;
+      const dirX = Math.cos(this.wind.angle);
+      const dirZ = Math.sin(this.wind.angle);
+      const liftMul = 1 - Math.min(0.24, this.wind.strength * 0.22);
       this.smoke.forEach(({ sprite, phase }) => {
         const life = (t * (stoked ? 0.14 : 0.09) * motionMul + phase) % 1;
+        const windPush = life * life * (stoked ? 4.8 : 4.2);
+        const gentleBase = life * life * 0.65;
         sprite.position.set(
-          origin.x + Math.sin(life * 5.2 + phase * 9) * 0.22 * life + life * life * 2.1,
-          origin.y + life * (stoked ? 3.85 : 3.4),
-          origin.z + Math.cos(life * 4.1 + phase * 7) * 0.16 * life - life * 0.7);
+          origin.x + Math.sin(life * 5.2 + phase * 9) * 0.20 * life + wx * windPush + dirX * gentleBase,
+          origin.y + life * (stoked ? 3.85 : 3.4) * liftMul,
+          origin.z + Math.cos(life * 4.1 + phase * 7) * 0.16 * life + wz * windPush + dirZ * gentleBase,
+        );
         const s = (stoked ? 0.54 : 0.42) + life * (stoked ? 2.05 : 1.65);
         sprite.scale.set(s, s * 0.82, 1);
         sprite.material.opacity = Math.sin(Math.min(1, life * 1.15) * Math.PI) * (stoked ? 0.21 : 0.12);
@@ -1515,46 +1636,26 @@ export class ChristmasScene {
       }
     }
     if (this.cocoaSteam && this.cocoaGroup) {
-      const steamOrigin = new THREE.Vector3();
-      this.cocoaGroup.getWorldPosition(steamOrigin);
+      this.cocoaGroup.getWorldPosition(this._steamOrigin);
+      const steamOrigin = this._steamOrigin;
       const boostOn = t < (this.cocoaSteamBoostUntil || 0);
+      const wx = this.wind.x;
+      const wz = this.wind.z;
       this.cocoaSteam.forEach(({ sprite, phase }) => {
         const speed = boostOn ? 0.42 : 0.24;
         const life = (t * speed + phase) % 1;
+        const windDrift = life * life * (boostOn ? 0.65 : 0.52);
         sprite.position.set(
-          steamOrigin.x + Math.sin(life * 6.5 + phase * 8.0) * (boostOn ? 0.09 : 0.055),
+          steamOrigin.x + Math.sin(life * 6.5 + phase * 8.0) * (boostOn ? 0.09 : 0.055) + wx * windDrift,
           steamOrigin.y + 0.19 + life * (boostOn ? 0.78 : 0.50),
-          steamOrigin.z + Math.cos(life * 5.2 + phase * 6.0) * 0.04,
+          steamOrigin.z + Math.cos(life * 5.2 + phase * 6.0) * 0.04 + wz * windDrift,
         );
         const s = (boostOn ? 0.18 : 0.12) + life * (boostOn ? 0.34 : 0.22);
         sprite.scale.set(s, s * 1.15, 1);
         sprite.material.opacity = Math.sin(Math.min(1, life * 1.1) * Math.PI) * (boostOn ? 0.42 : 0.22);
       });
     }
-    if (this.robinGroup) {
-      const rage = t - (this.robinHopT == null ? -10 : this.robinHopT);
-      if (rage >= 0 && rage < 0.85) {
-        const u = rage / 0.85;
-        this.robinGroup.position.y = this.robinBaseY + Math.abs(Math.sin(u * Math.PI * 2)) * 0.16 * (1 - u * 0.35);
-        this.robinGroup.rotation.y = this.robinBaseRotY + Math.sin(u * Math.PI * 2) * 0.32;
-        const flap = Math.sin(u * Math.PI * 10) * 0.85 + 0.55;
-        if (this.robinWingL) this.robinWingL.rotation.z = flap;
-        if (this.robinWingR) this.robinWingR.rotation.z = -flap;
-        if (this.robinHead) this.robinHead.rotation.z = Math.sin(u * Math.PI * 4) * 0.18;
-      } else {
-        this.robinGroup.position.y = this.robinBaseY;
-        this.robinGroup.rotation.y = this.robinBaseRotY;
-        if (this.robinWingL) this.robinWingL.rotation.z = 0;
-        if (this.robinWingR) this.robinWingR.rotation.z = 0;
-        if (this.robinHead) {
-          // Occasional calm head tilt while perched
-          const tiltWin = (t % 5.4);
-          const tilt = tiltWin > 4.2 ? Math.sin(((tiltWin - 4.2) / 1.2) * Math.PI) * 0.22 : 0;
-          this.robinHead.rotation.z = tilt;
-          this.robinHead.rotation.y = Math.sin(t * 0.7) * 0.16;
-        }
-      }
-    }
+    animateRobin(this, t);
 
     // character: slow weight shift, breathing, blinking, cold breath puffs
     if (this.charInner) {
@@ -1642,13 +1743,21 @@ export class ChristmasScene {
       lu.uBoost.value = targetBoost * this._glowBoost;
     }
 
-    // ornaments sway + pop-in
-    const swayAmp = (0.055 + Math.min(0.16, Math.abs(this.spinVel) * 0.05)) * (0.72 + 0.28 * motionMul);
+    // ornaments sway + unified wind bias + pop-in
+    const windAmp = this.wind.strength * 0.06;
+    const swayAmp = (0.055 + windAmp + Math.min(0.16, Math.abs(this.spinVel) * 0.05)) * (0.72 + 0.28 * motionMul);
+    const swayFreq = 1.35 + this.wind.strength * 0.65;
     this.ornaments.forEach((g) => {
       const ph = g.userData.swayPhase;
-      const amp = g.userData.type === 'photo' ? swayAmp * 0.65 : swayAmp;
-      g.rotation.x = g.userData.baseRotX + Math.sin(t * 1.35 + ph) * amp;
-      g.rotation.z = Math.cos(t * 1.12 + ph) * amp * 0.8;
+      const isPhoto = g.userData.type === 'photo';
+      const amp = isPhoto ? swayAmp * 0.65 : swayAmp;
+      // Project unified wind onto ornament's local radial/tangential frame
+      const ry = g.rotation.y;
+      const radialW = this.wind.x * Math.sin(ry) + this.wind.z * Math.cos(ry);
+      const tangW = this.wind.x * Math.cos(ry) - this.wind.z * Math.sin(ry);
+      const biasScale = isPhoto ? 0.045 : 0.075;
+      g.rotation.x = g.userData.baseRotX + radialW * biasScale + Math.sin(t * swayFreq + ph) * amp;
+      g.rotation.z = -tangW * biasScale + Math.cos(t * (swayFreq * 0.83) + ph) * amp * 0.8;
       const age = t - g.userData.born;
       const base = g.userData.baseScale || 1;
       if (age < 0.55) {
@@ -1663,13 +1772,18 @@ export class ChristmasScene {
       this.preview.scale.setScalar(pBase + Math.sin(t * 3) * 0.05);
     }
 
-    // snowfall (shader driven; we only advance the fall clock)
-    const boost = (t < this.snowBoostUntil ? 3.4 : 1) * (this.snowMul == null ? 1 : this.snowMul) * motionMul;
+    // snowfall (shader driven; advance fall & unified wind advection)
+    const boost = (t < this.snowBoostUntil ? 3.4 : 1) * (this.snowMul == null ? 1 : this.snowMul) * ws.snowSpeedMul * motionMul;
     this.snowFall += dt * boost;
+    this.snowWindOffset.x += dt * this.wind.x * 2.65;
+    this.snowWindOffset.z += dt * this.wind.z * 2.65;
     this.snowUniforms.forEach((u) => {
       u.uTime.value = t;
       u.uFall.value = this.snowFall;
       u.uPxPerUnit.value = this.pxPerUnit;
+      if (u.uWind) u.uWind.value.set(this.wind.x, this.wind.z);
+      if (u.uWindOffset) u.uWindOffset.value.set(this.snowWindOffset.x, this.snowWindOffset.z);
+      if (u.uWeatherOpacity) u.uWeatherOpacity.value = ws.snowOpacityMul;
     });
 
     // one-shot effects

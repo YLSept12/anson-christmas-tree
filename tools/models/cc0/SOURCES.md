@@ -9,7 +9,7 @@ All raw high-poly binaries in this directory are ignored by `.gitignore` and are
 | `reindeer-light.glb` | Reindeer | https://grab3d.com/models/animals/reindeer/ (direct: `https://grab3d.com/dl/reindeer/reindeer-light.glb`) | **CC0 1.0 Universal (Public Domain)** | GLB, 399,999 tris, 2× 1024×1024 JPEG | Decimated to ~4,200 tris, albedo 512×512 Q78 JPEG + matte fur PBR + linear `COLOR_0` 4-leg weights (5,241 verts) for GPU gallop (`ReindeerMaster`, `sleigh.glb`) |
 | `realistic-snowman-light.glb` | Realistic Snowman | https://grab3d.com/models/props/realistic-snowman/ (direct: `https://grab3d.com/dl/realistic-snowman/realistic-snowman-light.glb`) | **CC0 1.0 Universal (Public Domain)** | GLB, 393,583 tris, 2× 1024×1024 JPEG | UV-welded & decimated to ~2,350 tris, albedo scaled to 448×448 JPEG (ORM dropped for matte snow), assembled as `SnowmanBody` (`clearing-props.glb`) |
 
-Note: `realistic-christmas-wreath-light.glb` and `realistic-christmas-presents-light.glb` were evaluated offline during T9 prototyping and excluded from `clearing-props.glb` due to excessive non-manifold topology blocking clean mobile decimation; the wreath and three gift boxes are sculpted procedurally in `tools/blender/build_t9_props.py`.
+Note: `realistic-christmas-wreath-light.glb` and `realistic-christmas-presents-light.glb` were evaluated offline during T9 prototyping and excluded from `clearing-props.glb` due to excessive non-manifold topology blocking clean mobile decimation; the wreath, three gift boxes, and the articulated winter owl (`OwlBody`/`OwlHead`/`OwlWingL`/`OwlWingR`, 906 tris) are sculpted procedurally in `tools/blender/build_t9_props.py`.
 
 Rebuild and Meshopt-compress runtime bundles:
 

@@ -114,6 +114,7 @@ let t3Shots: ReturnType<typeof createShotDir> | null = null;
 let t35Shots: ReturnType<typeof createShotDir> | null = null;
 let t36Shots: ReturnType<typeof createShotDir> | null = null;
 let t4Shots: ReturnType<typeof createShotDir> | null = null;
+let t6Shots: ReturnType<typeof createShotDir> | null = null;
 
 test.beforeAll(async () => {
   p3aShots = createShotDir('v2-p3a');
@@ -122,6 +123,7 @@ test.beforeAll(async () => {
   t35Shots = createShotDir('v2-t35');
   t36Shots = KEEP_TEST_SHOTS ? createShotDir('v2-t36') : null;
   t4Shots = createShotDir('v2-t4');
+  t6Shots = KEEP_TEST_SHOTS ? createShotDir('v2-t6') : null;
   server = await startV2Server();
 });
 
@@ -153,6 +155,10 @@ test.afterAll(async () => {
   if (t4Shots) {
     t4Shots.cleanup();
     t4Shots = null;
+  }
+  if (t6Shots) {
+    t6Shots.cleanup();
+    t6Shots = null;
   }
 });
 
@@ -2097,5 +2103,313 @@ test('T4 Moon day-night visibility, clock phase sync, and daytime non-pickable g
     expect(pageErrors).toEqual([]);
   } finally {
     await context.close();
+  }
+});
+
+test('T6 daily weather presets, unified wind field, late-night owl dozing & visual shots', async ({
+  browser,
+}) => {
+  test.setTimeout(process.env.CI ? 300_000 : 240_000);
+  const activeServer = server;
+  if (!activeServer) {
+    throw new Error('Server was not initialized');
+  }
+
+  const desktopCtx = await browser.newContext({
+    viewport: ciBehavioralViewport,
+    deviceScaleFactor: 1,
+    isMobile: false,
+    hasTouch: false,
+  });
+  const page = await desktopCtx.newPage();
+
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const externalRequests: string[] = [];
+  const blobRequests: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('request', (req) => {
+    const url = req.url();
+    if (url.startsWith('blob:')) blobRequests.push(url);
+    else if (!url.startsWith(activeServer.baseUrl) && !url.startsWith('data:')) {
+      externalRequests.push(url);
+    }
+  });
+
+  type WeatherSnap = {
+    weatherMode: string;
+    weatherKind: string;
+    windStrength: number;
+    windAngleRad: number;
+    fogDensity: number;
+    starOpacity: number;
+    snowWeatherOpacity: number;
+    owlLoaded: boolean;
+    owlState: string;
+    robinPerch: string;
+    quality: string;
+    dayPeriod: string;
+  };
+
+  const readT6Snap = async (targetPage: import('@playwright/test').Page) =>
+    targetPage.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: {
+          scene?: { getDebugSnapshot?: () => WeatherSnap } | null;
+        };
+      };
+      return w.__xtree?.scene?.getDebugSnapshot?.() ?? null;
+    });
+
+  try {
+    // 1. Baseline 2026-12-24 night -> deterministic auto 'snow' + owl loaded
+    await openPeriod(
+      activeServer.baseUrl,
+      page,
+      '2026-12-24T21:00:00+08:00',
+      'night',
+      t3DesktopQuality,
+    );
+    await page.waitForFunction(
+      () => {
+        const w = window as unknown as {
+          __xtree?: { scene?: { getDebugSnapshot?: () => { owlLoaded: boolean } } | null };
+        };
+        return w.__xtree?.scene?.getDebugSnapshot?.().owlLoaded === true;
+      },
+      { timeout: 30_000 },
+    );
+    const snowSnap = await readT6Snap(page);
+    expect(snowSnap?.weatherMode).toBe('auto');
+    expect(snowSnap?.weatherKind).toBe('snow');
+    expect(snowSnap?.owlLoaded).toBe(true);
+    expect(snowSnap?.owlState).toBe('idle');
+    expect(snowSnap?.robinPerch).toBe('default');
+
+    // Close-up visual shot of signpost + perched owl + nearby bench robin (KEEP_TEST_SHOTS=1 only)
+    if (KEEP_TEST_SHOTS && t6Shots) {
+      await page.keyboard.press('h');
+      await expect(page.locator('#cleanExit')).toBeVisible();
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            const w = window as unknown as {
+              __xtree?: {
+                scene?: {
+                  autoRotate: boolean;
+                  orbit: {
+                    azimuth: number;
+                    tAz: number;
+                    polar: number;
+                    tPol: number;
+                    dist: number;
+                    tDist: number;
+                  };
+                  viewTargetY: number;
+                  tViewTargetY: number;
+                  setPointerNdc: (x: number, y: number) => void;
+                };
+              };
+            };
+            const sc = w.__xtree?.scene;
+            if (sc) {
+              sc.autoRotate = false;
+              sc.orbit.azimuth = 1.12;
+              sc.orbit.tAz = 1.12;
+              sc.orbit.polar = 1.41;
+              sc.orbit.tPol = 1.41;
+              sc.orbit.dist = 8.35;
+              sc.orbit.tDist = 8.35;
+              sc.viewTargetY = 1.24;
+              sc.tViewTargetY = 1.24;
+              sc.setPointerNdc(0.32, 0.06);
+            }
+            let n = 0;
+            const step = () => {
+              n += 1;
+              if (n >= 10) resolve();
+              else requestAnimationFrame(step);
+            };
+            requestAnimationFrame(step);
+          }),
+      );
+      await page.screenshot({
+        path: path.join(t6Shots.dir, 'owl-closeup-1280x800.png'),
+        fullPage: false,
+      });
+      await page.keyboard.press('h');
+      // Restore hero viewTargetY before sampling weather presets
+      await page.evaluate(() => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: {
+              orbit: { tPol: number; tDist: number };
+              tViewTargetY: number;
+              viewTargetY: number;
+            };
+          };
+        };
+        const sc = w.__xtree?.scene;
+        if (sc) {
+          sc.orbit.tPol = 1.34;
+          sc.orbit.tDist = 11.5;
+          sc.tViewTargetY = 3.0;
+          sc.viewTargetY = 3.0;
+        }
+      });
+    }
+
+    // 2. Weather preset comparison on the live scene (avoids redundant WebGL cold-starts on CI SwiftShader)
+    const weatherSnaps: Partial<Record<string, WeatherSnap>> = {
+      ...(snowSnap ? { snow: snowSnap } : {}),
+    };
+    const inPlacePreviews = [
+      { kind: 'calm', shot: null },
+      { kind: 'clear_cold', shot: 'weather-clear-cold-1280x800.png' },
+      { kind: 'overcast_snow', shot: 'weather-overcast-snow-1280x800.png' },
+    ] as const;
+
+    for (const p of inPlacePreviews) {
+      await page.evaluate((kind) => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: {
+              setWeather: (opts: { mode: string; kind: string; instant?: boolean }) => void;
+            } | null;
+          };
+        };
+        w.__xtree?.scene?.setWeather({ mode: kind, kind, instant: true });
+      }, p.kind);
+      await lockHeroAndWaitFrames(page, 6);
+      const snap = await readT6Snap(page);
+      expect(snap?.weatherKind).toBe(p.kind);
+      expect(snap?.weatherMode).toBe(p.kind);
+      if (snap) weatherSnaps[p.kind] = snap;
+      if (KEEP_TEST_SHOTS && t6Shots && p.shot) {
+        await page.screenshot({
+          path: path.join(t6Shots.dir, p.shot),
+          fullPage: false,
+        });
+      }
+    }
+
+    // Verify real authorized ?weather=breeze URL navigation end-to-end
+    const breezeExtra = t3DesktopQuality ? `${t3DesktopQuality}&weather=breeze` : 'weather=breeze';
+    await openPeriod(activeServer.baseUrl, page, '2026-12-24T21:00:00+08:00', 'night', breezeExtra);
+    await page.waitForFunction(
+      () => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: {
+              getDebugSnapshot?: () => { weatherKind: string; weatherMode: string };
+            } | null;
+          };
+        };
+        const snap = w.__xtree?.scene?.getDebugSnapshot?.();
+        return snap?.weatherKind === 'breeze' && snap?.weatherMode === 'breeze';
+      },
+      { timeout: 30_000 },
+    );
+    await lockHeroAndWaitFrames(page, KEEP_TEST_SHOTS ? 18 : 6);
+    const breezeSnap = await readT6Snap(page);
+    expect(breezeSnap).not.toBeNull();
+    if (breezeSnap) weatherSnaps.breeze = breezeSnap;
+    if (KEEP_TEST_SHOTS && t6Shots) {
+      await page.screenshot({
+        path: path.join(t6Shots.dir, 'weather-breeze-1280x800.png'),
+        fullPage: false,
+      });
+    }
+
+    const sSnow = weatherSnaps.snow;
+    const sCalm = weatherSnaps.calm;
+    const sBreeze = weatherSnaps.breeze;
+    const sClear = weatherSnaps.clear_cold;
+    const sOvercast = weatherSnaps.overcast_snow;
+    if (!sSnow || !sCalm || !sBreeze || !sClear || !sOvercast) {
+      throw new Error('Missing weather snapshot(s)');
+    }
+
+    // Distinct, physically coherent atmospheric & wind differences (including on saver tier)
+    expect(sBreeze.windStrength).toBeGreaterThan(0.75);
+    expect(sCalm.windStrength).toBeLessThan(sSnow.windStrength);
+    expect(sBreeze.windStrength).toBeGreaterThan(sOvercast.windStrength);
+    expect(sClear.fogDensity).toBeLessThan(sSnow.fogDensity * 0.72);
+    expect(sOvercast.fogDensity).toBeGreaterThan(sSnow.fogDensity * 1.18);
+    expect(sClear.starOpacity).toBeGreaterThan(sSnow.starOpacity * 1.2);
+    expect(sOvercast.starOpacity).toBeLessThan(sSnow.starOpacity * 0.5);
+    expect(sCalm.snowWeatherOpacity).toBeLessThan(0.2);
+    expect(sClear.snowWeatherOpacity).toBeLessThan(0.15);
+    expect(sOvercast.snowWeatherOpacity).toBeGreaterThan(sSnow.snowWeatherOpacity);
+
+    // 3. Late-night routine: owl enters 'dozing' state cleanly
+    await openPeriod(
+      activeServer.baseUrl,
+      page,
+      '2026-12-24T02:00:00+08:00',
+      'late_night',
+      t3DesktopQuality,
+    );
+    await page.waitForFunction(
+      () => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: { getDebugSnapshot?: () => { owlLoaded: boolean; owlState: string } } | null;
+          };
+        };
+        const snap = w.__xtree?.scene?.getDebugSnapshot?.();
+        return snap?.owlLoaded === true && snap?.owlState === 'dozing';
+      },
+      { timeout: 30_000 },
+    );
+    const lateSnap = await readT6Snap(page);
+    expect(lateSnap?.dayPeriod).toBe('late_night');
+    expect(lateSnap?.owlState).toBe('dozing');
+
+    expect(blobRequests).toEqual([]);
+    expect(externalRequests).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await desktopCtx.close();
+  }
+
+  // 4. Mobile 360x640 owl framing shot (KEEP_TEST_SHOTS=1 only)
+  if (KEEP_TEST_SHOTS && t6Shots) {
+    const mobileCtx = await browser.newContext({
+      viewport: { width: 360, height: 640 },
+      deviceScaleFactor: 1,
+      isMobile: true,
+      hasTouch: true,
+    });
+    const mPage = await mobileCtx.newPage();
+    const mErrors: string[] = [];
+    mPage.on('console', (msg) => {
+      if (msg.type() === 'error') mErrors.push(msg.text());
+    });
+    mPage.on('pageerror', (err) => mErrors.push(err.message));
+    try {
+      await openPeriod(activeServer.baseUrl, mPage, '2026-12-24T21:00:00+08:00', 'night', '');
+      await mPage.waitForFunction(
+        () => {
+          const w = window as unknown as {
+            __xtree?: { scene?: { getDebugSnapshot?: () => { owlLoaded: boolean } } | null };
+          };
+          return w.__xtree?.scene?.getDebugSnapshot?.().owlLoaded === true;
+        },
+        { timeout: 30_000 },
+      );
+      await lockHeroAndWaitFrames(mPage, 8);
+      await mPage.screenshot({
+        path: path.join(t6Shots.dir, 'owl-mobile-360x640.png'),
+        fullPage: false,
+      });
+      expect(mErrors).toEqual([]);
+    } finally {
+      await mobileCtx.close();
+    }
   }
 });

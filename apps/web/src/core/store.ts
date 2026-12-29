@@ -11,6 +11,8 @@ import {
   type StandardOrnamentType,
   type TimeOfDayMode,
   type VisitorMeResponse,
+  type WeatherKind,
+  type WeatherMode,
   getDayNightState,
   isValidTimeOfDayMode,
   resolveEffectiveHour,
@@ -29,6 +31,7 @@ import { ApiError, claimAnnualGift, fetchMe, fetchOrnaments } from './api.js';
 import {
   clockSimActive,
   getAutoTimeHour,
+  getEffectiveWeather,
   getFestivalClock,
   getNowMs,
   syncClockFromServer,
@@ -176,6 +179,7 @@ export function syncSceneClockState(force = false): void {
   if (!force && lastSyncedMoonDateKey === clock.dateKey) return;
   lastSyncedMoonDateKey = clock.dateKey;
   activeScene?.setMoonDate(getNowMs());
+  applyWeather({ instant: force });
 }
 
 export function bindRuntime(scene: SceneFacade | null, music: MusicEngine): void {
@@ -190,6 +194,7 @@ export function bindRuntime(scene: SceneFacade | null, music: MusicEngine): void
     treeLightMode.value = scene.treeLightMode;
   }
   applyTimeOfDay({ instant: true });
+  applyWeather({ instant: true });
   syncSceneClockState(true);
 }
 
@@ -219,8 +224,11 @@ export const holidayStamps = signal<HolidayStampMap>(loadHolidayStamps());
 export const previewGiftClaimed = signal<boolean>(false);
 
 const initialTimeModePref = loadTimeMode();
+const initialWeatherState = getEffectiveWeather();
 export const themeId = signal<ThemeId>(loadThemeId());
 export const timeMode = signal<TimeOfDayMode>(initialTimeModePref);
+export const weatherMode = signal<WeatherMode>(initialWeatherState.mode);
+export const weatherKind = signal<WeatherKind>(initialWeatherState.kind);
 export const effectiveDayNight = signal<DayNightState>(
   getDayNightState(resolveEffectiveHour(initialTimeModePref, getAutoTimeHour())),
 );
@@ -563,6 +571,18 @@ export function applyTimeOfDay(options: { instant?: boolean } = {}): DayNightSta
   });
   activeMusic?.setAmbientMultiplier(1 - state.calmFactor * 0.22);
   return state;
+}
+
+export function applyWeather(options: { instant?: boolean } = {}): WeatherKind {
+  const next = getEffectiveWeather();
+  weatherMode.value = next.mode;
+  weatherKind.value = next.kind;
+  activeScene?.setWeather({
+    mode: next.mode,
+    kind: next.kind,
+    ...(options.instant !== undefined ? { instant: options.instant } : {}),
+  });
+  return next.kind;
 }
 
 export function setTimeMode(next: TimeOfDayMode): TimeOfDayMode {
@@ -919,6 +939,9 @@ export async function refreshVisitorMe(signal?: AbortSignal): Promise<VisitorMeR
     const sync = syncClockFromServer(me.serverNowMs, me.allowSimTime);
     if (sync.simChanged || timeMode.value === 'auto') {
       applyTimeOfDay({ instant: sync.simActivated || sync.simChanged });
+    }
+    if (sync.weatherChanged || sync.simChanged) {
+      applyWeather({ instant: sync.simActivated || sync.weatherChanged });
     }
     syncSceneClockState(true);
     return me;

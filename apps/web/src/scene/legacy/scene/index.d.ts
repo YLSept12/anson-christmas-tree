@@ -5,10 +5,15 @@ import type {
   SantaMachineState,
   SantaMode,
   TimeOfDayMode,
+  WeatherKind,
+  WeatherMode,
+  WeatherParams,
 } from '@anson-tree/shared';
 import type {
   InternalPickKind,
+  OwlState,
   QualityTier,
+  RobinPerch,
   SceneCaptureOptions,
   SceneSantaBlessingClaim,
   SceneSantaEvent,
@@ -113,6 +118,23 @@ export class ChristmasScene {
   annualGiftActive: boolean;
   annualGiftClaimed: boolean;
   annualGiftGroup?: { visible: boolean } | null;
+  weatherMode: WeatherMode;
+  weatherKind: WeatherKind;
+  _weatherState: WeatherParams;
+  wind: {
+    x: number;
+    z: number;
+    strength: number;
+    gust: number;
+    phase: number;
+    angle: number;
+  };
+  scene: { fog: { density: number } };
+  starUniforms?: { uOpacity?: { value: number } };
+  snowUniforms?: Array<{ uWeatherOpacity?: { value: number } }>;
+  owlLoaded: boolean;
+  owlState: OwlState;
+  robinPerch: RobinPerch;
 
   animate(): void;
   resize(): void;
@@ -138,6 +160,7 @@ export class ChristmasScene {
   triggerStreetlampPulse(): boolean;
   triggerCocoaSteam(): boolean;
   triggerRobinHop(): boolean;
+  triggerOwlTap(): boolean;
   triggerChimneyEmbers(): boolean;
   triggerCabinDoorFeedback(): void;
   triggerCabinWindowFeedback(): void;
@@ -168,6 +191,12 @@ export class ChristmasScene {
     hour?: number;
     instant?: boolean;
   }): DayNightState;
+  setWeather(options?: {
+    mode?: WeatherMode;
+    kind?: WeatherKind;
+    instant?: boolean;
+  }): WeatherParams;
+  setPointerNdc(ndcX: number, ndcY: number): void;
   setSnowLevel(level: number): number;
   setMoonDate(dateInput?: Date | number | string): unknown;
   startEntryMode(): void;
