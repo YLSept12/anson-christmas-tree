@@ -1,4 +1,5 @@
 import {
+  type AnnualGiftClaimResponse,
   type CabinLettersResponse,
   type CreateLetterResponse,
   type CreateOrnamentResponse,
@@ -10,6 +11,7 @@ import {
   type QuizSubmitResponse,
   type StandardOrnamentType,
   type VisitorMeResponse,
+  annualGiftClaimResponseSchema,
   apiErrorResponseSchema,
   cabinLettersResponseSchema,
   createLetterResponseSchema,
@@ -26,6 +28,8 @@ export class ApiError extends Error {
   readonly code: string | undefined;
   readonly maxHeight: number | undefined;
   readonly tierLabel: string | undefined;
+  readonly year: number | undefined;
+  readonly rewardId: string | undefined;
 
   constructor(
     status: number,
@@ -34,6 +38,8 @@ export class ApiError extends Error {
       code?: string | undefined;
       maxHeight?: number | undefined;
       tierLabel?: string | undefined;
+      year?: number | undefined;
+      rewardId?: string | undefined;
     },
   ) {
     super(message);
@@ -42,6 +48,8 @@ export class ApiError extends Error {
     this.code = extra?.code;
     this.maxHeight = extra?.maxHeight;
     this.tierLabel = extra?.tierLabel;
+    this.year = extra?.year;
+    this.rewardId = extra?.rewardId;
   }
 }
 
@@ -59,6 +67,7 @@ function normalizeOrnament(raw: {
   createdAt: string;
   blessing?: string | undefined;
   photoUrl?: string | undefined;
+  holidayYear?: number | null | undefined;
 }): PublicOrnament {
   return {
     id: raw.id,
@@ -74,6 +83,7 @@ function normalizeOrnament(raw: {
     createdAt: raw.createdAt,
     ...(raw.blessing !== undefined ? { blessing: raw.blessing } : {}),
     ...(raw.photoUrl !== undefined ? { photoUrl: raw.photoUrl } : {}),
+    ...(typeof raw.holidayYear === 'number' ? { holidayYear: raw.holidayYear } : {}),
   };
 }
 
@@ -86,6 +96,8 @@ async function throwApiError(res: Response, fallback: string): Promise<never> {
         code: parsed.data.code,
         maxHeight: parsed.data.maxHeight,
         tierLabel: parsed.data.tierLabel,
+        year: parsed.data.year,
+        rewardId: parsed.data.rewardId,
       });
     }
   } catch (err) {
@@ -311,6 +323,22 @@ export async function fetchCabinLetters(
   });
   if (!res.ok) await throwApiError(res, '门没打开，稍后再试。');
   return cabinLettersResponseSchema.parse(await res.json());
+}
+
+export async function claimAnnualGift(
+  options: { readonly preview?: boolean } = {},
+  signal?: AbortSignal,
+): Promise<AnnualGiftClaimResponse> {
+  const payload = options.preview ? { preview: true } : {};
+  const res = await fetch('/api/holiday/gift/claim', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(payload),
+    ...(signal ? { signal } : {}),
+  });
+  if (!res.ok) await throwApiError(res, '年度限定礼盒暂时没打开，稍后再试。');
+  return annualGiftClaimResponseSchema.parse(await res.json());
 }
 
 export { normalizeOrnament };

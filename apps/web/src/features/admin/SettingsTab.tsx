@@ -2,6 +2,7 @@ import {
   type AdminPasskeyInfo,
   type QuizConfig,
   type QuizQuestion,
+  getFestivalClockState,
   quizConfigSchema,
 } from '@anson-tree/shared';
 import { startRegistration } from '@simplewebauthn/browser';
@@ -263,8 +264,38 @@ export function SettingsTab({
     }
   };
 
+  const previewYear = getFestivalClockState(Date.now()).year;
+  const eveSimHref = `/?simTime=${encodeURIComponent(`${previewYear}-12-24T21:00:00+08:00`)}`;
+  const xmasSimHref = `/?simTime=${encodeURIComponent(`${previewYear}-12-25T20:00:00+08:00`)}`;
+
   return (
     <div id="settingsPanel">
+      {/* 0. Holiday mode preview (admin-only) */}
+      <section class="panel" id="adminHolidayPreview" aria-label="节日模式预览">
+        <div class="panel-head">
+          <h2 class="panel-title">
+            <Icon name="sparkle" />
+            节日模式预览 · 仅管理员
+          </h2>
+          <span class="status-badge is-warn">预览不落库</span>
+        </div>
+
+        <div class="preview-actions">
+          <a id="previewEveBtn" class="btn btn-ghost btn-sm preview-link-btn" href={eveSimHref}>
+            <Icon name="moon" />
+            <span>预览 12/24 平安夜</span>
+          </a>
+          <a id="previewXmasBtn" class="btn btn-primary btn-sm preview-link-btn" href={xmasSimHref}>
+            <Icon name="gift" />
+            <span>预览 12/25 圣诞日</span>
+          </a>
+          <a id="previewNormalBtn" class="btn btn-ghost btn-sm preview-link-btn" href="/">
+            <Icon name="refresh" />
+            <span>回到正常时间</span>
+          </a>
+        </div>
+      </section>
+
       {/* 1. Passkey management */}
       <section class="panel" id="passkeyCard" aria-label="通行密钥管理">
         <div class="panel-head">

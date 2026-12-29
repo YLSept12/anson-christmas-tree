@@ -352,6 +352,12 @@ export function createOrnament(type, colorKey, opts = {}) {
       });
     }
     b.add(giftRibbon, new THREE.SphereGeometry(0.013, 10, 8), { pos: [0, frameCenterY + frameOuter + 0.015, 0.019] });
+    if (typeof opts.holidayYear === 'number') {
+      b.add(glintMat(), new THREE.OctahedronGeometry(0.016, 0), {
+        pos: [0, frameCenterY + frameOuter + 0.026, 0.028],
+        scale: [1, 1, 0.65],
+      });
+    }
 
     // Beveled vintage outer moulding in the user's chosen finish
     b.add(lacquerMat(hex), frameRingGeometry(frameOuter, frameInner, 0.022, 0.005), { pos: [0, frameCenterY, 0] });
@@ -422,6 +428,12 @@ export function createOrnament(type, colorKey, opts = {}) {
   b.add(hw, new THREE.CylinderGeometry(0.0042, 0.0042, 0.085, 6), { pos: [0, -0.06 + hy, 0] });
   b.add(hw, new THREE.CylinderGeometry(0.026, 0.035, 0.038, 14), { pos: [0, -0.1 + hy, 0] });
   b.add(hw, new THREE.TorusGeometry(0.031, 0.0055, 6, 16), { pos: [0, -0.113 + hy, 0], rot: [Math.PI / 2, 0, 0] });
+  if (typeof opts.holidayYear === 'number') {
+    b.add(glintMat(), new THREE.OctahedronGeometry(0.017, 0), {
+      pos: [0, -0.018 + hy, 0.020],
+      scale: [1, 1, 0.65],
+    });
+  }
 
   if (type === 'ball') {
     b.add(glassMat(hex), new THREE.SphereGeometry(0.108, 22, 16), { pos: [0, -0.025, 0] });

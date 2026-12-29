@@ -1,4 +1,9 @@
-import { type TimeOfDayMode, isValidTimeOfDayMode } from '@anson-tree/shared';
+import {
+  type HolidayStampKey,
+  type TimeOfDayMode,
+  isHolidayStampKey,
+  isValidTimeOfDayMode,
+} from '@anson-tree/shared';
 import type { QualityTier, SnowLevel, ThemeId } from '../scene/types.js';
 import { THEMES, THEME_IDS } from '../theme/themes.js';
 import { EGG_KEYS } from './constants.js';
@@ -13,6 +18,10 @@ const KEY_EGGS = 'xtree-eggs';
 const KEY_BOX = 'xtree-box';
 const KEY_MILESTONE = 'xtree-milestone';
 const KEY_AUTOENTER = 'xtree-autoenter';
+const KEY_XMAS_CARD_YEAR = 'xtree-xmas-card-year';
+const KEY_HOLIDAY_STAMPS = 'xtree-holiday-stamps';
+
+export type HolidayStampMap = Partial<Record<HolidayStampKey, number>>;
 
 export function loadThemeId(): ThemeId {
   try {
@@ -159,6 +168,58 @@ export function consumeAutoEnterFlag(): boolean {
 export function setAutoEnterFlag(): void {
   try {
     sessionStorage.setItem(KEY_AUTOENTER, '1');
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadXmasCardYear(): number | null {
+  try {
+    const raw = Number.parseInt(localStorage.getItem(KEY_XMAS_CARD_YEAR) ?? '', 10);
+    if (Number.isInteger(raw) && raw >= 2000 && raw <= 2100) {
+      return raw;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return null;
+}
+
+export function saveXmasCardYear(year: number): void {
+  try {
+    localStorage.setItem(KEY_XMAS_CARD_YEAR, String(year));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadHolidayStamps(): HolidayStampMap {
+  try {
+    const raw = localStorage.getItem(KEY_HOLIDAY_STAMPS);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const result: HolidayStampMap = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (
+        isHolidayStampKey(k) &&
+        typeof v === 'number' &&
+        Number.isInteger(v) &&
+        v >= 2000 &&
+        v <= 2100
+      ) {
+        result[k] = v;
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+export function saveHolidayStamps(stamps: HolidayStampMap): void {
+  try {
+    localStorage.setItem(KEY_HOLIDAY_STAMPS, JSON.stringify(stamps));
   } catch {
     // Ignore storage errors
   }

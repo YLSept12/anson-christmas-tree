@@ -20,6 +20,7 @@ import { createAuthRoute } from './routes/auth.js';
 import { createCabinRoute } from './routes/cabin.js';
 import { createEventsRoute } from './routes/events.js';
 import { createHealthRoute } from './routes/health.js';
+import { createHolidayRoute } from './routes/holiday.js';
 import { createLettersRoute } from './routes/letters.js';
 import { createMeRoute } from './routes/me.js';
 import { createOrnamentsRoute } from './routes/ornaments.js';
@@ -93,6 +94,7 @@ export function createApp(deps: AppDependencies): Hono {
 
   app.route('/', createHealthRoute(deps.db, store));
   app.route('/', createMeRoute({ store, adminStore, config: deps.config, now }));
+  app.route('/', createHolidayRoute({ store, adminStore, config: deps.config, postLimiter, now }));
   app.route('/', createQuizRoute({ store, config: deps.config, quizLimiter, now }));
   app.route(
     '/',

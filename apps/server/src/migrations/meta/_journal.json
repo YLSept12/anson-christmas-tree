@@ -22,6 +22,13 @@
       "when": 1766516400000,
       "tag": "0003_admin_auth_fields",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1766707200000,
+      "tag": "0004_holiday_exclusives",
+      "breakpoints": true
     }
   ]
 }

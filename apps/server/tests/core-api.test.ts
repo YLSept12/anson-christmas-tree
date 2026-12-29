@@ -188,6 +188,13 @@ describe('Core API v2 (quiz, ornaments, multipart photos, letters, cabin, SSE)',
         serverNowMs: 1_766_476_800_000,
         isAdmin: false,
         allowSimTime: true,
+        holiday: {
+          phase: 'december_countdown',
+          year: 2025,
+          annualGiftAvailable: false,
+          annualGiftClaimed: false,
+          claimedRewardId: null,
+        },
       });
 
       const ornRes = await reqJson(h.app, '/api/ornaments');

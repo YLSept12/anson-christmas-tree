@@ -11,6 +11,7 @@ const EXPECTED_TABLES = [
   'admin_passkeys',
   'admin_recovery_codes',
   'admin_sessions',
+  'annual_gift_claims',
   'letters',
   'ornaments',
   'settings',
@@ -30,6 +31,7 @@ const EXPECTED_ORNAMENT_COLUMNS = [
   'system',
   'blessing',
   'photo_file',
+  'holiday_year',
   'created_at',
 ];
 

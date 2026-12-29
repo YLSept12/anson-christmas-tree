@@ -51,7 +51,8 @@ anson-christmas-tree/
 │           ├── tiers.ts        # 答题得分 → 允许挂载高度档位纯算法
 │           ├── festival.ts     # Asia/Shanghai 年度循环节日时钟纯算法
 │           ├── day-night.ts    # 5 时段连续昼夜权重与大气参数纯算法
-│           └── santa.ts        # 圣诞老人 7 态完整巡游状态机（普通/节日共用）
+│           ├── santa.ts        # 圣诞老人 7 态完整巡游状态机（普通/节日共用）
+│           └── holiday.ts      # 12/24–25 圣诞限定礼盒祝福池与限定印章定义
 ├── apps/
 │   ├── server/                 # Node 24 + Hono + SQLite 单体后端
 │   │   └── src/
@@ -116,12 +117,14 @@ anson-christmas-tree/
 | 装饰与相片 | `GET /api/ornaments`、`POST /api/ornaments`、`GET\|HEAD /api/photos/:file` | 公开列表支持 `ETag`；相片上传升级为 `multipart/form-data`（二进制魔数校验 + 原子落盘） |
 | 题库门槛 | `GET /api/quiz`、`POST /api/quiz/submit` | 永不下发答案；通过后绑定到 HttpOnly 设备 Cookie |
 | 信箱与小屋 | `GET /api/letters`、`POST /api/letters`、`POST /api/cabin/letters` | 公开 GET 仅返回计数；小屋接口校验 6 位密码哈希后返回信件 |
+| 圣诞限定 | `POST /api/holiday/gift/claim` | 12/25 圣诞日树下年度限定礼盒领取（服务端权威日期校验 + SQLite `UNIQUE(device_hash, year)` 原子防重领；仅管理员/非生产允许只读预览不落库） |
 | 管理员认证 | `GET /api/auth/status`、`POST /api/auth/setup`、`POST /api/auth/passkey/*`、`POST /api/auth/login`、`POST /api/auth/logout` | 一步初始化、Passkey 注册/登录、主密码兜底、`HttpOnly` session Cookie |
 | 管理端数据 | `GET /api/admin/ornaments`、`DELETE /api/admin/ornaments/:id`、`GET /api/admin/letters`、`DELETE /api/admin/letters/:id`、`GET /api/admin/export`、`GET\|PUT /api/admin/quiz`、`GET\|PUT /api/admin/cabin` | 全量受管理员 session 保护；删除相片装饰同步清理磁盘文件；题库与小屋密码修改即时生效 |
 
 ### 5.2 SQLite 核心表结构（Drizzle Schema）
 
-- `ornaments`：`id` (PK), `device_hash`, `type`, `color`, `name`, `anonymous`, `height`, `angle`, `photo_file`, `created_at`
+- `ornaments`：`id` (PK), `device_hash`, `type`, `color`, `name`, `anonymous`, `height`, `angle`, `photo_file`, `holiday_year`, `created_at`
+- `annual_gift_claims`：`id` (PK), `device_hash`, `year`, `reward_id`, `claimed_at`（联合唯一索引 `UNIQUE(device_hash, year)`）
 - `letters`：`id` (PK), `device_hash`, `content`, `name`, `anonymous`, `created_at`
 - `settings`：`key` (PK, 如 `quiz_config` / `cabin_password_hash` / `quiz_secret`), `value_json`, `updated_at`
 - `admin_credentials`：单管理员账号主记录（`scrypt` 密码哈希、初始化状态）

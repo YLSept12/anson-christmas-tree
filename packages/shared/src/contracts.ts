@@ -1,3 +1,6 @@
+import type { FestivalPhase } from './festival.js';
+import type { HolidayGiftEffect } from './holiday.js';
+
 export const SERVER_VERSION = '2.1.0';
 
 export const STANDARD_ORNAMENT_TYPES = [
@@ -76,6 +79,8 @@ export const ERROR_CODES = {
   SERVICE_UNAVAILABLE: 'SERVICE_UNAVAILABLE',
   QUIZ_REQUIRED: 'quiz_required',
   HEIGHT_TIER: 'height_tier',
+  HOLIDAY_NOT_ACTIVE: 'HOLIDAY_NOT_ACTIVE',
+  ALREADY_CLAIMED: 'ALREADY_CLAIMED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
@@ -143,6 +148,7 @@ export interface PublicOrnament {
   createdAt: string;
   blessing?: string;
   photoUrl?: string;
+  holidayYear?: number | null;
 }
 
 export interface PublicOrnamentsResponse {
@@ -186,6 +192,14 @@ export interface HealthResponse {
   letterCount: number;
 }
 
+export interface VisitorHolidayInfo {
+  phase: FestivalPhase;
+  year: number;
+  annualGiftAvailable: boolean;
+  annualGiftClaimed: boolean;
+  claimedRewardId: string | null;
+}
+
 export interface VisitorMeResponse {
   canDecorate: boolean;
   maxTier: TierInfo | null;
@@ -196,6 +210,22 @@ export interface VisitorMeResponse {
   serverNowMs: number;
   isAdmin: boolean;
   allowSimTime: boolean;
+  holiday: VisitorHolidayInfo;
+}
+
+export interface AnnualGiftClaimRequest {
+  preview?: boolean;
+}
+
+export interface AnnualGiftClaimResponse {
+  ok: true;
+  preview: boolean;
+  year: number;
+  rewardId: string;
+  title: string;
+  text: string;
+  effect: HolidayGiftEffect;
+  claimedAt: string;
 }
 
 export interface ApiErrorResponse {
@@ -203,6 +233,8 @@ export interface ApiErrorResponse {
   code?: ErrorCode;
   maxHeight?: number;
   tierLabel?: string;
+  year?: number;
+  rewardId?: string;
 }
 
 export type SseEventName =
@@ -270,6 +302,7 @@ export interface AdminOrnament {
   blessing: string | null;
   createdAt: string;
   photoUrl?: string;
+  holidayYear?: number | null;
 }
 
 export interface AdminOrnamentsResponse {

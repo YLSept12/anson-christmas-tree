@@ -22,6 +22,7 @@ import {
   handleSseOrnamentCreated,
   handleSseOrnamentDeleted,
   letterCount,
+  maybeShowAnnualChristmasCard,
   photoMode,
   refreshOrnaments,
   refreshVisitorMe,
@@ -154,6 +155,7 @@ const doEnter = (): void => {
   showHint(HINT_BROWSE);
   void music.start('snow').then(syncMusicState);
   syncMusicState();
+  maybeShowAnnualChristmasCard();
 };
 
 // Skip entry screen after a quality-tier reload

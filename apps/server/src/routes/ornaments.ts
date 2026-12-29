@@ -14,6 +14,7 @@ import {
   RADIUS_DEFAULT,
   RADIUS_MAX,
   RADIUS_MIN,
+  getFestivalClockState,
 } from '@anson-tree/shared';
 import type { Context } from 'hono';
 import { Hono } from 'hono';
@@ -223,6 +224,7 @@ export function createOrnamentsRoute({
       );
     }
 
+    const nowMs = now();
     const { deviceHash } = resolveVisitor(c, store, config);
     const quiz = store.settings.getQuizConfig();
     const tier = verifyQuizToken(
@@ -231,7 +233,7 @@ export function createOrnamentsRoute({
       deviceHash,
       quiz.questions.length,
       quiz.passScore,
-      now(),
+      nowMs,
     );
 
     if (!tier) {
@@ -324,6 +326,9 @@ export function createOrnamentsRoute({
       }
     }
 
+    const festivalClock = getFestivalClockState(nowMs);
+    const holidayYear = festivalClock.phase === 'christmas_day' ? festivalClock.year : null;
+
     const record = {
       id,
       deviceHash,
@@ -338,7 +343,8 @@ export function createOrnamentsRoute({
       system: false,
       blessing: null,
       photoFile,
-      createdAt: new Date(now()).toISOString(),
+      holidayYear,
+      createdAt: new Date(nowMs).toISOString(),
     };
 
     let insertResult: 'ok' | 'device_limit' | 'total_limit';

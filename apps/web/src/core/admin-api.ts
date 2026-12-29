@@ -69,6 +69,7 @@ function normalizeAdminOrnament(raw: {
   blessing: string | null;
   createdAt: string;
   photoUrl?: string | undefined;
+  holidayYear?: number | null | undefined;
 }): AdminOrnament {
   return {
     id: raw.id,
@@ -84,6 +85,7 @@ function normalizeAdminOrnament(raw: {
     blessing: raw.blessing,
     createdAt: raw.createdAt,
     ...(raw.photoUrl !== undefined ? { photoUrl: raw.photoUrl } : {}),
+    ...(typeof raw.holidayYear === 'number' ? { holidayYear: raw.holidayYear } : {}),
   };
 }
 

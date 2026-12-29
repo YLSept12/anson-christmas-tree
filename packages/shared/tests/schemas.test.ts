@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   EGG_TOTAL,
+  ERROR_CODES,
   MAX_LETTER,
   MAX_LETTERS_PER_DEVICE,
   MAX_LETTERS_TOTAL,
@@ -25,6 +26,9 @@ import {
   adminQuizResponseSchema,
   adminSetupRequestSchema,
   adminSetupResponseSchema,
+  annualGiftClaimRequestSchema,
+  annualGiftClaimResponseSchema,
+  apiErrorResponseSchema,
   authStatusResponseSchema,
   cabinLettersResponseSchema,
   cabinPinSchema,
@@ -60,6 +64,8 @@ describe('shared contracts', () => {
     expect(MAX_PHOTO_BYTES).toBe(256 * 1024);
     expect(TOKEN_TTL_MS).toBe(30 * 60 * 1000);
     expect(MIN_ADMIN_PASSWORD_LENGTH).toBe(8);
+    expect(ERROR_CODES.HOLIDAY_NOT_ACTIVE).toBe('HOLIDAY_NOT_ACTIVE');
+    expect(ERROR_CODES.ALREADY_CLAIMED).toBe('ALREADY_CLAIMED');
   });
 });
 
@@ -278,6 +284,13 @@ describe('schemas', () => {
         serverNowMs: 1_766_476_800_000,
         isAdmin: false,
         allowSimTime: false,
+        holiday: {
+          phase: 'december_countdown',
+          year: 2025,
+          annualGiftAvailable: false,
+          annualGiftClaimed: false,
+          claimedRewardId: null,
+        },
       }).success,
     ).toBe(true);
 
@@ -289,6 +302,13 @@ describe('schemas', () => {
         serverNowMs: 1_766_476_800_000,
         isAdmin: false,
         allowSimTime: false,
+        holiday: {
+          phase: 'off_season',
+          year: 2026,
+          annualGiftAvailable: false,
+          annualGiftClaimed: false,
+          claimedRewardId: null,
+        },
       }).success,
     ).toBe(false);
 
@@ -299,6 +319,30 @@ describe('schemas', () => {
         remainingQuota: { ornaments: 3, letters: 10 },
       }).success,
     ).toBe(false);
+
+    expect(annualGiftClaimRequestSchema.safeParse({}).success).toBe(true);
+    expect(annualGiftClaimRequestSchema.safeParse({ preview: true }).success).toBe(true);
+    expect(annualGiftClaimRequestSchema.safeParse({ year: 2026 }).success).toBe(false);
+    expect(
+      annualGiftClaimResponseSchema.safeParse({
+        ok: true,
+        preview: false,
+        year: 2026,
+        rewardId: 'winter-lantern',
+        title: '雪夜留灯',
+        text: '愿新的一年温暖顺遂。',
+        effect: 'golden_rain',
+        claimedAt: '2026-12-25T12:00:00.000Z',
+      }).success,
+    ).toBe(true);
+    expect(
+      apiErrorResponseSchema.safeParse({
+        code: 'ALREADY_CLAIMED',
+        error: '今年已经拆过圣诞限定礼盒啦。',
+        year: 2026,
+        rewardId: 'winter-lantern',
+      }).success,
+    ).toBe(true);
 
     const sampleOrnament = {
       id: 'welcome-santa',
@@ -313,6 +357,7 @@ describe('schemas', () => {
       system: true,
       createdAt: '2026-12-23T00:00:00.000Z',
       blessing: '圣诞快乐',
+      holidayYear: 2026,
     };
 
     expect(

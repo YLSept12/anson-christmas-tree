@@ -26,6 +26,7 @@ export interface LegacyOrnamentData {
   height: number;
   radius: number;
   photoUrl?: string | undefined;
+  holidayYear?: number | null | undefined;
 }
 
 export interface LegacyPickResult {
@@ -109,6 +110,9 @@ export class ChristmasScene {
   santaPaused: boolean;
   moonPhaseInfo?: { readonly label: string } | null;
   _moonVisibility: number;
+  annualGiftActive: boolean;
+  annualGiftClaimed: boolean;
+  annualGiftGroup?: { visible: boolean } | null;
 
   animate(): void;
   resize(): void;
@@ -129,6 +133,8 @@ export class ChristmasScene {
   setTreeLightMode(mode: number): number;
   spinSnowman(): boolean;
   hopGift(index: number): boolean;
+  setChristmasDayActive(active: boolean, claimed?: boolean): void;
+  openAnnualGift(): void;
   triggerStreetlampPulse(): boolean;
   triggerCocoaSteam(): boolean;
   triggerRobinHop(): boolean;

@@ -11,6 +11,16 @@ import {
   RADIUS_DEFAULT,
   STANDARD_ORNAMENT_TYPES,
 } from './contracts.js';
+import { HOLIDAY_GIFT_EFFECTS } from './holiday.js';
+
+export const festivalPhaseSchema = z.enum([
+  'off_season',
+  'december_countdown',
+  'christmas_eve',
+  'christmas_day',
+]);
+export const holidayGiftEffectSchema = z.enum(HOLIDAY_GIFT_EFFECTS);
+const holidayYearSchema = z.number().int().min(2000).max(2100);
 
 export const standardOrnamentTypeSchema = z.enum(STANDARD_ORNAMENT_TYPES);
 export const ornamentTypeSchema = z.enum(ORNAMENT_TYPES);
@@ -165,6 +175,7 @@ export const publicOrnamentSchema = z
     createdAt: z.string().min(1),
     blessing: z.string().optional(),
     photoUrl: z.string().min(1).optional(),
+    holidayYear: holidayYearSchema.nullable().optional(),
   })
   .strict();
 
@@ -221,6 +232,16 @@ export const healthResponseSchema = z.object({
   letterCount: z.number().int().min(0),
 });
 
+export const visitorHolidayInfoSchema = z
+  .object({
+    phase: festivalPhaseSchema,
+    year: holidayYearSchema,
+    annualGiftAvailable: z.boolean(),
+    annualGiftClaimed: z.boolean(),
+    claimedRewardId: z.string().min(1).nullable(),
+  })
+  .strict();
+
 export const visitorMeResponseSchema = z.object({
   canDecorate: z.boolean(),
   maxTier: tierInfoSchema.nullable(),
@@ -231,13 +252,35 @@ export const visitorMeResponseSchema = z.object({
   serverNowMs: z.number().int().positive(),
   isAdmin: z.boolean(),
   allowSimTime: z.boolean(),
+  holiday: visitorHolidayInfoSchema,
 });
+
+export const annualGiftClaimRequestSchema = z
+  .object({
+    preview: z.boolean().optional(),
+  })
+  .strict();
+
+export const annualGiftClaimResponseSchema = z
+  .object({
+    ok: z.literal(true),
+    preview: z.boolean(),
+    year: holidayYearSchema,
+    rewardId: z.string().min(1),
+    title: z.string().min(1),
+    text: z.string().min(1),
+    effect: holidayGiftEffectSchema,
+    claimedAt: z.string().min(1),
+  })
+  .strict();
 
 export const apiErrorResponseSchema = z.object({
   error: z.string().min(1),
   code: z.string().min(1).optional(),
   maxHeight: z.number().finite().min(0).max(1).optional(),
   tierLabel: z.string().min(1).optional(),
+  year: holidayYearSchema.optional(),
+  rewardId: z.string().min(1).optional(),
 });
 
 export const sseEventPayloadSchema = z.discriminatedUnion('type', [
@@ -319,6 +362,7 @@ export const adminOrnamentSchema = z
     blessing: z.string().nullable(),
     createdAt: z.string().min(1),
     photoUrl: z.string().min(1).optional(),
+    holidayYear: holidayYearSchema.nullable().optional(),
   })
   .strict();
 

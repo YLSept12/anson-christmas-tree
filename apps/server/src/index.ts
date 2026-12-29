@@ -16,7 +16,12 @@ store.ensureSeeded();
 const photoStorage = createPhotoStorage(config.photosDir);
 const sseHub = createSseHub(DEFAULT_SSE_HEARTBEAT_MS);
 
-const app = createApp({ db, config, store, photoStorage, sseHub });
+const bootWallMs = Date.now();
+const testAnchorMs = !config.isProduction ? config.testServerNowMs : null;
+const now =
+  testAnchorMs !== null ? () => testAnchorMs + (Date.now() - bootWallMs) : () => Date.now();
+
+const app = createApp({ db, config, store, photoStorage, sseHub, now });
 
 const server = serve(
   {

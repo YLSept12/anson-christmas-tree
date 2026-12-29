@@ -24,6 +24,7 @@ export type ScenePickKind =
   | 'santa'
   | 'sign'
   | 'gift'
+  | 'annual-gift'
   | 'mascot'
   | 'snowman'
   | 'streetlamp'
@@ -123,6 +124,8 @@ export interface SceneDebugSnapshot {
   readonly santaFlightCount: number;
   readonly moonPhaseLabel: string;
   readonly moonVisibility: number;
+  readonly annualGiftVisible: boolean;
+  readonly annualGiftClaimed: boolean;
   readonly shootingBounds: {
     readonly startY: number;
     readonly endY: number;
@@ -203,6 +206,8 @@ export interface SceneFacade {
   mailboxCelebrate(): void;
   spinSnowman(): boolean;
   hopGift(index: number): boolean;
+  setChristmasDayActive(active: boolean, claimed?: boolean): void;
+  openAnnualGift(): void;
   nudgeSign(): void;
   flareSky(): void;
   triggerStreetlampPulse(): boolean;

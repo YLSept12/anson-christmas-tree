@@ -32,6 +32,11 @@ export function CardPopup() {
             <Icon name={data.icon} />
           </div>
         )}
+        {data.holidayBadge ? (
+          <p id="cardHolidayBadge" class="card-holiday-badge">
+            {data.holidayBadge}
+          </p>
+        ) : null}
         <p id="cardText" class="card-text">
           {data.text}
         </p>
