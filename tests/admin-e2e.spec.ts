@@ -104,10 +104,12 @@ async function startV2Server(options: { hostName?: string } = {}): Promise<Start
 let server: StartedServer | null = null;
 let shotHandle: ReturnType<typeof createShotDir> | null = null;
 let t5ShotHandle: ReturnType<typeof createShotDir> | null = null;
+let t6ShotHandle: ReturnType<typeof createShotDir> | null = null;
 
 test.beforeAll(async () => {
   shotHandle = createShotDir('v2-p3c');
   t5ShotHandle = KEEP_TEST_SHOTS ? createShotDir('v2-t5') : null;
+  t6ShotHandle = KEEP_TEST_SHOTS ? createShotDir('v2-t6') : null;
   server = await startV2Server();
 });
 
@@ -123,6 +125,10 @@ test.afterAll(async () => {
   if (t5ShotHandle) {
     t5ShotHandle.cleanup();
     t5ShotHandle = null;
+  }
+  if (t6ShotHandle) {
+    t6ShotHandle.cleanup();
+    t6ShotHandle = null;
   }
 });
 
@@ -288,10 +294,11 @@ test('admin one-step setup, cabin/quiz sync, photo delete, logout & WeChat passw
       fullPage: true,
     });
 
-    // Settings tab: verify T5 holiday preview section + >=44px touch targets + screenshot
+    // Settings tab: verify T5 holiday preview & T6 weather preview + >=44px touch targets + screenshot
     await page.locator('#tabSettings').click();
     await expect(page.locator('#settingsPanel')).toBeVisible();
     await expect(page.locator('#adminHolidayPreview')).toBeVisible();
+    await expect(page.locator('#adminWeatherPreview')).toBeVisible();
     const previewChecks = await page.evaluate(() => {
       const overflow = document.documentElement.scrollWidth - window.innerWidth;
       const ids = ['previewEveBtn', 'previewXmasBtn', 'previewNormalBtn'] as const;
@@ -305,7 +312,25 @@ test('admin one-step setup, cabin/quiz sync, photo delete, logout & WeChat passw
           height: r?.height ?? 0,
         };
       });
-      return { overflow, items };
+      const weatherIds = [
+        'previewWeatherAutoBtn',
+        'previewWeather_snow',
+        'previewWeather_calm',
+        'previewWeather_breeze',
+        'previewWeather_clear_cold',
+        'previewWeather_overcast_snow',
+      ] as const;
+      const weatherItems = weatherIds.map((id) => {
+        const el = document.getElementById(id) as HTMLAnchorElement | null;
+        const r = el?.getBoundingClientRect();
+        return {
+          id,
+          href: el?.getAttribute('href') ?? '',
+          width: r?.width ?? 0,
+          height: r?.height ?? 0,
+        };
+      });
+      return { overflow, items, weatherItems };
     });
     expect(previewChecks.overflow).toBeLessThanOrEqual(1);
     for (const item of previewChecks.items) {
@@ -318,9 +343,33 @@ test('admin one-step setup, cabin/quiz sync, photo delete, logout & WeChat passw
     expect(previewChecks.items[1]?.href).toContain('12-25');
     expect(previewChecks.items[2]?.href).toBe('/');
 
+    for (const wItem of previewChecks.weatherItems) {
+      expect(wItem.width).toBeGreaterThanOrEqual(43.9);
+      expect(wItem.height).toBeGreaterThanOrEqual(43.9);
+    }
+    expect(previewChecks.weatherItems[0]?.href).toBe('/');
+    expect(previewChecks.weatherItems[1]?.href).toBe('/?weather=snow');
+    expect(previewChecks.weatherItems[2]?.href).toBe('/?weather=calm');
+    expect(previewChecks.weatherItems[3]?.href).toBe('/?weather=breeze');
+    expect(previewChecks.weatherItems[4]?.href).toBe('/?weather=clear_cold');
+    expect(previewChecks.weatherItems[5]?.href).toBe('/?weather=overcast_snow');
+
     if (KEEP_TEST_SHOTS && t5ShotHandle) {
       await page.screenshot({
         path: path.join(t5ShotHandle.dir, 'admin-holiday-preview-360x640.png'),
+        fullPage: false,
+      });
+    }
+    if (KEEP_TEST_SHOTS && t6ShotHandle) {
+      await page.waitForFunction(
+        () => {
+          const el = document.getElementById('adminWeatherPreview');
+          return el !== null && Number.parseFloat(getComputedStyle(el).opacity) > 0.98;
+        },
+        { timeout: 10_000 },
+      );
+      await page.screenshot({
+        path: path.join(t6ShotHandle.dir, 'admin-weather-preview-360x640.png'),
         fullPage: false,
       });
     }

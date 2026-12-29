@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { resolveDailyWeather } from '@anson-tree/shared';
 import { type Locator, type Page, expect, test } from '@playwright/test';
 import { KEEP_TEST_SHOTS, createShotDir } from './helpers/shots.js';
 
@@ -2183,5 +2184,210 @@ test('T5 Christmas exclusives: non-12/25 gating, production isolation, 12/25 car
   } finally {
     await mobileCtx.close();
     await xmasServer.stop();
+  }
+});
+
+test('T6 production ?weather= isolation, owl tap -> robin startle, and signpost hitbox isolation', async ({
+  browser,
+}) => {
+  test.setTimeout(process.env.CI ? 240_000 : 150_000);
+  const active = server;
+  if (!active) throw new Error('Shared interactions server missing');
+
+  const behavioralViewport = KEEP_TEST_SHOTS
+    ? { width: 1280, height: 800 }
+    : { width: 640, height: 400 };
+
+  // 1. Production isolation: anonymous visitor cannot force ?weather= when ALLOW_SIM_TIME is off
+  const prodServer = await startV2Server({ NODE_ENV: 'production' });
+  const prodCtx = await browser.newContext({
+    viewport: behavioralViewport,
+    deviceScaleFactor: 1,
+  });
+  const prodPage = await prodCtx.newPage();
+  const prodErrors: string[] = [];
+  const prodExt: string[] = [];
+  const prodBlobs: string[] = [];
+  prodPage.on('console', (msg) => {
+    if (msg.type() === 'error') prodErrors.push(msg.text());
+  });
+  prodPage.on('pageerror', (err) => prodErrors.push(err.message));
+  prodPage.on('request', (req) => {
+    const url = req.url();
+    if (url.startsWith('blob:')) prodBlobs.push(url);
+    else if (!url.startsWith(prodServer.baseUrl) && !url.startsWith('data:')) prodExt.push(url);
+  });
+
+  try {
+    const mePromise = prodPage.waitForResponse((r) => r.url().endsWith('/api/me'));
+    await prodPage.goto(`${prodServer.baseUrl}/?weather=breeze&quality=saver`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30_000,
+    });
+    const meJson = (await (await mePromise).json()) as { allowSimTime: boolean };
+    expect(meJson.allowSimTime).toBe(false);
+    await waitSceneReady(prodPage);
+
+    // Wait briefly for /api/me clock sync to settle, then confirm auto daily weather is kept
+    const firstCheck = await prodPage.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: {
+          getClockSnapshot?: () => {
+            dateKey: string;
+            weatherMode: string;
+            weatherKind: string;
+          };
+          scene?: {
+            getDebugSnapshot?: () => {
+              weatherMode: string;
+              weatherKind: string;
+            };
+          } | null;
+        };
+      };
+      return {
+        clk: w.__xtree?.getClockSnapshot?.() ?? null,
+        sc: w.__xtree?.scene?.getDebugSnapshot?.() ?? null,
+      };
+    });
+    expect(firstCheck.clk?.weatherMode).toBe('auto');
+    expect(firstCheck.sc?.weatherMode).toBe('auto');
+    const expectedAuto = resolveDailyWeather(firstCheck.clk?.dateKey ?? '2026-12-24');
+    expect(firstCheck.clk?.weatherKind).toBe(expectedAuto);
+    expect(firstCheck.sc?.weatherKind).toBe(expectedAuto);
+
+    // Also test a guaranteed-different weather param so the check is independent of today's hash
+    const altForced = expectedAuto === 'breeze' ? 'calm' : 'breeze';
+    if (altForced !== 'breeze') {
+      const me2 = prodPage.waitForResponse((r) => r.url().endsWith('/api/me'));
+      await prodPage.goto(`${prodServer.baseUrl}/?weather=${altForced}&quality=saver`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 30_000,
+      });
+      await me2;
+      await waitSceneReady(prodPage);
+      const secondCheck = await prodPage.evaluate(() => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: {
+              getDebugSnapshot?: () => { weatherMode: string; weatherKind: string };
+            } | null;
+          };
+        };
+        return w.__xtree?.scene?.getDebugSnapshot?.() ?? null;
+      });
+      expect(secondCheck?.weatherMode).toBe('auto');
+      expect(secondCheck?.weatherKind).toBe(expectedAuto);
+    }
+
+    expect(prodBlobs).toEqual([]);
+    expect(prodExt).toEqual([]);
+    expect(prodErrors).toEqual([]);
+  } finally {
+    await prodCtx.close();
+    await prodServer.stop();
+  }
+
+  // 2. Owl tap -> 'hoot' + robin startles to 'alt' perch, followed by 3-tap signpost egg (zero hitbox conflict)
+  const ctx = await browser.newContext({
+    viewport: behavioralViewport,
+    deviceScaleFactor: 1,
+  });
+  const page = await ctx.newPage();
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const externalRequests: string[] = [];
+  const blobRequests: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('request', (req) => {
+    const url = req.url();
+    if (url.startsWith('blob:')) blobRequests.push(url);
+    else if (!url.startsWith(active.baseUrl) && !url.startsWith('data:')) {
+      externalRequests.push(url);
+    }
+  });
+
+  try {
+    await page.goto(`${active.baseUrl}/?quality=saver`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30_000,
+    });
+    await waitSceneReady(page);
+    await page.locator('#enterBtn').click();
+    await expect(page.locator('#topbar')).toBeVisible();
+
+    await page.waitForFunction(
+      () => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: { getDebugSnapshot?: () => { owlLoaded: boolean; robinPerch: string } } | null;
+          };
+        };
+        const snap = w.__xtree?.scene?.getDebugSnapshot?.();
+        return snap?.owlLoaded === true && snap?.robinPerch === 'default';
+      },
+      { timeout: 30_000 },
+    );
+
+    const signOwlViews: ViewCandidate[] = [
+      { az: 0.62, pol: 1.38, dist: 8.6 },
+      { az: 0.5, pol: 1.34, dist: 10.0 },
+      { az: 0.78, pol: 1.36, dist: 8.0 },
+    ];
+
+    const owlPt = await findPickPoint(page, ['owl'], signOwlViews, {
+      step: 8,
+      yMin: 60,
+      yMax: behavioralViewport.height - 90,
+    });
+    await lockOrbitView(page, owlPt.view);
+
+    // Real pointer click on owl-hit -> triggers owl hoot & startles nearby robin to 'alt' perch
+    await page.mouse.click(owlPt.x, owlPt.y);
+    await page.waitForFunction(
+      () => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: {
+              getDebugSnapshot?: () => { owlState: string; robinPerch: string };
+            } | null;
+          };
+        };
+        const snap = w.__xtree?.scene?.getDebugSnapshot?.();
+        return snap?.owlState === 'hoot' && snap?.robinPerch === 'alt';
+      },
+      { timeout: 15_000 },
+    );
+
+    // Rapid second click within anti-spam cooldown -> remains clean without opening any card
+    await page.mouse.click(owlPt.x, owlPt.y);
+    await expect(page.locator('#cardPopup')).toBeHidden();
+
+    // Immediately locate and 3-tap signpost below the owl -> triggers 'sign' easter egg cleanly
+    const signPt = await findPickPoint(page, ['sign'], [owlPt.view, ...signOwlViews], {
+      step: 10,
+      yMin: 60,
+      yMax: behavioralViewport.height - 90,
+    });
+    await lockOrbitView(page, signPt.view);
+    for (let i = 0; i < 3; i++) {
+      await page.mouse.click(signPt.x, signPt.y);
+      await page.waitForTimeout(80);
+    }
+    await expect(page.locator('#cardPopup')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('#cardAuthor')).toContainText('木牌');
+    await page.locator('#cardClose').click();
+    await expect(page.locator('#cardPopup')).toBeHidden();
+    await expect(page.locator('#eggPill')).toContainText('1/13');
+
+    expect(blobRequests).toEqual([]);
+    expect(externalRequests).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await ctx.close();
   }
 });

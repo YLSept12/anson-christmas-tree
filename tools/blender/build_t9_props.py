@@ -32,6 +32,10 @@ Exported named root nodes (Three.js +Y up, +Z front):
   - RobinHead          (Origin at neck pivot (0, 0.215, 0.065))
   - RobinWingL         (Origin at left wing pivot (-0.072, 0.175, 0.015))
   - RobinWingR         (Origin at right wing pivot (0.072, 0.175, 0.015))
+  - OwlBody            (Storybook winter owl torso, frost belly, tail & talons, feet at origin)
+  - OwlHead            (Origin at neck pivot (0, 0.278, 0.012) with ear tufts & amber eyes)
+  - OwlWingL           (Origin at left shoulder pivot (-0.106, 0.222, 0.002))
+  - OwlWingR           (Origin at right shoulder pivot (0.106, 0.222, 0.002))
   - FenceSegment       (Low rustic winter timber fence, 2.40m wide, snow-capped posts)
 
 Usage (from repository root):
@@ -1259,6 +1263,109 @@ def build_robin(mats):
     return [robin_body, robin_head, make_wing("RobinWingL", -1), make_wing("RobinWingR", 1)]
 
 
+def build_owl(mats):
+    """Storybook winter little owl perched on the carved signpost snow edge (feet at Y=0)."""
+    # OwlBody: plump oval winter torso, frosty belly, tucked tail & gripping talons
+    body_parts = []
+    bm_main = bmesh.new()
+    bm_sphere(bm_main, 0.118, 8, 6, pos=(0, 0.155, 0.0), scale=(1.04, 1.24, 0.96), rot=(0.12, 0, 0))
+    bm_box(bm_main, 0.048, 0.014, 0.132, pos=(0, 0.068, -0.112), rot=(0.72, 0, 0))
+    body_parts.append(make_obj("OwlTorsoMain", bm_main, mats["owlFeather"], smooth=True))
+
+    bm_dark = bmesh.new()
+    bm_sphere(bm_dark, 0.104, 7, 4, pos=(0, 0.232, -0.024), scale=(1.05, 0.56, 0.90), rot=(0.16, 0, 0))
+    bm_box(bm_dark, 0.074, 0.015, 0.126, pos=(0, 0.072, -0.104), rot=(0.68, 0, 0))
+    for fx, fy, fz in ((0.0, 0.168, 0.118), (-0.036, 0.134, 0.112), (0.036, 0.134, 0.112)):
+        bm_sphere(bm_dark, 0.013, 4, 3, pos=(fx, fy, fz), scale=(1.35, 0.52, 0.42))
+    body_parts.append(make_obj("OwlTorsoDark", bm_dark, mats["owlDark"], smooth=True))
+
+    bm_frost = bmesh.new()
+    bm_sphere(bm_frost, 0.092, 8, 5, pos=(0, 0.152, 0.062), scale=(0.94, 1.12, 0.62))
+    for sx in (-0.038, 0.038):
+        bm_sphere(bm_frost, 0.026, 5, 3, pos=(sx, 0.028, 0.012), scale=(1.0, 0.85, 1.05))
+    body_parts.append(make_obj("OwlBellyFrost", bm_frost, mats["owlFrost"], smooth=True))
+
+    bm_talons = bmesh.new()
+    for sx in (-0.038, 0.038):
+        bm_tube(bm_talons, [(sx, 0.004, -0.022), (sx, 0.010, 0.012), (sx, 0.003, 0.044)], 0.006, radial_segs=3)
+        bm_tube(bm_talons, [(sx, 0.010, 0.012), (sx - 0.015, 0.004, 0.038)], 0.005, radial_segs=3)
+        bm_tube(bm_talons, [(sx, 0.010, 0.012), (sx + 0.015, 0.004, 0.038)], 0.005, radial_segs=3)
+    body_parts.append(make_obj("OwlTalons", bm_talons, mats["owlBeak"], smooth=True))
+    owl_body = join_objects(body_parts, "OwlBody", loc_t=(0, 0, 0))
+
+    # OwlHead: origin at neck pivot (0, 0.278, 0.012)
+    head_parts = []
+    bm_hmain = bmesh.new()
+    bm_sphere(bm_hmain, 0.096, 9, 6, pos=(0, 0.062, 0.0), scale=(1.12, 0.94, 0.98))
+    head_parts.append(make_obj("OwlHeadMain", bm_hmain, mats["owlFeather"], smooth=True))
+
+    bm_hdark = bmesh.new()
+    bm_sphere(bm_hdark, 0.088, 7, 4, pos=(0, 0.094, -0.012), scale=(1.08, 0.56, 0.94))
+    for side in (-1, 1):
+        bm_tube(
+            bm_hdark,
+            [(0.0, 0.086, 0.076), (side * 0.042, 0.105, 0.072), (side * 0.074, 0.136, 0.034)],
+            [0.009, 0.012, 0.008],
+            radial_segs=3,
+        )
+        bm_cyl(
+            bm_hdark, 0.022, 0.005, 0.068, segs=5,
+            pos=(side * 0.076, 0.142, -0.002), rot=(-0.14, 0, -side * 0.42),
+        )
+    head_parts.append(make_obj("OwlHeadDark", bm_hdark, mats["owlDark"], smooth=True))
+
+    bm_hfrost = bmesh.new()
+    for side in (-1, 1):
+        bm_sphere(
+            bm_hfrost, 0.048, 7, 4,
+            pos=(side * 0.038, 0.062, 0.064), scale=(1.02, 1.04, 0.44), rot=(0, side * 0.12, 0),
+        )
+        bm_cyl(
+            bm_hfrost, 0.013, 0.004, 0.048, segs=4,
+            pos=(side * 0.064, 0.134, 0.014), rot=(-0.08, 0, -side * 0.36),
+        )
+    head_parts.append(make_obj("OwlFaceDisc", bm_hfrost, mats["owlFrost"], smooth=True))
+
+    bm_amber = bmesh.new()
+    for sx in (-0.038, 0.038):
+        bm_sphere(bm_amber, 0.021, 7, 4, pos=(sx, 0.065, 0.082), scale=(1.0, 1.0, 0.72))
+    head_parts.append(make_obj("OwlAmberEyes", bm_amber, mats["owlAmber"], smooth=True))
+
+    bm_pupil = bmesh.new()
+    for sx in (-0.038, 0.038):
+        bm_sphere(bm_pupil, 0.0125, 5, 3, pos=(sx, 0.065, 0.095), scale=(1.0, 1.0, 0.55))
+    head_parts.append(make_obj("OwlPupils", bm_pupil, mats["darkGloss"], smooth=True))
+
+    bm_beak = bmesh.new()
+    bm_cyl(bm_beak, 0.015, 0.003, 0.038, segs=4, pos=(0, 0.044, 0.098), rot=(math.pi * 0.5 + 0.38, 0, 0))
+    head_parts.append(make_obj("OwlBeak", bm_beak, mats["owlBeak"], smooth=True))
+
+    owl_head = join_objects(head_parts, "OwlHead", loc_t=(0, 0.278, 0.012), shift_mesh=False)
+
+    # OwlWingL / OwlWingR: origins at shoulder pivots (±0.106, 0.222, 0.002)
+    def make_owl_wing(name, side):
+        w_parts = []
+        bm_wm = bmesh.new()
+        bm_sphere(
+            bm_wm, 0.062, 6, 4,
+            pos=(side * 0.012, -0.056, -0.016),
+            scale=(0.40, 1.46, 1.16),
+            rot=(0.24, side * -0.14, side * 0.12),
+        )
+        w_parts.append(make_obj(name + "_main", bm_wm, mats["owlFeather"], smooth=True))
+        bm_wd = bmesh.new()
+        bm_sphere(
+            bm_wd, 0.044, 5, 3,
+            pos=(side * 0.010, -0.118, -0.052),
+            scale=(0.30, 1.22, 0.94),
+            rot=(0.34, side * -0.10, side * 0.06),
+        )
+        w_parts.append(make_obj(name + "_tip", bm_wd, mats["owlDark"], smooth=True))
+        return join_objects(w_parts, name, loc_t=(side * 0.106, 0.222, 0.002), shift_mesh=False)
+
+    return [owl_body, owl_head, make_owl_wing("OwlWingL", -1), make_owl_wing("OwlWingR", 1)]
+
+
 def build_fence_segment(mats):
     """Low rustic winter wood fence section (2.40m wide, 0.78m tall) for InstancedMesh."""
     parts = []
@@ -1309,8 +1416,18 @@ def main():
         "cocoaDark": make_pbr_mat("Mat_CocoaDark", (0.14, 0.07, 0.04), roughness=0.20, metallic=0.04),
         "robinBrown": make_pbr_mat("Mat_RobinBrown", (0.28, 0.21, 0.15), roughness=0.88, metallic=0.0),
         "robinRed": make_pbr_mat("Mat_RobinRed", (0.64, 0.22, 0.11), roughness=0.84, metallic=0.0),
+        "owlFeather": make_pbr_mat("Mat_OwlFeather", (0.36, 0.31, 0.27), roughness=0.90, metallic=0.0),
+        "owlDark": make_pbr_mat("Mat_OwlDark", (0.21, 0.17, 0.14), roughness=0.88, metallic=0.0),
+        "owlFrost": make_pbr_mat("Mat_OwlFrost", (0.80, 0.77, 0.73), roughness=0.92, metallic=0.0),
+        "owlAmber": make_pbr_mat("Mat_OwlAmber", (0.92, 0.58, 0.16), roughness=0.22, metallic=0.04),
+        "owlBeak": make_pbr_mat("Mat_OwlBeak", (0.46, 0.34, 0.18), roughness=0.45, metallic=0.08),
         "lampAmber": make_pbr_mat("Mat_LampAmber", (0.98, 0.72, 0.34), roughness=0.24, metallic=0.0),
     }
+    # Subtle warm iris glow on owl amber eyes so they read warmly at winter night
+    bsdf_owl_eye = next((n for n in mats["owlAmber"].node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+    if bsdf_owl_eye and "Emission Color" in bsdf_owl_eye.inputs:
+        bsdf_owl_eye.inputs["Emission Color"].default_value = (0.96, 0.62, 0.18, 1.0)
+        bsdf_owl_eye.inputs["Emission Strength"].default_value = 0.35
     # Gentle warm self-emission on the Victorian streetlamp glass panes
     bsdf_lamp = next((n for n in mats["lampAmber"].node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
     if bsdf_lamp and "Emission Color" in bsdf_lamp.inputs:
@@ -1338,6 +1455,7 @@ def main():
     build_street_lamp(mats)
     build_cocoa_mug(mats)
     build_robin(mats)
+    build_owl(mats)
     fence_seg = build_fence_segment(mats)
 
     for bo in bear_objs:

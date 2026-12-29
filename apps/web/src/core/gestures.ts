@@ -25,6 +25,7 @@ export function attachCanvasGestures(
   let downInfo: { x: number; y: number; at: number; moved: number } | null = null;
   let pinchDist = 0;
   let lastMoveAt = 0;
+  let lastGazeAt = 0;
   const fling = { t0: 0, t1: 0, az: 0, pol: 0 };
 
   canvas.addEventListener(
@@ -55,6 +56,16 @@ export function attachCanvasGestures(
   canvas.addEventListener(
     'pointermove',
     (e: PointerEvent) => {
+      const now = performance.now();
+      if (now - lastGazeAt >= 32) {
+        lastGazeAt = now;
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+          const ndcY = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+          scene.setPointerNdc(ndcX, ndcY);
+        }
+      }
       const prev = pointers.get(e.pointerId);
       if (!prev) return;
       const dx = e.clientX - prev.x;

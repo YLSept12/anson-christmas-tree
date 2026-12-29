@@ -17,6 +17,7 @@ import type {
   SceneSantaBlessingClaim,
   SceneSantaLaunchOptions,
   SceneTimeOfDayOptions,
+  SceneWeatherOptions,
   SnowLevel,
   ThemeId,
   TreeLightMode,
@@ -80,6 +81,13 @@ class ChristmasSceneFacade implements SceneFacade {
       this.inner.setTimeOfDay({
         ...(options.timeMode !== undefined ? { mode: options.timeMode } : {}),
         ...(options.hour !== undefined ? { hour: options.hour } : {}),
+        instant: true,
+      });
+    }
+    if (options.weatherMode !== undefined || options.weatherKind !== undefined) {
+      this.inner.setWeather({
+        ...(options.weatherMode !== undefined ? { mode: options.weatherMode } : {}),
+        ...(options.weatherKind !== undefined ? { kind: options.weatherKind } : {}),
         instant: true,
       });
     }
@@ -267,6 +275,20 @@ class ChristmasSceneFacade implements SceneFacade {
       hour: options.hour,
       ...(options.instant !== undefined ? { instant: options.instant } : {}),
     });
+  }
+
+  setWeather(options: SceneWeatherOptions): void {
+    if (this.disposed) return;
+    this.inner.setWeather({
+      mode: options.mode,
+      kind: options.kind,
+      ...(options.instant !== undefined ? { instant: options.instant } : {}),
+    });
+  }
+
+  setPointerNdc(ndcX: number, ndcY: number): void {
+    if (this.disposed) return;
+    this.inner.setPointerNdc(ndcX, ndcY);
   }
 
   setSnowLevel(level: SnowLevel): SnowLevel {
@@ -483,6 +505,11 @@ class ChristmasSceneFacade implements SceneFacade {
     return this.inner.triggerRobinHop();
   }
 
+  triggerOwlTap(): boolean {
+    if (this.disposed) return false;
+    return this.inner.triggerOwlTap();
+  }
+
   triggerChimneyEmbers(): boolean {
     if (this.disposed) return false;
     return this.inner.triggerChimneyEmbers();
@@ -567,6 +594,16 @@ class ChristmasSceneFacade implements SceneFacade {
         this.inner.annualGiftActive && this.inner.annualGiftGroup?.visible,
       ),
       annualGiftClaimed: Boolean(this.inner.annualGiftClaimed),
+      weatherMode: this.inner.weatherMode,
+      weatherKind: this.inner.weatherKind,
+      windStrength: this.inner.wind?.strength ?? 0,
+      windAngleRad: this.inner.wind?.angle ?? 0,
+      fogDensity: this.inner.scene?.fog?.density ?? 0,
+      starOpacity: this.inner.starUniforms?.uOpacity?.value ?? 0,
+      snowWeatherOpacity: this.inner.snowUniforms?.[0]?.uWeatherOpacity?.value ?? 1,
+      owlLoaded: Boolean(this.inner.owlLoaded),
+      owlState: this.inner.owlState ?? 'idle',
+      robinPerch: this.inner.robinPerch ?? 'default',
       shootingBounds,
     };
   }

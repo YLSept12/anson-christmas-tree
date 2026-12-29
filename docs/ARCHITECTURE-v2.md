@@ -52,7 +52,8 @@ anson-christmas-tree/
 │           ├── festival.ts     # Asia/Shanghai 年度循环节日时钟纯算法
 │           ├── day-night.ts    # 5 时段连续昼夜权重与大气参数纯算法
 │           ├── santa.ts        # 圣诞老人 7 态完整巡游状态机（普通/节日共用）
-│           └── holiday.ts      # 12/24–25 圣诞限定礼盒祝福池与限定印章定义
+│           ├── holiday.ts      # 12/24–25 圣诞限定礼盒祝福池与限定印章定义
+│           └── weather.ts      # 零外链 5 种日常冬日天气与统一风场纯算法
 ├── apps/
 │   ├── server/                 # Node 24 + Hono + SQLite 单体后端
 │   │   └── src/

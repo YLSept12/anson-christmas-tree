@@ -832,6 +832,90 @@ export class MusicEngine {
     chirp(0.13, 2420, 3420, 2900, 0.115, 0.055);
   }
 
+  playOwlHoot(): void {
+    if (
+      this.disposed ||
+      !this.ctx ||
+      !this.trackGain ||
+      this.muted ||
+      this.ctx.state !== 'running'
+    ) {
+      return;
+    }
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+      return;
+    }
+    const ctx = this.ctx;
+    const dest = this.trackGain;
+    const now = ctx.currentTime;
+
+    const hootNote = (
+      offset: number,
+      fStart: number,
+      fPeak: number,
+      fEnd: number,
+      dur: number,
+      amp: number,
+    ): void => {
+      const t0 = now + offset;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(fStart, t0);
+      osc.frequency.exponentialRampToValueAtTime(fPeak, t0 + dur * 0.25);
+      osc.frequency.exponentialRampToValueAtTime(fEnd, t0 + dur);
+
+      const sub = ctx.createOscillator();
+      sub.type = 'triangle';
+      sub.frequency.setValueAtTime(fStart * 0.5, t0);
+      sub.frequency.exponentialRampToValueAtTime(fEnd * 0.5, t0 + dur);
+
+      const subGain = ctx.createGain();
+      subGain.gain.value = 0.22;
+
+      const lpf = ctx.createBiquadFilter();
+      lpf.type = 'lowpass';
+      lpf.frequency.value = 820;
+
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, t0);
+      env.gain.linearRampToValueAtTime(amp, t0 + Math.min(0.065, dur * 0.28));
+      env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+      osc.connect(lpf);
+      sub.connect(subGain);
+      subGain.connect(lpf);
+      lpf.connect(env);
+      env.connect(dest);
+
+      let remaining = 2;
+      const cleanup = (): void => {
+        remaining -= 1;
+        if (remaining <= 0) {
+          try {
+            osc.disconnect();
+            sub.disconnect();
+            subGain.disconnect();
+            lpf.disconnect();
+            env.disconnect();
+          } catch {
+            // ignore already-disconnected nodes
+          }
+        }
+      };
+      osc.onended = cleanup;
+      sub.onended = cleanup;
+
+      osc.start(t0);
+      sub.start(t0);
+      osc.stop(t0 + dur + 0.03);
+      sub.stop(t0 + dur + 0.03);
+    };
+
+    // Soft two-syllable winter owl "hoo — hooo"
+    hootNote(0.0, 418, 446, 392, 0.21, 0.075);
+    hootNote(0.29, 405, 428, 344, 0.48, 0.088);
+  }
+
   playHearthCrackle(): void {
     if (!this.ctx || !this.master || this.muted || this.ctx.state !== 'running' || !this.noiseBuf) {
       return;

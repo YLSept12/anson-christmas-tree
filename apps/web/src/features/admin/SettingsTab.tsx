@@ -2,6 +2,8 @@ import {
   type AdminPasskeyInfo,
   type QuizConfig,
   type QuizQuestion,
+  WEATHER_KINDS,
+  WEATHER_PRESETS,
   getFestivalClockState,
   quizConfigSchema,
 } from '@anson-tree/shared';
@@ -293,6 +295,28 @@ export function SettingsTab({
             <Icon name="refresh" />
             <span>回到正常时间</span>
           </a>
+        </div>
+
+        <div class="preview-sub" id="adminWeatherPreview" aria-label="日常天气预览">
+          <div class="preview-sub-head">
+            <Icon name="snowflake" />
+            <span>日常天气预览</span>
+          </div>
+          <div class="preview-weather-grid">
+            <a id="previewWeatherAutoBtn" class="btn btn-ghost btn-sm preview-weather-btn" href="/">
+              自动
+            </a>
+            {WEATHER_KINDS.map((kind) => (
+              <a
+                key={kind}
+                id={`previewWeather_${kind}`}
+                class="btn btn-ghost btn-sm preview-weather-btn"
+                href={`/?weather=${kind}`}
+              >
+                {WEATHER_PRESETS[kind].label}
+              </a>
+            ))}
+          </div>
         </div>
       </section>
 
