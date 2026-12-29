@@ -36,6 +36,13 @@ import { clearAssetCaches, disposeMaterialTextures } from './meshLoader.js';
 import { buildMailbox, mailboxCelebrate } from './mailbox.js';
 import { buildSignpost } from './signpost.js';
 import { buildOwl, triggerOwlTap, updateOwl } from './owl.js';
+import {
+  buildTrain,
+  setTrainPaused,
+  triggerTrainCarBump,
+  triggerTrainWhistle,
+  updateTrain,
+} from './train.js';
 import { buildSnow } from './snow.js';
 import {
   burst, fireworks, goldenRain, sparkleAt, snowAvalanche,
@@ -154,6 +161,12 @@ export class ChristmasScene {
     this.owlLoaded = false;
     this.owlState = 'idle';
     this.robinPerch = 'default';
+    this.trainLoaded = false;
+    this.trainProgress = 0;
+    this.trainWhistleCount = 0;
+    this.trainCarBumpCount = 0;
+    this.trainConeVisible = false;
+    this._trainUserPaused = false;
     this.nextShootAt = 9 + Math.random() * 7;
     this._baseColors = {
       key: G.uKeyColor.value.clone(), sky: G.uSkyColor.value.clone(),
@@ -189,6 +202,7 @@ export class ChristmasScene {
     buildSignpost(this);
     buildOwl(this);
     buildDecals(this);
+    buildTrain(this);
     buildSnow(this);
     // gift boxes are pickable (they hop when tapped)
     this.giftHits = [];
@@ -209,6 +223,7 @@ export class ChristmasScene {
         () => {
           const hidden = document.visibilityState !== 'visible';
           this.setSantaPaused(hidden);
+          setTrainPaused(this, hidden || this._trainUserPaused);
           if (!hidden && this.clock) {
             this.clock.getDelta();
           }
@@ -304,6 +319,9 @@ export class ChristmasScene {
     group.userData = Object.assign(group.userData || {}, {
       id: data.id,
       type: data.type,
+      ornamentTheta: data.theta,
+      ornamentHeight: data.height,
+      trainSway: 0,
       swayPhase: Math.random() * Math.PI * 2,
       baseRotX: group.rotation.x,
       born: animate ? this.elapsed : -10,
@@ -402,6 +420,8 @@ export class ChristmasScene {
     if (this.streetlampHit) targets.push(this.streetlampHit);
     if (this.cocoaHit) targets.push(this.cocoaHit);
     if (this.robinHit) targets.push(this.robinHit);
+    if (this.trainLocoHit) targets.push(this.trainLocoHit);
+    if (this.trainCarHits) for (const c of this.trainCarHits) targets.push(c);
     this.ornaments.forEach((g) => g.traverse((o) => {
       if (o.name === 'ornament-hit') targets.push(o);
     }));
@@ -454,6 +474,8 @@ export class ChristmasScene {
       if (o.name === 'streetlamp-hit') return { kind: 'streetlamp' };
       if (o.name === 'cocoa-hit') return { kind: 'cocoa' };
       if (o.name === 'robin-hit') return { kind: 'robin' };
+      if (o.name === 'train-loco-hit') return { kind: 'train-loco' };
+      if (o.name === 'train-car-hit') return { kind: 'train-car', index: o.userData.trainCarIndex || 1 };
       if (o.name === 'star' || o.name === 'star-pick') return { kind: 'star' };
       if (o.name === 'moon') return { kind: 'moon' };
       if (o.name === 'snowman-hit') return { kind: 'snowman' };
@@ -591,6 +613,20 @@ export class ChristmasScene {
   /** Tap signpost winter owl: soft hoot, wing flutter, and startled bench robin. */
   triggerOwlTap() {
     return triggerOwlTap(this);
+  }
+  /** Trigger toy steam train whistle, headlamp flash & chimney steam puff (with 2.2s cooldown). */
+  triggerTrainWhistle(variant = 'near') {
+    return triggerTrainWhistle(this, variant);
+  }
+  /** Trigger gentle bump & window glow on the tender (1) or caboose (2) car. */
+  triggerTrainCarBump(carIndex = 1) {
+    return triggerTrainCarBump(this, carIndex);
+  }
+  /** Pause or resume train motion along the narrow-gauge loop. */
+  setTrainPaused(paused) {
+    this._trainUserPaused = Boolean(paused);
+    const hidden = typeof document !== 'undefined' && document.visibilityState !== 'visible';
+    setTrainPaused(this, this._trainUserPaused || hidden);
   }
   /** Feed throttled normalized pointer coords for gentle angle-clamped owl gaze tracking. */
   setPointerNdc(ndcX, ndcY) {
@@ -1719,9 +1755,10 @@ export class ChristmasScene {
       this.nextShootAt = t + 10 + Math.random() * 9;
     }
 
-    // tree: topper breathing + rays, gift pop-in / hop / twirl
+    // tree: topper breathing + rays, gift pop-in / hop / twirl, circling steam train
     animateTree(this, t, dt);
     animateAnnualGift(this, t);
+    updateTrain(this, t, dt);
     if (this.treeGlow) {
       const targetTree = this._targetTreeGlowIntensity == null
         ? (this._baseLight ? this._baseLight.tree : 36) * (this.candleMode ? 1.45 : 0.96)
@@ -1756,8 +1793,9 @@ export class ChristmasScene {
       const radialW = this.wind.x * Math.sin(ry) + this.wind.z * Math.cos(ry);
       const tangW = this.wind.x * Math.cos(ry) - this.wind.z * Math.sin(ry);
       const biasScale = isPhoto ? 0.045 : 0.075;
+      const trainBreeze = g.userData.trainSway || 0;
       g.rotation.x = g.userData.baseRotX + radialW * biasScale + Math.sin(t * swayFreq + ph) * amp;
-      g.rotation.z = -tangW * biasScale + Math.cos(t * (swayFreq * 0.83) + ph) * amp * 0.8;
+      g.rotation.z = -tangW * biasScale + Math.cos(t * (swayFreq * 0.83) + ph) * amp * 0.8 + Math.sin(t * 5.2 + ph) * trainBreeze;
       const age = t - g.userData.born;
       const base = g.userData.baseScale || 1;
       if (age < 0.55) {
@@ -1951,6 +1989,10 @@ export class ChristmasScene {
         }
       });
     }
+    this.train = null;
+    this.trainCabooseAnchor = null;
+    this.trainLocoHit = null;
+    this.trainCarHits = null;
     clearEnvMaterials();
     clearOrnamentCache();
     clearSharedTextures();

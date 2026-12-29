@@ -5,6 +5,7 @@ import type {
   SantaMachineState,
   SantaMode,
   TimeOfDayMode,
+  TrainWhistleVariant,
   WeatherKind,
   WeatherMode,
   WeatherParams,
@@ -135,6 +136,11 @@ export class ChristmasScene {
   owlLoaded: boolean;
   owlState: OwlState;
   robinPerch: RobinPerch;
+  trainLoaded: boolean;
+  trainProgress: number;
+  trainWhistleCount: number;
+  trainCarBumpCount: number;
+  trainConeVisible: boolean;
 
   animate(): void;
   resize(): void;
@@ -161,6 +167,9 @@ export class ChristmasScene {
   triggerCocoaSteam(): boolean;
   triggerRobinHop(): boolean;
   triggerOwlTap(): boolean;
+  triggerTrainWhistle(variant?: TrainWhistleVariant): boolean;
+  triggerTrainCarBump(carIndex?: number): boolean;
+  setTrainPaused(paused: boolean): void;
   triggerChimneyEmbers(): boolean;
   triggerCabinDoorFeedback(): void;
   triggerCabinWindowFeedback(): void;

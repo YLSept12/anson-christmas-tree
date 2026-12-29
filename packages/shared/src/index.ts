@@ -5,4 +5,5 @@ export * from './holiday.js';
 export * from './santa.js';
 export * from './schemas.js';
 export * from './tiers.js';
+export * from './train.js';
 export * from './weather.js';

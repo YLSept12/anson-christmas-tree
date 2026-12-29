@@ -916,6 +916,159 @@ export class MusicEngine {
     hootNote(0.29, 405, 428, 344, 0.48, 0.088);
   }
 
+  playTrainWhistle(variant: 'near' | 'distant' = 'near'): void {
+    if (
+      this.disposed ||
+      !this.ctx ||
+      !this.trackGain ||
+      this.muted ||
+      this.ctx.state !== 'running'
+    ) {
+      return;
+    }
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+      return;
+    }
+    const ctx = this.ctx;
+    const dest = this.trackGain;
+    const now = ctx.currentTime;
+    const isDistant = variant === 'distant';
+    const volScale = isDistant ? 0.42 : 0.88;
+    const cutoff = isDistant ? 1150 : 2200;
+
+    // Gentle wooden/brass dual-tone miniature steam whistle ("toot — toooot")
+    const notes: readonly (readonly [number, number, number])[] = isDistant
+      ? [
+          [0.0, 0.24, 0.85],
+          [0.32, 0.44, 0.72],
+        ]
+      : [
+          [0.0, 0.22, 0.92],
+          [0.28, 0.48, 1.0],
+        ];
+    // Warm major-third vintage toy whistle chord (F5 + A5)
+    const freqs = [698.46, 880.0] as const;
+
+    for (const [offset, dur, weight] of notes) {
+      const t0 = now + offset;
+      const lpf = ctx.createBiquadFilter();
+      lpf.type = 'lowpass';
+      lpf.frequency.value = cutoff;
+
+      const env = ctx.createGain();
+      const peak = 0.052 * volScale * weight;
+      env.gain.setValueAtTime(0.0001, t0);
+      env.gain.linearRampToValueAtTime(peak, t0 + 0.04);
+      env.gain.setValueAtTime(peak * 0.9, t0 + dur * 0.72);
+      env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+      lpf.connect(env);
+      env.connect(dest);
+
+      let remaining = freqs.length + (this.noiseBuf ? 1 : 0);
+      const release = (): void => {
+        remaining -= 1;
+        if (remaining <= 0) {
+          try {
+            lpf.disconnect();
+            env.disconnect();
+          } catch {
+            // ignore already-disconnected nodes
+          }
+        }
+      };
+
+      freqs.forEach((f, idx) => {
+        const osc = ctx.createOscillator();
+        const og = ctx.createGain();
+        osc.type = idx === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(f * 0.985, t0);
+        osc.frequency.exponentialRampToValueAtTime(f, t0 + 0.045);
+        osc.frequency.setValueAtTime(f, t0 + dur * 0.8);
+        osc.frequency.exponentialRampToValueAtTime(f * 0.992, t0 + dur);
+        og.gain.value = idx === 0 ? 0.58 : 0.42;
+        osc.connect(og);
+        og.connect(lpf);
+        osc.onended = () => {
+          try {
+            osc.disconnect();
+            og.disconnect();
+          } catch {
+            // ignore
+          }
+          release();
+        };
+        osc.start(t0);
+        osc.stop(t0 + dur + 0.03);
+      });
+
+      if (this.noiseBuf) {
+        const src = ctx.createBufferSource();
+        src.buffer = this.noiseBuf;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = isDistant ? 1800 : 2800;
+        bp.Q.value = 1.6;
+        const ng = ctx.createGain();
+        ng.gain.setValueAtTime(0.0001, t0);
+        ng.gain.linearRampToValueAtTime(0.18, t0 + 0.025);
+        ng.gain.exponentialRampToValueAtTime(0.0001, t0 + Math.min(0.18, dur * 0.6));
+        src.connect(bp);
+        bp.connect(ng);
+        ng.connect(lpf);
+        src.onended = () => {
+          try {
+            src.disconnect();
+            bp.disconnect();
+            ng.disconnect();
+          } catch {
+            // ignore
+          }
+          release();
+        };
+        src.start(t0, Math.random() * 0.4);
+        src.stop(t0 + Math.min(0.22, dur));
+      }
+    }
+  }
+
+  playTrainCarClack(): void {
+    if (this.disposed || !this.ctx || !this.master || this.muted || this.ctx.state !== 'running') {
+      return;
+    }
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+      return;
+    }
+    const ctx = this.ctx;
+    const dest = this.master;
+    const now = ctx.currentTime;
+    // Soft wooden toy-car clack + gentle brass chime
+    [0.0, 0.09].forEach((dt, idx) => {
+      const t0 = now + dt;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(idx === 0 ? 290 : 340, t0);
+      osc.frequency.exponentialRampToValueAtTime(140, t0 + 0.045);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(idx === 0 ? 0.075 : 0.055, t0 + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.06);
+      osc.connect(g);
+      g.connect(dest);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          g.disconnect();
+        } catch {
+          // ignore
+        }
+      };
+      osc.start(t0);
+      osc.stop(t0 + 0.075);
+    });
+    this.bell(N.G5, now + 0.04, 0.08, 0.75);
+  }
+
   playHearthCrackle(): void {
     if (!this.ctx || !this.master || this.muted || this.ctx.state !== 'running' || !this.noiseBuf) {
       return;
