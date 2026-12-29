@@ -10,5 +10,6 @@ export const LAYOUT = {
   sign: [2.2, -1.4],
   bench: [4.35, -0.35],
   streetlamp: [5.35, -1.60],
+  campfire: [4.05, -2.55],
   pond: [5.45, 1.35],
 };

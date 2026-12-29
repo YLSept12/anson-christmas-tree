@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { ASSET_URLS } from '../../assets.js';
 import { burst } from './effects.js';
 import { startleRobin } from './groundExtras.js';
+import { LAYOUT } from './layout.js';
 import { disposeObjectGeometries, loadGLB } from './meshLoader.js';
 import { registerEnvMaterial, standard } from './pbr.js';
 
@@ -138,6 +139,7 @@ export function buildOwl(ctx) {
   ctx.owlLastHootAt = -10;
   ctx.owlHootUntil = -10;
   ctx.owlNodUntil = -10;
+  ctx.owlCampfireLookUntil = -10;
   ctx.owlScratch = {
     targetWorld: new THREE.Vector3(),
     targetLocal: new THREE.Vector3(),
@@ -212,6 +214,12 @@ export function buildOwl(ctx) {
   });
 }
 
+export function triggerOwlCampfireGlance(ctx, durationSec = 4.2) {
+  if (!ctx.owlGroup) return;
+  const dur = Math.max(0.8, Number.isFinite(durationSec) ? durationSec : 4.2);
+  ctx.owlCampfireLookUntil = Math.max(ctx.owlCampfireLookUntil || -10, ctx.elapsed + dur);
+}
+
 export function triggerOwlTap(ctx) {
   if (!ctx.owlGroup) return false;
   const now = ctx.elapsed;
@@ -224,6 +232,7 @@ export function triggerOwlTap(ctx) {
   ctx.owlLastHootAt = now;
   ctx.owlHootUntil = now + OWL_HOOT_DUR_S;
   ctx.owlState = 'hoot';
+  triggerOwlCampfireGlance(ctx, 4.0);
 
   // Soft winter frost-gold dust around the signpost perch
   const origin = ctx.owlScratch ? ctx.owlScratch.owlWorld : new THREE.Vector3();
@@ -296,7 +305,13 @@ export function updateOwl(ctx, t, dt) {
     sc.owlWorld.y += 0.28;
 
     const ptr = ctx.pointerNdc;
-    if (ptr && ptr.active && t - ptr.lastAt < 4.5 && ctx.owlState !== 'dozing') {
+    const glanceFire =
+      LAYOUT.campfire &&
+      t < (ctx.owlCampfireLookUntil || -10) &&
+      ctx.owlState !== 'dozing';
+    if (glanceFire) {
+      sc.targetWorld.set(LAYOUT.campfire[0], 0.55, LAYOUT.campfire[1]);
+    } else if (ptr && ptr.active && t - ptr.lastAt < 4.5 && ctx.owlState !== 'dozing') {
       sc.rayDir.set(ptr.x, ptr.y, 0.5).unproject(ctx.camera).sub(ctx.camera.position).normalize();
       const dist = ctx.camera.position.distanceTo(sc.owlWorld);
       sc.targetWorld.copy(ctx.camera.position).addScaledVector(sc.rayDir, Math.max(1.5, dist * 0.72));

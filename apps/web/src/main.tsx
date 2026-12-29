@@ -32,6 +32,7 @@ import {
   showHint,
   switchQuality,
   syncMusicState,
+  syncRoastProgress,
   syncSceneClockState,
   themeId,
   timeMode,
@@ -98,6 +99,7 @@ if (canvas) {
       isHolidayWindow: getFestivalClock().isHolidayWindow,
       startEntryMode: true,
       onLowFps: handleLowFps,
+      onRoastProgress: syncRoastProgress,
       onSantaEvent: (ev) => {
         if (ev.type === 'herald') {
           music.playSleighBells(ev.mode === 'holiday' ? 0.8 : 0.65, 'herald');

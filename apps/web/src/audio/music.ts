@@ -272,6 +272,7 @@ export class MusicEngine {
   private hiddenPaused = false;
   private visibilityBound = false;
   private ctxAbort: AbortController | null = null;
+  private crackleTimer: ReturnType<typeof setTimeout> | null = null;
   private stateListeners = new Set<() => void>();
   private readonly onVisibilityChange = (): void => {
     this._handleVisibilityChange();
@@ -313,12 +314,32 @@ export class MusicEngine {
     this.nextBarTime = Math.max(this.nextBarTime, this.ctx.currentTime + 0.08);
     this.timer = setInterval(() => this._schedule(), 90);
     this._schedule();
+    this._startCrackleLoop();
   }
 
   private _stopScheduler(): void {
     if (this.timer !== null) {
       clearInterval(this.timer);
       this.timer = null;
+    }
+    this._stopCrackleLoop();
+  }
+
+  private _startCrackleLoop(): void {
+    if (this.disposed || this.crackleTimer !== null) return;
+    const delayMs = 7000 + Math.floor(Math.random() * 6000);
+    this.crackleTimer = setTimeout(() => {
+      this.crackleTimer = null;
+      if (this.disposed || this.muted || this.hiddenPaused || !this.playing) return;
+      this.playCampfireCrackle(true);
+      this._startCrackleLoop();
+    }, delayMs);
+  }
+
+  private _stopCrackleLoop(): void {
+    if (this.crackleTimer !== null) {
+      clearTimeout(this.crackleTimer);
+      this.crackleTimer = null;
     }
   }
 
@@ -1067,6 +1088,124 @@ export class MusicEngine {
       osc.stop(t0 + 0.075);
     });
     this.bell(N.G5, now + 0.04, 0.08, 0.75);
+  }
+
+  playCampfireCrackle(subtle = true): void {
+    if (
+      this.disposed ||
+      !this.ctx ||
+      !this.master ||
+      this.muted ||
+      this.ctx.state !== 'running' ||
+      !this.noiseBuf
+    ) {
+      return;
+    }
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+      return;
+    }
+    const ctx = this.ctx;
+    const dest = this.master;
+    const now = ctx.currentTime;
+    const pops = subtle ? [0.0, 0.09, 0.21] : [0.0, 0.055, 0.13, 0.22];
+    const baseGain = subtle ? 0.022 : 0.046;
+    for (let idx = 0; idx < pops.length; idx++) {
+      const dt = pops[idx] ?? 0;
+      const t0 = now + dt;
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1150 + idx * 420 + Math.random() * 520;
+      bp.Q.value = 2.2;
+      const g = ctx.createGain();
+      const peak = baseGain * (1 - idx * 0.14);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(peak, t0 + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.042);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(dest);
+      src.onended = () => {
+        try {
+          src.disconnect();
+          bp.disconnect();
+          g.disconnect();
+        } catch {
+          // ignore already-disconnected nodes
+        }
+      };
+      src.start(t0, Math.random() * 0.55);
+      src.stop(t0 + 0.055);
+    }
+  }
+
+  playMarshmallowEat(): void {
+    if (this.disposed || !this.ctx || !this.master || this.muted || this.ctx.state !== 'running') {
+      return;
+    }
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+      return;
+    }
+    const ctx = this.ctx;
+    const dest = this.master;
+    const now = ctx.currentTime;
+
+    // Gentle caramelized exterior crisp bite
+    if (this.noiseBuf) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 2400;
+      bp.Q.value = 1.9;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.055, now + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(dest);
+      src.onended = () => {
+        try {
+          src.disconnect();
+          bp.disconnect();
+          g.disconnect();
+        } catch {
+          // ignore
+        }
+      };
+      src.start(now, Math.random() * 0.4);
+      src.stop(now + 0.09);
+    }
+
+    // Warm cozy two-note sweet chime (G5 -> C6)
+    const notes: readonly (readonly [number, number, number])[] = [
+      [0.02, N.G5, 0.42],
+      [0.11, N.C6, 0.58],
+    ];
+    for (const [offset, midi, dur] of notes) {
+      const t0 = now + offset;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = NOTE(midi);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(0.068, t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      osc.connect(g);
+      g.connect(dest);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          g.disconnect();
+        } catch {
+          // ignore
+        }
+      };
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.03);
+    }
   }
 
   playHearthCrackle(): void {

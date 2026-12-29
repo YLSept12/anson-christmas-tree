@@ -1,4 +1,5 @@
 import type {
+  MarshmallowDonenessTier,
   OrnamentColor,
   OrnamentType,
   PublicOrnament,
@@ -106,6 +107,9 @@ class ChristmasSceneFacade implements SceneFacade {
     }
     if (options.onSantaEvent) {
       this.inner.onSantaEvent = options.onSantaEvent;
+    }
+    if (options.onRoastProgress) {
+      this.inner.onRoastProgress = options.onRoastProgress;
     }
     if (options.startEntryMode) {
       this.inner.startEntryMode();
@@ -526,6 +530,36 @@ class ChristmasSceneFacade implements SceneFacade {
     this.inner.setTrainPaused(paused);
   }
 
+  startRoastMarshmallow(options?: { readonly keepDoneness?: boolean }): boolean {
+    if (this.disposed) return false;
+    return this.inner.startRoastMarshmallow(options);
+  }
+
+  setRoastPointer(ndcX: number, ndcY: number, dragging: boolean): void {
+    if (this.disposed) return;
+    this.inner.setRoastPointer(ndcX, ndcY, dragging);
+  }
+
+  finishRoastHold(): boolean {
+    if (this.disposed) return false;
+    return this.inner.finishRoastHold();
+  }
+
+  eatMarshmallow(): { readonly doneness: number; readonly stage: MarshmallowDonenessTier } {
+    if (this.disposed) return { doneness: 0, stage: 'raw' };
+    return this.inner.eatMarshmallow();
+  }
+
+  cancelRoastMarshmallow(): boolean {
+    if (this.disposed) return false;
+    return this.inner.cancelRoastMarshmallow();
+  }
+
+  setCampfireHolidayCup(visible: boolean): void {
+    if (this.disposed) return;
+    this.inner.setCampfireHolidayCup(visible);
+  }
+
   triggerChimneyEmbers(): boolean {
     if (this.disposed) return false;
     return this.inner.triggerChimneyEmbers();
@@ -625,6 +659,12 @@ class ChristmasSceneFacade implements SceneFacade {
       trainWhistleCount: this.inner.trainWhistleCount ?? 0,
       trainCarBumpCount: this.inner.trainCarBumpCount ?? 0,
       trainConeVisible: Boolean(this.inner.trainConeVisible),
+      campfireBuilt: Boolean(this.inner.campfireBuilt),
+      campfireHeatDistortionVisible: Boolean(this.inner.campfireHeatDistortionVisible),
+      campfireHolidayCupVisible: Boolean(this.inner.campfireHolidayCupVisible),
+      roastStage: this.inner.roastStage ?? 'idle',
+      roastDoneness: this.inner.roastDoneness ?? 0,
+      roastSmoking: Boolean(this.inner.roastSmoking),
       shootingBounds,
     };
   }

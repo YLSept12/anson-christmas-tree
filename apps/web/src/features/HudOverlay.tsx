@@ -21,6 +21,7 @@ import {
   openSheet,
   ornamentCount,
   photoMode,
+  roastStage,
   setCleanMode,
   showToast,
   syncMusicState,
@@ -75,7 +76,7 @@ export function HudOverlay({ onShakeEgg }: HudOverlayProps) {
   }
 
   const sheetOpen = activeSheet.value !== null;
-  const inPhoto = photoMode.value;
+  const inPhoto = photoMode.value || roastStage.value !== 'idle';
   const isMuted = musicMuted.value || !musicAudible.value;
   const popKey = eggPillPop.value;
   const photoHiddenCls = inPhoto ? 'is-photo-hidden' : '';

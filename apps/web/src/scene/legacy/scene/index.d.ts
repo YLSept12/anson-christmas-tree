@@ -1,5 +1,7 @@
 import type {
   DayNightState,
+  MarshmallowDonenessTier,
+  MarshmallowStage,
   OrnamentColor,
   OrnamentType,
   SantaMachineState,
@@ -111,6 +113,7 @@ export class ChristmasScene {
   treeLightUniforms?: { uIgnite: { value: number } };
   onLowFps?: (currentQuality: QualityTier) => void;
   onSantaEvent?: (event: SceneSantaEvent) => void;
+  onRoastProgress?: ((doneness: number, smoking: boolean) => void) | null;
   santaMachine: SantaMachineState;
   santaHolidayWindow: boolean;
   santaPaused: boolean;
@@ -141,6 +144,12 @@ export class ChristmasScene {
   trainWhistleCount: number;
   trainCarBumpCount: number;
   trainConeVisible: boolean;
+  campfireBuilt: boolean;
+  campfireHeatDistortionVisible: boolean;
+  campfireHolidayCupVisible: boolean;
+  roastStage: MarshmallowStage;
+  roastDoneness: number;
+  roastSmoking: boolean;
 
   animate(): void;
   resize(): void;
@@ -170,6 +179,12 @@ export class ChristmasScene {
   triggerTrainWhistle(variant?: TrainWhistleVariant): boolean;
   triggerTrainCarBump(carIndex?: number): boolean;
   setTrainPaused(paused: boolean): void;
+  startRoastMarshmallow(opts?: { keepDoneness?: boolean }): boolean;
+  setRoastPointer(ndcX: number, ndcY: number, dragging?: boolean): void;
+  finishRoastHold(): boolean;
+  eatMarshmallow(): { doneness: number; stage: MarshmallowDonenessTier };
+  cancelRoastMarshmallow(): boolean;
+  setCampfireHolidayCup(visible: boolean): void;
   triggerChimneyEmbers(): boolean;
   triggerCabinDoorFeedback(): void;
   triggerCabinWindowFeedback(): void;

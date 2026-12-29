@@ -54,7 +54,8 @@ anson-christmas-tree/
 │           ├── santa.ts        # 圣诞老人 7 态完整巡游状态机（普通/节日共用）
 │           ├── holiday.ts      # 12/24–25 圣诞限定礼盒祝福池与限定印章定义
 │           ├── weather.ts      # 零外链 5 种日常冬日天气与统一风场纯算法
-│           └── train.ts        # 绕树蒸汽小火车闭环轨道净空、节律与冷却防抖纯算法
+│           ├── train.ts        # 绕树蒸汽小火车闭环轨道净空、节律与冷却防抖纯算法
+│           └── campfire.ts     # 雪地篝火坐标、火候梯度与烤棉花糖色彩/状态纯算法
 ├── apps/
 │   ├── server/                 # Node 24 + Hono + SQLite 单体后端
 │   │   └── src/

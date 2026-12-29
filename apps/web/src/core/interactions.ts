@@ -10,6 +10,7 @@ import {
 import { attachCanvasGestures } from './gestures.js';
 import {
   activeSheet,
+  cancelRoast,
   claimAnnualGiftAction,
   cleanMode,
   clearAutoRotateTimer,
@@ -17,6 +18,7 @@ import {
   entered,
   exitPhotoMode,
   findEgg,
+  finishRoast,
   getEffectiveHolidayContext,
   isCabinFocusing,
   openSheet,
@@ -24,14 +26,17 @@ import {
   photoMode,
   placement,
   refreshScenePreview,
+  roastStage,
   scheduleAutoRotateResume,
   setCleanMode,
   showCard,
   showToast,
+  startRoast,
   treeLightMode,
   triggerMascot,
   uiTick,
   unlockHolidayStamp,
+  updateRoastPointer,
   visitorMe,
 } from './store.js';
 
@@ -156,7 +161,7 @@ export function attachSceneInteractions(
     _clientY: number,
     ndcY: number,
   ): void => {
-    if (photoMode.value) return;
+    if (photoMode.value || roastStage.value !== 'idle') return;
     const sheet = activeSheet.value;
 
     if (sheet === 'decorate') {
@@ -341,6 +346,9 @@ export function attachSceneInteractions(
           music.playTrainCarClack();
         }
         break;
+      case 'marshmallow':
+        startRoast();
+        break;
       case 'chimney':
         scene.triggerChimneyEmbers();
         music.playHearthCrackle();
@@ -393,7 +401,14 @@ export function attachSceneInteractions(
     scene,
     {
       isActive: () => entered.value,
-      isBrowseMode: () => activeSheet.value === null && !photoMode.value && !isCabinFocusing(),
+      isBrowseMode: () =>
+        activeSheet.value === null &&
+        !photoMode.value &&
+        !isCabinFocusing() &&
+        roastStage.value === 'idle',
+      isRoasting: () => roastStage.value !== 'idle',
+      onRoastPointer: updateRoastPointer,
+      onRoastRelease: finishRoast,
       onInteractionStart: clearAutoRotateTimer,
       onInteractionEnd: scheduleAutoRotateResume,
       onLongPress: () => {
@@ -437,6 +452,11 @@ export function attachSceneInteractions(
             exitPhotoMode();
           }
         }
+        return;
+      }
+      if (k === 'escape' && roastStage.value !== 'idle') {
+        e.preventDefault();
+        cancelRoast();
         return;
       }
       if (k === 'escape' && (activeSheet.value !== null || isCabinFocusing())) {
