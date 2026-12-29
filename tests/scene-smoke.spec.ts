@@ -115,6 +115,7 @@ let t35Shots: ReturnType<typeof createShotDir> | null = null;
 let t36Shots: ReturnType<typeof createShotDir> | null = null;
 let t4Shots: ReturnType<typeof createShotDir> | null = null;
 let t6Shots: ReturnType<typeof createShotDir> | null = null;
+let t7Shots: ReturnType<typeof createShotDir> | null = null;
 
 test.beforeAll(async () => {
   p3aShots = createShotDir('v2-p3a');
@@ -124,6 +125,7 @@ test.beforeAll(async () => {
   t36Shots = KEEP_TEST_SHOTS ? createShotDir('v2-t36') : null;
   t4Shots = createShotDir('v2-t4');
   t6Shots = KEEP_TEST_SHOTS ? createShotDir('v2-t6') : null;
+  t7Shots = KEEP_TEST_SHOTS ? createShotDir('v2-t7') : null;
   server = await startV2Server();
 });
 
@@ -159,6 +161,10 @@ test.afterAll(async () => {
   if (t6Shots) {
     t6Shots.cleanup();
     t6Shots = null;
+  }
+  if (t7Shots) {
+    t7Shots.cleanup();
+    t7Shots = null;
   }
 });
 
@@ -278,6 +284,9 @@ for (const vp of VIEWPORTS) {
         .toBe(200);
       await expect
         .poll(() => assetResponses.get('/assets/winter-spruces.glb'), { timeout: 20_000 })
+        .toBe(200);
+      await expect
+        .poll(() => assetResponses.get('/assets/steam-train.glb'), { timeout: 20_000 })
         .toBe(200);
       await page.waitForFunction(
         () => {
@@ -2405,6 +2414,275 @@ test('T6 daily weather presets, unified wind field, late-night owl dozing & visu
       await lockHeroAndWaitFrames(mPage, 8);
       await mPage.screenshot({
         path: path.join(t6Shots.dir, 'owl-mobile-360x640.png'),
+        fullPage: false,
+      });
+      expect(mErrors).toEqual([]);
+    } finally {
+      await mobileCtx.close();
+    }
+  }
+});
+
+test('T7 toy steam train loop, headlamp cone quality/day-night gate & visual shots', async ({
+  browser,
+}) => {
+  test.setTimeout(process.env.CI ? 240_000 : 180_000);
+  const activeServer = server;
+  if (!activeServer) {
+    throw new Error('Server was not initialized');
+  }
+
+  const desktopCtx = await browser.newContext({
+    viewport: ciBehavioralViewport,
+    deviceScaleFactor: 1,
+    isMobile: false,
+    hasTouch: false,
+  });
+  const page = await desktopCtx.newPage();
+
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const externalRequests: string[] = [];
+  const blobRequests: string[] = [];
+  const assetResponses = new Map<string, number>();
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('request', (req) => {
+    const url = req.url();
+    if (url.startsWith('blob:')) blobRequests.push(url);
+    else if (!url.startsWith(activeServer.baseUrl) && !url.startsWith('data:')) {
+      externalRequests.push(url);
+    }
+  });
+  page.on('response', (res) => {
+    try {
+      const parsed = new URL(res.url());
+      if (parsed.pathname.startsWith('/assets/')) {
+        assetResponses.set(parsed.pathname, res.status());
+      }
+    } catch {
+      // ignore non-URL responses
+    }
+  });
+
+  type TrainSnap = {
+    trainLoaded: boolean;
+    trainProgress: number;
+    trainWhistleCount: number;
+    trainCarBumpCount: number;
+    trainConeVisible: boolean;
+    quality: string;
+    dayPeriod: string;
+  };
+
+  const readTrainSnap = async (targetPage: import('@playwright/test').Page) =>
+    targetPage.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: { scene?: { getDebugSnapshot?: () => TrainSnap } | null };
+      };
+      return w.__xtree?.scene?.getDebugSnapshot?.() ?? null;
+    });
+
+  try {
+    // 1. Balanced night: steam-train.glb 200, trainLoaded=true, continuous progress, headlamp cone visible at night
+    await openPeriod(
+      activeServer.baseUrl,
+      page,
+      '2026-12-24T21:00:00+08:00',
+      'night',
+      KEEP_TEST_SHOTS ? '' : 'quality=balanced',
+    );
+    await expect
+      .poll(() => assetResponses.get('/assets/steam-train.glb'), { timeout: 20_000 })
+      .toBe(200);
+    await page.waitForFunction(
+      () => {
+        const w = window as unknown as {
+          __xtree?: { scene?: { getDebugSnapshot?: () => { trainLoaded: boolean } } | null };
+        };
+        return w.__xtree?.scene?.getDebugSnapshot?.().trainLoaded === true;
+      },
+      { timeout: 30_000 },
+    );
+
+    const nightSnap0 = await readTrainSnap(page);
+    expect(nightSnap0?.trainLoaded).toBe(true);
+    expect(nightSnap0?.trainConeVisible).toBe(true);
+
+    await lockHeroAndWaitFrames(page, 8);
+    const nightSnap1 = await readTrainSnap(page);
+    expect(nightSnap1?.trainProgress).not.toBe(nightSnap0?.trainProgress);
+
+    if (KEEP_TEST_SHOTS && t7Shots) {
+      await page.screenshot({
+        path: path.join(t7Shots.dir, 'train-overview-night-1280x800.png'),
+        fullPage: false,
+      });
+
+      // Clean-view close-up of locomotive, tender, caboose, steel rails & rising steam
+      await page.keyboard.press('h');
+      await expect(page.locator('#cleanExit')).toBeVisible();
+      const liveU = nightSnap1?.trainProgress ?? 0.92;
+      const signedU = liveU > 0.5 ? liveU - 1 : liveU;
+      const focusAz = signedU * Math.PI * 2 - 0.12;
+      await page.evaluate(
+        (az) =>
+          new Promise<void>((resolve) => {
+            const w = window as unknown as {
+              __xtree?: {
+                scene?: {
+                  autoRotate: boolean;
+                  setTrainPaused: (p: boolean) => void;
+                  triggerTrainWhistle: (v?: 'near' | 'distant') => boolean;
+                  orbit: {
+                    azimuth: number;
+                    tAz: number;
+                    polar: number;
+                    tPol: number;
+                    dist: number;
+                    tDist: number;
+                  };
+                  viewTargetY: number;
+                  tViewTargetY: number;
+                };
+              };
+            };
+            const sc = w.__xtree?.scene;
+            if (sc) {
+              sc.autoRotate = false;
+              sc.orbit.azimuth = az;
+              sc.orbit.tAz = az;
+              sc.orbit.polar = 1.38;
+              sc.orbit.tPol = 1.38;
+              sc.orbit.dist = 6.35;
+              sc.orbit.tDist = 6.35;
+              sc.viewTargetY = 0.52;
+              sc.tViewTargetY = 0.52;
+              sc.triggerTrainWhistle('near');
+            }
+            let n = 0;
+            const step = () => {
+              n += 1;
+              if (n >= 12) {
+                sc?.setTrainPaused(true);
+                resolve();
+              } else {
+                requestAnimationFrame(step);
+              }
+            };
+            requestAnimationFrame(step);
+          }),
+        focusAz,
+      );
+      await page.screenshot({
+        path: path.join(t7Shots.dir, 'train-closeup-1280x800.png'),
+        fullPage: false,
+      });
+      await page.evaluate(() => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: {
+              setTrainPaused: (p: boolean) => void;
+            };
+          };
+        };
+        w.__xtree?.scene?.setTrainPaused(false);
+      });
+      await page.keyboard.press('h');
+    }
+
+    // 2. Daytime atmosphere check: headlamp cone converges & hides cleanly
+    await openPeriod(
+      activeServer.baseUrl,
+      page,
+      '2026-12-24T12:00:00+08:00',
+      'day',
+      KEEP_TEST_SHOTS ? '' : 'quality=balanced',
+    );
+    await page.waitForFunction(
+      () => {
+        const w = window as unknown as {
+          __xtree?: { scene?: { getDebugSnapshot?: () => { trainLoaded: boolean } } | null };
+        };
+        return w.__xtree?.scene?.getDebugSnapshot?.().trainLoaded === true;
+      },
+      { timeout: 30_000 },
+    );
+    await lockHeroAndWaitFrames(page, 6);
+    const daySnap = await readTrainSnap(page);
+    expect(daySnap?.dayPeriod).toBe('day');
+    expect(daySnap?.trainConeVisible).toBe(false);
+
+    if (KEEP_TEST_SHOTS && t7Shots) {
+      await page.screenshot({
+        path: path.join(t7Shots.dir, 'train-overview-day-1280x800.png'),
+        fullPage: false,
+      });
+    }
+
+    // 3. Saver tier night: headlamp cone automatically disabled while train & loop remain active
+    await openPeriod(
+      activeServer.baseUrl,
+      page,
+      '2026-12-24T21:00:00+08:00',
+      'night',
+      'quality=saver',
+    );
+    await page.waitForFunction(
+      () => {
+        const w = window as unknown as {
+          __xtree?: { scene?: { getDebugSnapshot?: () => { trainLoaded: boolean } } | null };
+        };
+        return w.__xtree?.scene?.getDebugSnapshot?.().trainLoaded === true;
+      },
+      { timeout: 30_000 },
+    );
+    const saver0 = await readTrainSnap(page);
+    expect(saver0?.quality).toBe('saver');
+    expect(saver0?.trainLoaded).toBe(true);
+    expect(saver0?.trainConeVisible).toBe(false);
+    await lockHeroAndWaitFrames(page, 6);
+    const saver1 = await readTrainSnap(page);
+    expect(saver1?.trainProgress).not.toBe(saver0?.trainProgress);
+
+    expect(blobRequests).toEqual([]);
+    expect(externalRequests).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await desktopCtx.close();
+  }
+
+  // 4. Mobile 360x640 train framing shot (KEEP_TEST_SHOTS=1 only)
+  if (KEEP_TEST_SHOTS && t7Shots) {
+    const mobileCtx = await browser.newContext({
+      viewport: { width: 360, height: 640 },
+      deviceScaleFactor: 1,
+      isMobile: true,
+      hasTouch: true,
+    });
+    const mPage = await mobileCtx.newPage();
+    const mErrors: string[] = [];
+    mPage.on('console', (msg) => {
+      if (msg.type() === 'error') mErrors.push(msg.text());
+    });
+    mPage.on('pageerror', (err) => mErrors.push(err.message));
+    try {
+      await openPeriod(activeServer.baseUrl, mPage, '2026-12-24T21:00:00+08:00', 'night', '');
+      await mPage.waitForFunction(
+        () => {
+          const w = window as unknown as {
+            __xtree?: { scene?: { getDebugSnapshot?: () => { trainLoaded: boolean } } | null };
+          };
+          return w.__xtree?.scene?.getDebugSnapshot?.().trainLoaded === true;
+        },
+        { timeout: 30_000 },
+      );
+      await lockHeroAndWaitFrames(mPage, 8);
+      await mPage.screenshot({
+        path: path.join(t7Shots.dir, 'train-mobile-360x640.png'),
         fullPage: false,
       });
       expect(mErrors).toEqual([]);

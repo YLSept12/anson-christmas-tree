@@ -2391,3 +2391,238 @@ test('T6 production ?weather= isolation, owl tap -> robin startle, and signpost 
     await ctx.close();
   }
 });
+
+test('T7 train loco whistle cooldown, car bump & SSE new-ornament debounce', async ({
+  browser,
+}) => {
+  test.setTimeout(process.env.CI ? 240_000 : 150_000);
+  const active = server;
+  if (!active) throw new Error('Shared interactions server missing');
+
+  const behavioralViewport = KEEP_TEST_SHOTS
+    ? { width: 1280, height: 800 }
+    : { width: 640, height: 400 };
+
+  const ctx = await browser.newContext({
+    viewport: behavioralViewport,
+    deviceScaleFactor: 1,
+  });
+  const page = await ctx.newPage();
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const externalRequests: string[] = [];
+  const blobRequests: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('request', (req) => {
+    const url = req.url();
+    if (url.startsWith('blob:')) blobRequests.push(url);
+    else if (!url.startsWith(active.baseUrl) && !url.startsWith('data:')) {
+      externalRequests.push(url);
+    }
+  });
+
+  try {
+    await page.goto(`${active.baseUrl}/?quality=saver`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30_000,
+    });
+    await waitSceneReady(page);
+    await page.locator('#enterBtn').click();
+    await expect(page.locator('#topbar')).toBeVisible();
+
+    await page.waitForFunction(
+      () => {
+        const w = window as unknown as {
+          __xtree?: { scene?: { getDebugSnapshot?: () => { trainLoaded: boolean } } | null };
+        };
+        return w.__xtree?.scene?.getDebugSnapshot?.().trainLoaded === true;
+      },
+      { timeout: 30_000 },
+    );
+
+    // Pause train briefly while scanning to guarantee 100% deterministic hit even at 1 FPS SwiftShader
+    const liveProgress = await page.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: {
+          scene?: {
+            setTrainPaused: (p: boolean) => void;
+            getDebugSnapshot?: () => { trainProgress: number };
+          } | null;
+        };
+      };
+      w.__xtree?.scene?.setTrainPaused(true);
+      return w.__xtree?.scene?.getDebugSnapshot?.().trainProgress ?? 0.06;
+    });
+
+    const signedU = liveProgress > 0.5 ? liveProgress - 1 : liveProgress;
+    const estAz = signedU * Math.PI * 2;
+    const trainViews: ViewCandidate[] = [
+      { az: estAz, pol: 1.32, dist: 9.2 },
+      { az: estAz + 0.35, pol: 1.32, dist: 9.8 },
+      { az: estAz - 0.35, pol: 1.32, dist: 9.8 },
+      { az: -0.45, pol: 1.34, dist: 10.2 },
+      { az: 0.5, pol: 1.34, dist: 11.2 },
+    ];
+
+    // 1. Click locomotive -> whistle count increments; rapid repeat inside 2.2s cooldown must NOT increment
+    const locoPt = await findPickPoint(page, ['train-loco'], trainViews, {
+      step: 8,
+      yMin: 60,
+      yMax: behavioralViewport.height - 80,
+    });
+    await lockOrbitView(page, locoPt.view);
+    await page.mouse.click(locoPt.x, locoPt.y);
+
+    await page.waitForFunction(
+      () => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: { getDebugSnapshot?: () => { trainWhistleCount: number } } | null;
+          };
+        };
+        return (w.__xtree?.scene?.getDebugSnapshot?.().trainWhistleCount ?? 0) === 1;
+      },
+      { timeout: 15_000 },
+    );
+
+    // Repeat click immediately within 2.2s anti-spam cooldown
+    await page.mouse.click(locoPt.x, locoPt.y);
+    await page.waitForTimeout(180);
+    const afterSpam = await page.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: {
+          scene?: { getDebugSnapshot?: () => { trainWhistleCount: number } } | null;
+        };
+      };
+      return w.__xtree?.scene?.getDebugSnapshot?.().trainWhistleCount ?? 0;
+    });
+    expect(afterSpam).toBe(1);
+    await expect(page.locator('#cardPopup')).toBeHidden();
+
+    // 2. Click tender/caboose car -> car bump count increments with zero extra modals
+    const carPt = await findPickPoint(page, ['train-car'], [locoPt.view, ...trainViews], {
+      step: 8,
+      yMin: 60,
+      yMax: behavioralViewport.height - 80,
+    });
+    await lockOrbitView(page, carPt.view);
+    await page.mouse.click(carPt.x, carPt.y);
+
+    await page.waitForFunction(
+      () => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: { getDebugSnapshot?: () => { trainCarBumpCount: number } } | null;
+          };
+        };
+        return (w.__xtree?.scene?.getDebugSnapshot?.().trainCarBumpCount ?? 0) === 1;
+      },
+      { timeout: 15_000 },
+    );
+    await expect(page.locator('#cardPopup')).toBeHidden();
+
+    // Resume train and wait past the 2.2s whistle cooldown before testing SSE debounce merge
+    await page.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: { scene?: { setTrainPaused: (p: boolean) => void } | null };
+      };
+      w.__xtree?.scene?.setTrainPaused(false);
+    });
+    await page.waitForTimeout(2400);
+
+    const beforeSse = await page.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: {
+          scene?: {
+            getDebugSnapshot?: () => { ornamentCount: number; trainWhistleCount: number };
+          } | null;
+        };
+      };
+      return w.__xtree?.scene?.getDebugSnapshot?.() ?? { ornamentCount: 0, trainWhistleCount: 0 };
+    });
+
+    // 3. Burst 2 ornaments via API from a second visitor IP -> SSE delivers both, train merges into exactly 1 distant whistle
+    const quizCfg = JSON.parse(fs.readFileSync(QUIZ_EXAMPLE_PATH, 'utf8')) as QuizExampleConfig;
+    const answers: Record<string, string> = {};
+    for (const q of quizCfg.questions) answers[q.id] = q.answer;
+    const ip = '198.51.100.188';
+    const cookies = new Map<string, string>();
+    const saveCookies = (res: Response) => {
+      for (const entry of res.headers.getSetCookie()) {
+        const pair = entry.split(';')[0] ?? '';
+        const eq = pair.indexOf('=');
+        if (eq > 0) cookies.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim());
+      }
+    };
+    const cookieHeader = () => [...cookies.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+
+    const qr = await fetch(`${active.baseUrl}/api/quiz/submit`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: active.baseUrl,
+        'X-Forwarded-For': ip,
+      },
+      body: JSON.stringify({ answers }),
+    });
+    expect(qr.ok).toBe(true);
+    saveCookies(qr);
+
+    for (const [theta, height] of [
+      [0.42, 0.24],
+      [0.98, 0.28],
+    ] as const) {
+      const or = await fetch(`${active.baseUrl}/api/ornaments`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: active.baseUrl,
+          Cookie: cookieHeader(),
+          'X-Forwarded-For': ip,
+        },
+        body: JSON.stringify({
+          type: 'ball',
+          color: 'gold',
+          theta,
+          height,
+          radius: 1.05,
+          anonymous: true,
+        }),
+      });
+      expect(or.ok).toBe(true);
+      saveCookies(or);
+    }
+
+    await page.waitForFunction(
+      (targetCount) => {
+        const w = window as unknown as {
+          __xtree?: { scene?: { ornamentCount?: number } | null };
+        };
+        return (w.__xtree?.scene?.ornamentCount ?? 0) >= targetCount;
+      },
+      beforeSse.ornamentCount + 2,
+      { timeout: 25_000 },
+    );
+    await page.waitForTimeout(350);
+
+    const afterSse = await page.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: {
+          scene?: { getDebugSnapshot?: () => { trainWhistleCount: number } } | null;
+        };
+      };
+      return w.__xtree?.scene?.getDebugSnapshot?.().trainWhistleCount ?? 0;
+    });
+    expect(afterSse).toBe(beforeSse.trainWhistleCount + 1);
+
+    expect(blobRequests).toEqual([]);
+    expect(externalRequests).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await ctx.close();
+  }
+});

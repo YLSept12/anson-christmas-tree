@@ -331,6 +331,16 @@ export function attachSceneInteractions(
         }
         break;
       }
+      case 'train-loco':
+        if (scene.triggerTrainWhistle('near')) {
+          music.playTrainWhistle('near');
+        }
+        break;
+      case 'train-car':
+        if (scene.triggerTrainCarBump(hit.index ?? 1)) {
+          music.playTrainCarClack();
+        }
+        break;
       case 'chimney':
         scene.triggerChimneyEmbers();
         music.playHearthCrackle();

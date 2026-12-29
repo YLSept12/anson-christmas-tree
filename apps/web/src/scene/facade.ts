@@ -4,6 +4,7 @@ import type {
   PublicOrnament,
   SantaMode,
   SantaPhase,
+  TrainWhistleVariant,
 } from '@anson-tree/shared';
 import { ChristmasScene } from './legacy/scene/index.js';
 import type {
@@ -510,6 +511,21 @@ class ChristmasSceneFacade implements SceneFacade {
     return this.inner.triggerOwlTap();
   }
 
+  triggerTrainWhistle(variant: TrainWhistleVariant = 'near'): boolean {
+    if (this.disposed) return false;
+    return this.inner.triggerTrainWhistle(variant);
+  }
+
+  triggerTrainCarBump(carIndex = 1): boolean {
+    if (this.disposed) return false;
+    return this.inner.triggerTrainCarBump(carIndex);
+  }
+
+  setTrainPaused(paused: boolean): void {
+    if (this.disposed) return;
+    this.inner.setTrainPaused(paused);
+  }
+
   triggerChimneyEmbers(): boolean {
     if (this.disposed) return false;
     return this.inner.triggerChimneyEmbers();
@@ -604,6 +620,11 @@ class ChristmasSceneFacade implements SceneFacade {
       owlLoaded: Boolean(this.inner.owlLoaded),
       owlState: this.inner.owlState ?? 'idle',
       robinPerch: this.inner.robinPerch ?? 'default',
+      trainLoaded: Boolean(this.inner.trainLoaded),
+      trainProgress: this.inner.trainProgress ?? 0,
+      trainWhistleCount: this.inner.trainWhistleCount ?? 0,
+      trainCarBumpCount: this.inner.trainCarBumpCount ?? 0,
+      trainConeVisible: Boolean(this.inner.trainConeVisible),
       shootingBounds,
     };
   }

@@ -6,6 +6,7 @@ import type {
   SantaMode,
   SantaPhase,
   TimeOfDayMode,
+  TrainWhistleVariant,
   WeatherKind,
   WeatherMode,
 } from '@anson-tree/shared';
@@ -36,6 +37,8 @@ export type ScenePickKind =
   | 'cocoa'
   | 'robin'
   | 'owl'
+  | 'train-loco'
+  | 'train-car'
   | 'chimney'
   | 'sky';
 
@@ -150,6 +153,11 @@ export interface SceneDebugSnapshot {
   readonly owlLoaded: boolean;
   readonly owlState: OwlState;
   readonly robinPerch: RobinPerch;
+  readonly trainLoaded: boolean;
+  readonly trainProgress: number;
+  readonly trainWhistleCount: number;
+  readonly trainCarBumpCount: number;
+  readonly trainConeVisible: boolean;
   readonly shootingBounds: {
     readonly startY: number;
     readonly endY: number;
@@ -240,6 +248,9 @@ export interface SceneFacade {
   triggerCocoaSteam(): boolean;
   triggerRobinHop(): boolean;
   triggerOwlTap(): boolean;
+  triggerTrainWhistle(variant?: TrainWhistleVariant): boolean;
+  triggerTrainCarBump(carIndex?: number): boolean;
+  setTrainPaused(paused: boolean): void;
   triggerChimneyEmbers(): boolean;
   triggerCabinDoorFeedback(): void;
   triggerCabinWindowFeedback(): void;

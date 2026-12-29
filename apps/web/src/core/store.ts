@@ -10,12 +10,15 @@ import {
   type PublicOrnament,
   type StandardOrnamentType,
   type TimeOfDayMode,
+  type TrainCooldownState,
   type VisitorMeResponse,
   type WeatherKind,
   type WeatherMode,
+  createTrainCooldownState,
   getDayNightState,
   isValidTimeOfDayMode,
   resolveEffectiveHour,
+  tryConsumeTrainSseNotify,
 } from '@anson-tree/shared';
 import { signal } from '@preact/signals';
 import type { MusicEngine, TrackId } from '../audio/music.js';
@@ -127,6 +130,7 @@ let unsubscribeMusicState: (() => void) | null = null;
 let lastSyncedMoonDateKey: string | null = null;
 let annualCardHandledThisSession = false;
 let claimingAnnualGift = false;
+let trainSseCooldown: TrainCooldownState = createTrainCooldownState();
 
 const MASCOT_COOLDOWN_MS = 1200;
 
@@ -892,6 +896,18 @@ export function applyOrnamentsSnapshot(
   lastKnownCount = count;
 }
 
+export function notifyTrainNewOrnament(): boolean {
+  const res = tryConsumeTrainSseNotify(trainSseCooldown, Date.now());
+  trainSseCooldown = res.state;
+  if (!res.allowed) return false;
+
+  const triggered = activeScene?.triggerTrainWhistle('distant') ?? false;
+  if (triggered) {
+    activeMusic?.playTrainWhistle('distant');
+  }
+  return triggered;
+}
+
 export function handleSseOrnamentCreated(ornament: PublicOrnament, count: number): void {
   const next = new Map(ornamentsMap.value);
   const isNew = !next.has(ornament.id);
@@ -900,6 +916,7 @@ export function handleSseOrnamentCreated(ornament: PublicOrnament, count: number
   ornamentCount.value = count;
   if (isNew && activeScene) {
     activeScene.addOrnament(ornament, { animate: true });
+    notifyTrainNewOrnament();
   }
   checkMilestone(count, false);
   lastKnownCount = count;
@@ -1080,4 +1097,5 @@ export function resetAllTimers(): void {
   eggCelebrateTimer = null;
   annualCardHandledThisSession = false;
   claimingAnnualGift = false;
+  trainSseCooldown = createTrainCooldownState();
 }
