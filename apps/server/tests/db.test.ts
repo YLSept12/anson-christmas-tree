@@ -15,6 +15,7 @@ const EXPECTED_TABLES = [
   'letters',
   'ornaments',
   'settings',
+  'voice_capsules',
 ];
 
 const EXPECTED_ORNAMENT_COLUMNS = [

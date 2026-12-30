@@ -7,4 +7,5 @@ export * from './santa.js';
 export * from './schemas.js';
 export * from './tiers.js';
 export * from './train.js';
+export * from './voice.js';
 export * from './weather.js';

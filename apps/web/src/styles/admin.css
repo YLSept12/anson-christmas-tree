@@ -350,8 +350,8 @@ textarea:focus {
 
 .tabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
   margin: 0 0 16px;
 }
 
@@ -364,13 +364,14 @@ textarea:focus {
   font-weight: 500;
   border-radius: var(--r-pill);
   min-height: 44px;
-  padding: 9px 6px;
+  min-width: 44px;
+  padding: 9px 4px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   font-family: inherit;
-  font-size: 14px;
+  font-size: 13px;
   white-space: nowrap;
   overflow: hidden;
   transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
@@ -718,6 +719,128 @@ textarea:focus {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+/* ---------- voice capsule tab ---------- */
+.voice-record-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  margin-bottom: 12px;
+  border-radius: var(--r-md);
+  background: rgba(8, 12, 30, 0.5);
+  border: 1px solid rgba(243, 212, 139, 0.2);
+}
+
+.voice-record-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.voice-timer {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--gold-300);
+  white-space: nowrap;
+}
+
+.voice-draft-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.voice-upload-row {
+  margin-top: 4px;
+}
+
+.voice-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.voice-meta-tags {
+  margin-bottom: 12px;
+}
+
+.voice-audio-wrap {
+  margin-bottom: 14px;
+}
+
+.voice-audio-wrap audio {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  border-radius: var(--r-md);
+}
+
+.voice-control-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.voice-control-row .btn {
+  flex: 1 1 130px;
+}
+
+.voice-trigger-field {
+  margin-bottom: 14px;
+}
+
+.voice-trigger-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.voice-seg-btn {
+  appearance: none;
+  cursor: pointer;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 6px;
+  border-radius: var(--r-pill);
+  border: 1px solid rgba(247, 234, 210, 0.2);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--mist);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  text-align: center;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.voice-seg-btn.active {
+  background: linear-gradient(180deg, #f6d893, #dfae4e);
+  color: var(--ink);
+  border-color: transparent;
+}
+
+.voice-seg-btn:focus-visible {
+  outline: 2px solid var(--gold-300);
+  outline-offset: 2px;
+}
+
+.voice-danger-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px solid rgba(247, 234, 210, 0.14);
 }
 
 @media (max-width: 560px) {

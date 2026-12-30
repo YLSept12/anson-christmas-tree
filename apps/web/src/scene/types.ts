@@ -24,6 +24,7 @@ export type TreeLightMode = 0 | 1 | 2;
 export type ScenePickKind =
   | 'ornament'
   | 'mailbox'
+  | 'voice-capsule'
   | 'cabin'
   | 'cabin-door'
   | 'cabin-window'
@@ -168,6 +169,9 @@ export interface SceneDebugSnapshot {
   readonly roastStage: MarshmallowStage;
   readonly roastDoneness: number;
   readonly roastSmoking: boolean;
+  readonly voiceCapsuleVisible: boolean;
+  readonly voiceCapsuleUnlocked: boolean;
+  readonly voiceCapsulePlaying: boolean;
   readonly shootingBounds: {
     readonly startY: number;
     readonly endY: number;
@@ -267,6 +271,11 @@ export interface SceneFacade {
   eatMarshmallow(): { readonly doneness: number; readonly stage: MarshmallowDonenessTier };
   cancelRoastMarshmallow(): boolean;
   setCampfireHolidayCup(visible: boolean): void;
+  setVoiceCapsuleState(state: {
+    readonly visible: boolean;
+    readonly unlocked: boolean;
+    readonly playing: boolean;
+  }): void;
   triggerChimneyEmbers(): boolean;
   triggerCabinDoorFeedback(): void;
   triggerCabinWindowFeedback(): void;

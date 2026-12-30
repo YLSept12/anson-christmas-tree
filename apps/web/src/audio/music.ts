@@ -546,6 +546,10 @@ export class MusicEngine {
     this._notifyState();
   }
 
+  duck(ducked: boolean): void {
+    this.setDucked(ducked);
+  }
+
   stop(): void {
     this.playing = false;
     this.hiddenPaused = false;

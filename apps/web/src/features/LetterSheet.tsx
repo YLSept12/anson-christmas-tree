@@ -9,6 +9,7 @@ import {
   getScene,
   letterCount,
   refreshOrnaments,
+  refreshVisitorMe,
   showToast,
 } from '../core/store.js';
 import { Sheet } from '../ui/Sheet.js';
@@ -69,6 +70,7 @@ export function LetterSheet() {
       setAnonymous(true);
       closeSheet();
       void refreshOrnaments(false);
+      void refreshVisitorMe();
     } catch (err) {
       setError(err instanceof Error ? err.message : '寄失败了，稍后再试。');
     } finally {

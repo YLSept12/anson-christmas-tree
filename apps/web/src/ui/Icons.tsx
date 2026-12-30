@@ -38,7 +38,13 @@ export type IconName =
   | 'plus'
   | 'key'
   | 'copy'
-  | 'shield';
+  | 'shield'
+  | 'mic'
+  | 'play'
+  | 'pause'
+  | 'stop'
+  | 'upload'
+  | 'cassette';
 
 interface IconProps {
   readonly name: IconName | string;
@@ -301,6 +307,37 @@ function renderGlyph(name: string) {
       );
     case 'shield':
       return <path d="M12 3l7.5 3v6c0 4.5-3.2 7.8-7.5 9-4.3-1.2-7.5-4.5-7.5-9V6L12 3z" />;
+    case 'mic':
+      return (
+        <>
+          <rect x="9" y="3.5" width="6" height="10.5" rx="3" />
+          <path d="M6 11a6 6 0 0 0 12 0M12 17v3.5M8.8 20.5h6.4" />
+        </>
+      );
+    case 'play':
+      return <path d="M7.5 5.4 18.5 12 7.5 18.6z" fill="currentColor" stroke="none" />;
+    case 'pause':
+      return (
+        <>
+          <rect x="6.8" y="5.5" width="3.6" height="13" rx="1" fill="currentColor" stroke="none" />
+          <rect x="13.6" y="5.5" width="3.6" height="13" rx="1" fill="currentColor" stroke="none" />
+        </>
+      );
+    case 'stop':
+      return (
+        <rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" stroke="none" />
+      );
+    case 'upload':
+      return <path d="M12 15.2V4.6M7.8 8.8 12 4.6l4.2 4.2M5 19.6h14" />;
+    case 'cassette':
+      return (
+        <>
+          <rect x="3" y="6" width="18" height="12" rx="2.2" />
+          <circle cx="8.5" cy="12" r="2" />
+          <circle cx="15.5" cy="12" r="2" />
+          <path d="M8.5 14h7M7 18l1.2-2.2h7.6L17 18" />
+        </>
+      );
     default:
       return (
         <>

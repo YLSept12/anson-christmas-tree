@@ -26,6 +26,7 @@ import {
   showToast,
   syncMusicState,
   unlockMusicBox,
+  voicePlayerOpen,
 } from '../core/store.js';
 import { Icon } from '../ui/Icons.js';
 
@@ -76,6 +77,7 @@ export function HudOverlay({ onShakeEgg }: HudOverlayProps) {
   }
 
   const sheetOpen = activeSheet.value !== null;
+  const voiceOpen = voicePlayerOpen.value;
   const inPhoto = photoMode.value || roastStage.value !== 'idle';
   const isMuted = musicMuted.value || !musicAudible.value;
   const popKey = eggPillPop.value;
@@ -254,7 +256,7 @@ export function HudOverlay({ onShakeEgg }: HudOverlayProps) {
         </div>
       </header>
 
-      {!sheetOpen ? (
+      {!sheetOpen && !voiceOpen ? (
         <>
           <div
             id="hint"

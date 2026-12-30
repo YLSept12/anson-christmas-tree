@@ -203,6 +203,7 @@ export function bindRuntime(scene: SceneFacade | null, music: MusicEngine): void
   applyTimeOfDay({ instant: true });
   applyWeather({ instant: true });
   syncSceneClockState(true);
+  syncSceneVoiceCapsule();
 }
 
 export function isCabinFocusing(): boolean {
@@ -249,6 +250,9 @@ export const photoMode = signal<boolean>(false);
 export const roastStage = signal<MarshmallowStage>('idle');
 export const roastDoneness = signal<number>(0);
 export const roastSmoking = signal<boolean>(false);
+export const voicePlayerOpen = signal<boolean>(false);
+export const voicePlaying = signal<boolean>(false);
+export const voicePauseSignal = signal<number>(0);
 export const foundEggs = signal<Set<string>>(loadFoundEggs());
 export const eggPillPop = signal<number>(0);
 export const boxUnlocked = signal<boolean>(loadBoxUnlocked());
@@ -310,6 +314,77 @@ export function syncMusicState(): void {
   musicPlaying.value = music.playing;
   musicAudible.value = music.isAudible();
   musicTrack.value = music.current;
+  if (music.muted && voicePlaying.value) {
+    pauseVoicePlayer();
+  }
+}
+
+export function syncSceneVoiceCapsule(): void {
+  const vc = visitorMe.value?.voiceCapsule;
+  const visible = Boolean(vc && (vc.available || vc.locked));
+  const unlocked = Boolean(vc?.available);
+  if (!unlocked && voicePlayerOpen.value) {
+    closeVoicePlayer({ silent: true });
+  }
+  activeScene?.setVoiceCapsuleState({
+    visible,
+    unlocked,
+    playing: unlocked && voicePlaying.value,
+  });
+}
+
+export function openVoicePlayer(): boolean {
+  const vc = visitorMe.value?.voiceCapsule;
+  if (!vc?.available) return false;
+  if (roastStage.value !== 'idle') cancelRoast({ silent: true });
+  if (photoMode.value) exitPhotoMode();
+  if (cleanMode.value) {
+    cleanMode.value = false;
+    document.body.classList.remove('clean');
+  }
+  if (activeSheet.value !== null || isCabinFocusing()) {
+    closeSheet();
+  }
+  clearMascotBubble();
+  voicePlayerOpen.value = true;
+  syncSceneVoiceCapsule();
+  uiTick(84, 0.08);
+  return true;
+}
+
+export function pauseVoicePlayer(): void {
+  voicePauseSignal.value += 1;
+  if (voicePlaying.value) {
+    voicePlaying.value = false;
+    if (activeSheet.value === null) {
+      activeMusic?.duck(false);
+    }
+    syncSceneVoiceCapsule();
+  }
+}
+
+export function setVoicePlayingState(playing: boolean): void {
+  voicePlaying.value = playing;
+  if (playing) {
+    activeMusic?.duck(true);
+  } else if (activeSheet.value === null) {
+    activeMusic?.duck(false);
+  }
+  syncSceneVoiceCapsule();
+}
+
+export function closeVoicePlayer(options: { readonly silent?: boolean } = {}): void {
+  const wasOpen = voicePlayerOpen.value || voicePlaying.value;
+  voicePlayerOpen.value = false;
+  voicePlaying.value = false;
+  voicePauseSignal.value += 1;
+  if (activeSheet.value === null) {
+    activeMusic?.duck(false);
+  }
+  syncSceneVoiceCapsule();
+  if (wasOpen && !options.silent) {
+    uiTick(76, 0.08);
+  }
 }
 
 function pickToastLeadIcon(text: string): string {
@@ -635,6 +710,7 @@ export function clearMascotBubble(): void {
 export function setCleanMode(on: boolean): void {
   if (on) {
     if (!entered.value) return;
+    if (voicePlayerOpen.value) closeVoicePlayer({ silent: true });
     if (roastStage.value !== 'idle') cancelRoast({ silent: true });
     if (photoMode.value) exitPhotoMode();
     if (activeSheet.value !== null || isCabinFocusing()) closeSheet();
@@ -659,6 +735,7 @@ export function syncRoastProgress(doneness: number, smoking: boolean): void {
 export function startRoast(options: { readonly keepDoneness?: boolean } = {}): boolean {
   if (!entered.value || photoMode.value) return false;
   if (activeSheet.value !== null || isCabinFocusing()) return false;
+  if (voicePlayerOpen.value) closeVoicePlayer({ silent: true });
   if (cleanMode.value) {
     cleanMode.value = false;
     document.body.classList.remove('clean');
@@ -704,6 +781,8 @@ export function eatRoast(): void {
   roastStage.value = 'idle';
   roastDoneness.value = 0;
   roastSmoking.value = false;
+  voicePlayerOpen.value = false;
+  voicePlaying.value = false;
   document.body.classList.remove('roasting');
   activeMusic?.playMarshmallowEat();
   showToast(pickMarshmallowEatLine(res.doneness), 3000);
@@ -716,6 +795,8 @@ export function cancelRoast(options: { readonly silent?: boolean } = {}): void {
   roastStage.value = 'idle';
   roastDoneness.value = 0;
   roastSmoking.value = false;
+  voicePlayerOpen.value = false;
+  voicePlaying.value = false;
   document.body.classList.remove('roasting');
   if (!options.silent) {
     uiTick(76, 0.08);
@@ -738,6 +819,9 @@ function clearPhotoHistory(): void {
 
 export function enterPhotoMode(): void {
   if (!entered.value || photoMode.value) return;
+  if (voicePlayerOpen.value) {
+    closeVoicePlayer({ silent: true });
+  }
   if (roastStage.value !== 'idle') {
     cancelRoast({ silent: true });
   }
@@ -795,6 +879,9 @@ export function openSheet(name: SheetName): void {
   blurTyping();
   clearMascotBubble();
 
+  if (voicePlayerOpen.value) {
+    closeVoicePlayer({ silent: true });
+  }
   if (roastStage.value !== 'idle') {
     cancelRoast({ silent: true });
   }
@@ -1048,6 +1135,7 @@ export async function refreshVisitorMe(signal?: AbortSignal): Promise<VisitorMeR
       applyWeather({ instant: sync.simActivated || sync.weatherChanged });
     }
     syncSceneClockState(true);
+    syncSceneVoiceCapsule();
     return me;
   } catch {
     return null;
@@ -1188,6 +1276,8 @@ export function resetAllTimers(): void {
   roastStage.value = 'idle';
   roastDoneness.value = 0;
   roastSmoking.value = false;
+  voicePlayerOpen.value = false;
+  voicePlaying.value = false;
   if (typeof document !== 'undefined') {
     document.body.classList.remove('roasting');
   }

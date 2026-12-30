@@ -18,7 +18,7 @@
   - 普通挂饰提供 6 种造型 × 8 种配色；
   - 相框模式支持手机相册选图，前端 Canvas 自动居中 1:1 裁切压缩并预览，复用 8 色复古边框；相片通过 `multipart/form-data` 上传，服务端校验 JPEG/PNG/WebP 二进制魔数并原子落盘至 `DATA_DIR/photos/`；点击树上任意 3D 相框可弹出高清复古相片卡。
   - 每台设备最多挂 3 个，可匿名（「一位神秘朋友」）或实名署名。
-- **私人信箱与暖窗小屋**：点击树旁红色信箱（或「写信」按钮）可寄出最多 500 字的匿名/实名信件。信件正文与署名仅树主人凭小屋 6 位密码或管理台登录可见，公开页面只展示信件总数。
+- **私人信箱、暖窗小屋与树主语音胶囊**：点击树旁红色信箱（或「写信」按钮）可寄出最多 500 字的匿名/实名信件。信件正文与署名仅树主人凭小屋 6 位密码或管理台登录可见，公开页面只展示信件总数。树主人还可在 `/admin`「语音」页签录制或上传一段 ≤30 秒的冬夜语音留言（服务端通过纯 TypeScript 二进制解析器校验 WAV/MP3/M4A/OGG/WebM 真实时长与魔数，音频隔离存于 `DATA_DIR/voices/` 不入静态目录），支持配置「全时段可听 / 寄信后解锁 / 仅 12/24–25 平安夜与圣诞」三种解锁条件；启用后信箱旁会出现一台纯程序化构建的 3D 复古便携磁带机，满足条件后点击弹出极简胶囊播放器流式收听（支持 `Range` 206 兼容 Safari/iOS、自动压低 BGM、服从全局静音与切后台暂停、未解锁不暴露任何路径与音频字节），删除后同步清库、删盘并通过 SSE 实时隐藏。
 - **安静冬夜 3D 场景（Three.js / WebGL，离线零外链）**：
   - 360° 暖金灯光冷杉与立体精雕树顶星；
   - 真实天文月相冷月随统一时钟与昼夜时段自然呈现（白昼隐去、晨昏暗面柔和融入天色、夜晚清冷银白与冰晶月晕），搭配极光幕布、高空流星，以及由 7 态状态机（待命 → 预告 → 进场 → 巡游 → 可交互 → 离场 → 冷却）驱动、按需懒加载的 3D 圣诞老人雪橇与驯鹿编队（每年 12/24–25 自动升级为近距慢速绕树顶巡游，并送出带当年年份与月相的限定祝福卡）；
@@ -81,7 +81,7 @@ npm run assets:optimize              # 使用 Meshopt 压缩 runtime GLB 资产�
 | `PORT` | 监听端口 | `3000` |
 | `HOST` | 监听地址 | `0.0.0.0` |
 | `NODE_ENV` | 运行模式（`development` / `production` / `test`） | `development` |
-| `DATA_DIR` | 运行时数据目录（`xtree.db` 与 `photos/`） | `./data` |
+| `DATA_DIR` | 运行时数据目录（`xtree.db`、`photos/` 与 `voices/`） | `./data` |
 | `WEB_DIST_DIR` | 前端构建产物目录 | `apps/web/dist` |
 | `TRUST_PROXY` | 反向代理后设为 `1`，信任代理清洗后的 `X-Forwarded-For` | `0` |
 | `RP_ID` | WebAuthn Passkey 依赖方域名（不含协议与端口） | `localhost` |
@@ -123,7 +123,7 @@ npm run assets:optimize              # 使用 Meshopt 压缩 runtime GLB 资产�
    脚本在单个 SQLite 事务内导入 `ornaments.json`、`letters.json`、`.quiz-secret`、`quiz.json` 与 `cabin.json`（仅接受 64 位 SHA-256 哈希），对旧 `deviceId` 单向 HMAC 哈希落库，并按文件名白名单原子复制 `photos/`。
    若服务已先启动并自动写入示例题库与默认密钥，可追加 `--overwrite-settings` 覆盖 `quiz_config`、`quiz_secret` 与 `cabin_password_hash`（保留既有装饰、信件与 `device_secret`）。
 5. **每晚热备份与恢复演练**：
-   [docker/backup.sh](docker/backup.sh) 通过 `sqlite3 .backup` 生成 SQLite WAL 一致性快照并打包 `/data/photos/`，默认保留 14 天，可选通过 `RCLONE_REMOTE` 同步至对象存储。脚本顶部附完整的 crontab 示例与恢复演练步骤。
+   [docker/backup.sh](docker/backup.sh) 通过 `sqlite3 .backup` 生成 SQLite WAL 一致性快照并同步打包 `/data/photos/` 与 `/data/voices/`，默认保留 14 天，可选通过 `RCLONE_REMOTE` 同步至对象存储。脚本顶部附完整的 crontab 示例与恢复演练步骤。
 
 ## 更多参考
 
@@ -143,6 +143,7 @@ npm run assets:optimize              # 使用 Meshopt 压缩 runtime GLB 资产�
 | 信箱与小屋 | `GET /api/letters` | 仅返回信件总数 |
 | 信箱与小屋 | `POST /api/letters` | 寄信（正文与署名仅管理员及小屋密码可见） |
 | 信箱与小屋 | `POST /api/cabin/letters` | 校验小屋 6 位密码并读取信件 |
+| 语音胶囊 | `GET / HEAD /api/voice/stream` | 门禁流式播放树主语音胶囊（服务端校验启停与解锁条件，支持 `Range` 206，`no-store`） |
 | 管理员认证 | `GET /api/auth/status` | 查询初始化与登录状态 |
 | 管理员认证 | `POST /api/auth/setup` | 首次一步初始化（设置 ≥8 位主密码） |
 | 管理员认证 | `POST /api/auth/passkey/*` | Passkey 注册与一键登录 |
@@ -151,6 +152,7 @@ npm run assets:optimize              # 使用 Meshopt 压缩 runtime GLB 资产�
 | 管理数据 | `GET / DELETE /api/admin/letters(/:id)` | 管理查看/删除信件 |
 | 管理数据 | `GET / PUT /api/admin/quiz` | 管理查看与在线更新题库（免重启生效） |
 | 管理数据 | `GET / PUT /api/admin/cabin` | 查询小屋密码状态与在线更新 6 位密码 |
+| 管理数据 | `GET / POST / PATCH / DELETE /api/admin/voice`、`GET /api/admin/voice/stream` | 管理树主语音胶囊（上传真实时长 `≤30s` 校验、启停/条件配置、管理员试听与删盘） |
 | 管理数据 | `GET /api/admin/export?format=json\|csv` | 导出全部装饰与信件 |
 
 </details>

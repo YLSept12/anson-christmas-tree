@@ -1,5 +1,6 @@
 import type { FestivalPhase } from './festival.js';
 import type { HolidayGiftEffect } from './holiday.js';
+import type { VisitorVoiceCapsuleState } from './voice.js';
 
 export const SERVER_VERSION = '2.1.0';
 
@@ -81,6 +82,10 @@ export const ERROR_CODES = {
   HEIGHT_TIER: 'height_tier',
   HOLIDAY_NOT_ACTIVE: 'HOLIDAY_NOT_ACTIVE',
   ALREADY_CLAIMED: 'ALREADY_CLAIMED',
+  VOICE_NOT_FOUND: 'VOICE_NOT_FOUND',
+  VOICE_LOCKED: 'VOICE_LOCKED',
+  INVALID_AUDIO: 'INVALID_AUDIO',
+  AUDIO_TOO_LONG: 'AUDIO_TOO_LONG',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
@@ -211,6 +216,7 @@ export interface VisitorMeResponse {
   isAdmin: boolean;
   allowSimTime: boolean;
   holiday: VisitorHolidayInfo;
+  voiceCapsule: VisitorVoiceCapsuleState;
 }
 
 export interface AnnualGiftClaimRequest {
@@ -241,7 +247,8 @@ export type SseEventName =
   | 'ornament:created'
   | 'ornament:deleted'
   | 'letter:created'
-  | 'letter:deleted';
+  | 'letter:deleted'
+  | 'voice:updated';
 
 export type SseEventPayload =
   | {
@@ -261,6 +268,9 @@ export type SseEventPayload =
   | {
       type: 'letter:deleted';
       count: number;
+    }
+  | {
+      type: 'voice:updated';
     };
 
 export interface AuthStatusResponse {

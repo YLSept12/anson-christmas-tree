@@ -409,12 +409,14 @@ let p03Shots: ReturnType<typeof createShotDir> | null = null;
 let t2Shots: ReturnType<typeof createShotDir> | null = null;
 let t5Shots: ReturnType<typeof createShotDir> | null = null;
 let t8Shots: ReturnType<typeof createShotDir> | null = null;
+let t9Shots: ReturnType<typeof createShotDir> | null = null;
 
 test.beforeAll(async () => {
   p03Shots = createShotDir('v2-p03');
   t2Shots = createShotDir('v2-t2');
   t5Shots = KEEP_TEST_SHOTS ? createShotDir('v2-t5') : null;
   t8Shots = KEEP_TEST_SHOTS ? createShotDir('v2-t8') : null;
+  t9Shots = KEEP_TEST_SHOTS ? createShotDir('v2-t9') : null;
   server = await startV2Server();
 });
 
@@ -438,6 +440,10 @@ test.afterAll(async () => {
   if (t8Shots) {
     t8Shots.cleanup();
     t8Shots = null;
+  }
+  if (t9Shots) {
+    t9Shots.cleanup();
+    t9Shots = null;
   }
 });
 
@@ -2832,4 +2838,380 @@ test('T8 marshmallow roast drag flow, off-fire stop, eat feedback & photo mode g
   } finally {
     await ctx.close();
   }
+});
+
+function buildVoiceWavBytes(durationSec: number, sampleRate = 8000): Uint8Array {
+  const numSamples = Math.round(durationSec * sampleRate);
+  const dataSize = numSamples * 2;
+  const buf = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buf);
+  const bytes = new Uint8Array(buf);
+  const writeStr = (off: number, s: string) => {
+    for (let i = 0; i < s.length; i++) bytes[off + i] = s.charCodeAt(i);
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, dataSize, true);
+  for (let i = 0; i < numSamples; i++) {
+    const sample = Math.round(Math.sin((2 * Math.PI * 440 * i) / sampleRate) * 4500);
+    view.setInt16(44 + i * 2, sample, true);
+  }
+  return bytes;
+}
+
+test('T9 voice capsule 3D tape deck gating, letter unlock, mini player, mute/photo guards & SSE delete', async ({
+  browser,
+}) => {
+  test.setTimeout(process.env.CI ? 180_000 : 120_000);
+  const voiceServer = await startV2Server({ ALLOW_SIM_TIME: '1' });
+
+  // Helper admin session for uploading and deleting voice capsules
+  const adminCookies = new Map<string, string>();
+  const saveAdminCookies = (res: Response) => {
+    for (const entry of res.headers.getSetCookie()) {
+      const pair = entry.split(';')[0] ?? '';
+      const eq = pair.indexOf('=');
+      if (eq > 0) adminCookies.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim());
+    }
+  };
+  const adminCookieHeader = () =>
+    [...adminCookies.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+
+  const setupRes = await fetch(`${voiceServer.baseUrl}/api/auth/setup`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: voiceServer.baseUrl },
+    body: JSON.stringify({ password: 'VoiceSceneAdmin!2026' }),
+  });
+  expect(setupRes.status).toBe(201);
+  saveAdminCookies(setupRes);
+
+  const uploadVoice = async (triggerMode: 'after_letter' | 'always', title = '树主的冬夜留言') => {
+    const form = new FormData();
+    form.append(
+      'audio',
+      new Blob([buildVoiceWavBytes(1.5)], { type: 'audio/wav' }),
+      'winter-voice.wav',
+    );
+    form.append('title', title);
+    form.append('triggerMode', triggerMode);
+    form.append('enabled', 'true');
+    const res = await fetch(`${voiceServer.baseUrl}/api/admin/voice`, {
+      method: 'POST',
+      headers: { Origin: voiceServer.baseUrl, Cookie: adminCookieHeader() },
+      body: form,
+    });
+    expect(res.status).toBe(201);
+  };
+
+  await uploadVoice('after_letter', '给你的冬夜留言');
+
+  const ctx = await browser.newContext({
+    viewport: { width: 360, height: 640 },
+    deviceScaleFactor: 1,
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await ctx.newPage();
+
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const externalRequests: string[] = [];
+  const blobRequests: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('request', (req) => {
+    const url = req.url();
+    if (url.startsWith('blob:')) blobRequests.push(url);
+    else if (!url.startsWith(voiceServer.baseUrl) && !url.startsWith('data:')) {
+      externalRequests.push(url);
+    }
+  });
+
+  type VoiceSnap = {
+    voiceCapsuleVisible: boolean;
+    voiceCapsuleUnlocked: boolean;
+    voiceCapsulePlaying: boolean;
+  };
+
+  const readVoiceSnap = async () =>
+    page.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: { scene?: { getDebugSnapshot?: () => VoiceSnap } | null };
+      };
+      return w.__xtree?.scene?.getDebugSnapshot?.() ?? null;
+    });
+
+  try {
+    const qualityParam = KEEP_TEST_SHOTS ? '' : '&quality=saver';
+    const mePromise = page.waitForResponse((r) => r.url().endsWith('/api/me'));
+    await page.goto(`${voiceServer.baseUrl}/?simTime=2026-12-24T21:00:00+08:00${qualityParam}`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30_000,
+    });
+    const meRaw = await (await mePromise).text();
+    expect(meRaw).not.toContain('.wav');
+    const meJson = JSON.parse(meRaw) as {
+      voiceCapsule: {
+        available: boolean;
+        locked: boolean;
+        triggerMode: string | null;
+        title: string | null;
+      };
+    };
+    expect(meJson.voiceCapsule.available).toBe(false);
+    expect(meJson.voiceCapsule.locked).toBe(true);
+    expect(meJson.voiceCapsule.triggerMode).toBe('after_letter');
+    expect(meJson.voiceCapsule.title).toBeNull();
+
+    await waitSceneReady(page);
+    await page.locator('#enterBtn').click();
+    await expect(page.locator('#topbar')).toBeVisible();
+
+    await expect
+      .poll(async () => readVoiceSnap(), { timeout: 15_000 })
+      .toMatchObject({
+        voiceCapsuleVisible: true,
+        voiceCapsuleUnlocked: false,
+        voiceCapsulePlaying: false,
+      });
+
+    // 1. Tap locked 3D cassette deck -> shows gentle unlock toast, does not open player, stream returns 403
+    const voiceViews: ViewCandidate[] = [
+      { az: -1.15, pol: 1.32, dist: 12.2 },
+      { az: -1.35, pol: 1.28, dist: 11.4 },
+      { az: -0.88, pol: 1.34, dist: 13.0 },
+      { az: 0.5, pol: 1.34, dist: 15.8 },
+    ];
+    const deckPt = await findPickPoint(page, ['voice-capsule'], voiceViews, {
+      step: 6,
+      yMin: 80,
+      yMax: 520,
+    });
+    await lockOrbitView(page, deckPt.view);
+    await page.mouse.click(deckPt.x, deckPt.y);
+
+    await expect(page.locator('.toast')).toContainText('投一封信', { timeout: 10_000 });
+    await expect(page.locator('#voicePlayer')).toHaveCount(0);
+
+    const lockedRes = await ctx.request.get(`${voiceServer.baseUrl}/api/voice/stream`);
+    const lockedBody = (await lockedRes.json()) as { code?: string };
+    expect({ status: lockedRes.status(), code: lockedBody.code ?? null }).toEqual({
+      status: 403,
+      code: 'VOICE_LOCKED',
+    });
+
+    // 2. Post a letter via mailbox sheet -> unlocks cassette deck immediately without page reload
+    await page.locator('#letterBtn').click();
+    await expect(page.locator('#letterInput')).toBeVisible();
+    await page.locator('#letterInput').fill('愿冬夜温暖常伴。');
+    await page.locator('#letterSubmitBtn').click();
+    await expect(page.locator('#letterPanel')).toHaveCount(0, { timeout: 15_000 });
+
+    await expect
+      .poll(async () => readVoiceSnap(), { timeout: 15_000 })
+      .toMatchObject({
+        voiceCapsuleVisible: true,
+        voiceCapsuleUnlocked: true,
+      });
+
+    // 3. Tap unlocked 3D cassette deck -> opens #voicePlayer, verifies 200/206 Range + no-store
+    await lockOrbitView(page, deckPt.view);
+    await page.mouse.click(deckPt.x, deckPt.y);
+    await expect(page.locator('#voicePlayer')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('#voicePlayerTitle')).toContainText('给你的冬夜留言');
+
+    const streamCheck = await page.evaluate(async () => {
+      const fullRes = await fetch('/api/voice/stream', { credentials: 'same-origin' });
+      const rangeRes = await fetch('/api/voice/stream', {
+        credentials: 'same-origin',
+        headers: { Range: 'bytes=0-15' },
+      });
+      return {
+        fullStatus: fullRes.status,
+        rangeStatus: rangeRes.status,
+        cacheControl: fullRes.headers.get('cache-control') ?? '',
+        acceptRanges: fullRes.headers.get('accept-ranges') ?? '',
+      };
+    });
+    expect(streamCheck.fullStatus).toBe(200);
+    expect(streamCheck.rangeStatus).toBe(206);
+    expect(streamCheck.cacheControl).toContain('no-store');
+    expect(streamCheck.acceptRanges).toBe('bytes');
+
+    // Touch targets >= 44x44 and 0 horizontal overflow on 360x640
+    const playBox = await page.locator('#voicePlayToggleBtn').boundingBox();
+    const closeBox = await page.locator('#voiceCloseBtn').boundingBox();
+    expect(playBox?.width ?? 0).toBeGreaterThanOrEqual(44);
+    expect(playBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+    expect(closeBox?.width ?? 0).toBeGreaterThanOrEqual(44);
+    expect(closeBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+
+    if (KEEP_TEST_SHOTS && t9Shots) {
+      await page.waitForFunction(
+        () => {
+          const el = document.getElementById('voicePlayer');
+          return Boolean(el && Number.parseFloat(getComputedStyle(el).opacity) > 0.98);
+        },
+        { timeout: 10_000 },
+      );
+      await page.screenshot({
+        path: path.join(t9Shots.dir, 'voice-player-360x640.png'),
+        fullPage: false,
+      });
+    }
+
+    // 4. Global mute via #musicBtn pauses voice & blocks playback while muted
+    const musicMutedBefore = await page.evaluate(() => {
+      const w = window as unknown as { __xtree?: { music?: { muted: boolean } } };
+      return Boolean(w.__xtree?.music?.muted);
+    });
+    if (!musicMutedBefore) {
+      await page.locator('#musicBtn').click();
+    }
+    await expect
+      .poll(async () => (await readVoiceSnap())?.voiceCapsulePlaying ?? true, { timeout: 10_000 })
+      .toBe(false);
+    await page.locator('#voicePlayToggleBtn').click();
+    await expect(page.locator('.toast')).toContainText('当前已静音', { timeout: 10_000 });
+    expect((await readVoiceSnap())?.voiceCapsulePlaying).toBe(false);
+    await page.locator('#musicBtn').click();
+
+    // 5. Photo mode automatically collapses #voicePlayer
+    await page.locator('#arrangeBtn').click();
+    await expect(page.locator('#savePhotoBtn')).toBeVisible({ timeout: 10_000 });
+    await page.locator('#savePhotoBtn').click();
+    await expect(page.locator('#photoModeBar')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#voicePlayer')).toHaveCount(0);
+    await page.locator('#photoExitBtn').click();
+    await expect(page.locator('#photoModeBar')).toBeHidden({ timeout: 10_000 });
+
+    // 6. Admin deletes voice -> SSE pushes hide to 3D cassette deck & stream returns 404
+    const delRes = await fetch(`${voiceServer.baseUrl}/api/admin/voice`, {
+      method: 'DELETE',
+      headers: { Origin: voiceServer.baseUrl, Cookie: adminCookieHeader() },
+    });
+    expect(delRes.status).toBe(200);
+
+    await expect
+      .poll(async () => readVoiceSnap(), { timeout: 15_000 })
+      .toMatchObject({
+        voiceCapsuleVisible: false,
+        voiceCapsuleUnlocked: false,
+        voiceCapsulePlaying: false,
+      });
+
+    const deletedRes = await ctx.request.get(`${voiceServer.baseUrl}/api/voice/stream`);
+    expect(deletedRes.status()).toBe(404);
+
+    expect(blobRequests).toEqual([]);
+    expect(externalRequests).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await ctx.close();
+  }
+
+  // Desktop close-up verification screenshot when KEEP_TEST_SHOTS=1
+  if (KEEP_TEST_SHOTS && t9Shots) {
+    await uploadVoice('always', '树主的冬夜留言');
+    const deskCtx = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      deviceScaleFactor: 1,
+    });
+    const deskPage = await deskCtx.newPage();
+    try {
+      await deskPage.goto(`${voiceServer.baseUrl}/?simTime=2026-12-24T21:00:00+08:00`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 30_000,
+      });
+      await waitSceneReady(deskPage, true);
+      await deskPage.locator('#enterBtn').click();
+      await expect(deskPage.locator('#topbar')).toBeVisible();
+      await expect
+        .poll(
+          () =>
+            deskPage.evaluate(() => {
+              const w = window as unknown as {
+                __xtree?: {
+                  scene?: {
+                    getDebugSnapshot?: () => {
+                      voiceCapsuleVisible: boolean;
+                      voiceCapsuleUnlocked: boolean;
+                    };
+                  } | null;
+                };
+              };
+              return w.__xtree?.scene?.getDebugSnapshot?.() ?? null;
+            }),
+          { timeout: 15_000 },
+        )
+        .toMatchObject({ voiceCapsuleVisible: true, voiceCapsuleUnlocked: true });
+
+      await deskPage.keyboard.press('h');
+      await expect(deskPage.locator('#cleanExit')).toBeVisible();
+      await deskPage.evaluate(async () => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: {
+              setAutoRotate: (on: boolean) => void;
+              orbit: {
+                azimuth: number;
+                tAz: number;
+                polar: number;
+                tPol: number;
+                dist: number;
+                tDist: number;
+              };
+              viewTargetY: number;
+              tViewTargetY: number;
+            } | null;
+          };
+        };
+        const sc = w.__xtree?.scene;
+        if (!sc) return;
+        const apply = () => {
+          sc.setAutoRotate(false);
+          // Frame mailbox (-3.0, -0.6) and glowing retro cassette deck (-2.6, -0.9) unobstructed from front-left
+          sc.orbit.azimuth = -0.78;
+          sc.orbit.tAz = -0.78;
+          sc.orbit.polar = 1.24;
+          sc.orbit.tPol = 1.24;
+          sc.orbit.dist = 6.2;
+          sc.orbit.tDist = 6.2;
+          sc.viewTargetY = 0.65;
+          sc.tViewTargetY = 0.65;
+        };
+        for (let i = 0; i < 8; i++) {
+          apply();
+          await new Promise<void>((r) => requestAnimationFrame(() => r()));
+        }
+        apply();
+      });
+      await deskPage.screenshot({
+        path: path.join(t9Shots.dir, 'voice-closeup-night-1280x800.png'),
+        fullPage: false,
+      });
+      await deskPage.keyboard.press('h');
+    } finally {
+      await deskCtx.close();
+    }
+  }
+
+  await voiceServer.stop();
 });

@@ -15,6 +15,7 @@ import {
   cleanMode,
   clearAutoRotateTimer,
   closeSheet,
+  closeVoicePlayer,
   entered,
   exitPhotoMode,
   findEgg,
@@ -22,6 +23,7 @@ import {
   getEffectiveHolidayContext,
   isCabinFocusing,
   openSheet,
+  openVoicePlayer,
   ornamentsMap,
   photoMode,
   placement,
@@ -38,6 +40,7 @@ import {
   unlockHolidayStamp,
   updateRoastPointer,
   visitorMe,
+  voicePlayerOpen,
 } from './store.js';
 
 export function formatBeijingTime(iso: string): string {
@@ -201,6 +204,21 @@ export function attachSceneInteractions(
         scene.mailboxCelebrate();
         openSheet('letter');
         break;
+      case 'voice-capsule': {
+        const vc = visitorMe.value?.voiceCapsule;
+        if (!vc || (!vc.available && !vc.locked)) break;
+        if (vc.locked) {
+          if (vc.triggerMode === 'after_letter') {
+            showToast('往信箱投一封信后，磁带机就会为你轻轻转起', 3200);
+          } else if (vc.triggerMode === 'christmas_only') {
+            showToast('这盘冬夜磁带将在 12 月 24–25 日自动解锁', 3200);
+          }
+          uiTick(76, 0.08);
+          break;
+        }
+        openVoicePlayer();
+        break;
+      }
       case 'cabin-door':
         scene.triggerCabinDoorFeedback();
         music.playDoorKnock();
@@ -457,6 +475,11 @@ export function attachSceneInteractions(
       if (k === 'escape' && roastStage.value !== 'idle') {
         e.preventDefault();
         cancelRoast();
+        return;
+      }
+      if (k === 'escape' && voicePlayerOpen.value) {
+        e.preventDefault();
+        closeVoicePlayer();
         return;
       }
       if (k === 'escape' && (activeSheet.value !== null || isCabinFocusing())) {

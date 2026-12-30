@@ -25,14 +25,14 @@ v2 在**完整保留 v1 全部功能、3D 画面、13 个彩蛋、4 套主题与
 | 音频 | 原生 WebAudio 程序化合成 | 保留原 BGM、隐藏八音盒与交互音效，补齐统一音量总线、后台切回防暴音与生命周期管理 |
 | 资产管线 | Blender 5.2 无头脚本（资产即代码）+ 经核验 CC0 模型 + ProcThreeTree 离线雪松 | 全部 5 个运行时 3D 包（`t7-sculpted.glb`、`clearing-props.glb`、`winter-spruces.glb`、`steam-train.glb`、`sleigh.glb`）统一经 `gltf-transform` **Meshopt**（`FILTER` 模式）无损压缩；**不做 KTX2**；Meshopt WASM 随产物自托管（CSP 显式允许 `'wasm-unsafe-eval'`）；中英文字体采用 Fontsource `unicode-range` 分片自托管（`Noto Serif SC` 400/600 两档字重 + 英文字体独立 `fonts-en.css`） |
 | 后端框架 | Node 24 LTS + Hono + Zod | 照片上传改为 `multipart/form-data`；延续既有二进制魔数校验（JPEG/PNG/WebP）、HMAC 令牌、常量时间比较、严格 CSP、写接口 CSRF 校验、CSV 公式注入防护与分级限流 |
-| 数据存储 | SQLite（WAL）+ `better-sqlite3` + Drizzle | schema 即类型 + 编号迁移；封装 `db` 仓储接口（待 `node:sqlite` 稳定后可零痛切换）；挂饰配额采用 `IMMEDIATE` 事务原子检查写入；照片文件仍存 `DATA_DIR/photos/`；题库与小屋密码哈希等可编辑配置落入 `DATA_DIR`（SQLite `settings` 表） |
+| 数据存储 | SQLite（WAL）+ `better-sqlite3` + Drizzle | schema 即类型 + 编号迁移；封装 `db` 仓储接口（待 `node:sqlite` 稳定后可零痛切换）；挂饰配额采用 `IMMEDIATE` 事务原子检查写入；照片与树主语音文件分别隔离存于 `DATA_DIR/photos/` 与 `DATA_DIR/voices/`（绝不入静态目录）；题库与小屋密码哈希等可编辑配置落入 `DATA_DIR`（SQLite `settings` 表） |
 | 实时同步 | SSE 推送增量事件（`/api/events`） | 25s 心跳、单 IP（6）/ 全局（200）并发连接上限、断线重连与 `visibilitychange` 回前台拉全量快照、`SIGTERM` 主动关闭连接；GET 保留 `ETag`；SSE 异常自动降级 15s 轮询；Caddy 对 SSE 路由关闭压缩缓冲并设 `flush_interval -1` |
 | 管理员认证 | **Passkey 主力** + **主密码兜底** + **SSH `admin:reset`** | 首次启动一步设置 ≥8 位主密码即可进入管理台；支持绑定手机 + 电脑多把 Passkey 无密码一键登录；微信内置浏览器等不支持 WebAuthn 环境自动折叠 Passkey、直出主密码表单；密码哈希采用 Node 24 原生 `crypto.scrypt` 并严格限流（5 次/15 分钟）；session 使用 `HttpOnly + Secure + SameSite=Strict` Cookie、登录自动清理过期会话并校验 `Origin`/`Sec-Fetch-Site`；服务端提供 `admin:reset` CLI 命令作 SSH 终极兜底 |
 | 访客身份 | 服务端签发 `HttpOnly` 设备 Cookie | 设 `SameSite=Lax`（兼容微信聊天跳转首跳携带 Cookie）；装饰/信件配额与答题通过令牌绑定其上，替代客户端自造 `deviceId`；通过轻量接口回显 `{ canDecorate, maxTier, remainingQuota }`，绝不向前端暴露原始 `deviceId` |
 | 质量与测试 | Vitest + Playwright + Biome + `tsc --noEmit` | Vitest 覆盖领域单测与 Hono `app.request()` 路由集成；Playwright 覆盖 `360×640 / 390×844 / 430×932 / 1280×800` 跨平台结构化视觉基线、首屏网络预算门禁、13/13 彩蛋、4 项微交互、CDP 虚拟 Passkey 与移动触控仿真 |
 | CI/CD | GitHub Actions | `verify (typecheck / Biome / Vitest / build) → 4 路并行 E2E 矩阵（admin / ui / scene / interactions，含 Playwright 缓存） → 构建镜像推 GHCR`；生产服务器仅执行 `docker compose pull && docker compose up -d` |
 | 部署架构 | 单台小 VPS + Docker Compose（`caddy` + `app`） | `caddy` 负责自动 HTTPS、`encode zstd gzip`（排除 SSE）、清洗伪造 `X-Forwarded-For`，并配 healthcheck、`init: true`、`stop_grace_period`、日志轮转与资源限额；`app` 基于 `node:24-slim`（Debian glibc，避免 native addon 在 Alpine 下编译问题），配 healthcheck、`init: true`、`stop_grace_period`、日志轮转与 CPU/内存上限；密钥走 `.env`，应用侧设 `TRUST_PROXY=1` |
-| 备份与迁移 | 每晚 `sqlite3 .backup` / `VACUUM INTO` + `photos/` 归档上传对象存储 | 可选 Litestream 持续流式备份；阶段 4 提供幂等 `JSON → SQLite` 迁移脚本，无损承接 v1 线上装饰、信件、相片与题库 |
+| 备份与迁移 | 每晚 `sqlite3 .backup` / `VACUUM INTO` + `photos/` 与 `voices/` 归档上传对象存储 | 可选 Litestream 持续流式备份；阶段 4 提供幂等 `JSON → SQLite` 迁移脚本，无损承接 v1 线上装饰、信件、相片与题库 |
 
 ---
 
@@ -55,7 +55,8 @@ anson-christmas-tree/
 │           ├── holiday.ts      # 12/24–25 圣诞限定礼盒祝福池与限定印章定义
 │           ├── weather.ts      # 零外链 5 种日常冬日天气与统一风场纯算法
 │           ├── train.ts        # 绕树蒸汽小火车闭环轨道净空、节律与冷却防抖纯算法
-│           └── campfire.ts     # 雪地篝火坐标、火候梯度与烤棉花糖色彩/状态纯算法
+│           ├── campfire.ts     # 雪地篝火坐标、火候梯度与烤棉花糖色彩/状态纯算法
+│           └── voice.ts        # 树主语音胶囊常量、解锁模式、布局坐标与 Zod 契约
 ├── apps/
 │   ├── server/                 # Node 24 + Hono + SQLite 单体后端
 │   │   └── src/
@@ -121,14 +122,16 @@ anson-christmas-tree/
 | 题库门槛 | `GET /api/quiz`、`POST /api/quiz/submit` | 永不下发答案；通过后绑定到 HttpOnly 设备 Cookie |
 | 信箱与小屋 | `GET /api/letters`、`POST /api/letters`、`POST /api/cabin/letters` | 公开 GET 仅返回计数；小屋接口校验 6 位密码哈希后返回信件 |
 | 圣诞限定 | `POST /api/holiday/gift/claim` | 12/25 圣诞日树下年度限定礼盒领取（服务端权威日期校验 + SQLite `UNIQUE(device_hash, year)` 原子防重领；仅管理员/非生产允许只读预览不落库） |
+| 语音胶囊 | `GET\|HEAD /api/voice/stream` | 门禁流式播放树主语音留言（服务端校验启停与触发条件，支持 HTTP `Range` 206，`private, no-store`，绝不暴露磁盘路径） |
 | 管理员认证 | `GET /api/auth/status`、`POST /api/auth/setup`、`POST /api/auth/passkey/*`、`POST /api/auth/login`、`POST /api/auth/logout` | 一步初始化、Passkey 注册/登录、主密码兜底、`HttpOnly` session Cookie |
-| 管理端数据 | `GET /api/admin/ornaments`、`DELETE /api/admin/ornaments/:id`、`GET /api/admin/letters`、`DELETE /api/admin/letters/:id`、`GET /api/admin/export`、`GET\|PUT /api/admin/quiz`、`GET\|PUT /api/admin/cabin` | 全量受管理员 session 保护；删除相片装饰同步清理磁盘文件；题库与小屋密码修改即时生效 |
+| 管理端数据 | `GET /api/admin/ornaments`、`DELETE /api/admin/ornaments/:id`、`GET /api/admin/letters`、`DELETE /api/admin/letters/:id`、`GET /api/admin/export`、`GET\|PUT /api/admin/quiz`、`GET\|PUT /api/admin/cabin`、`GET\|POST\|PATCH\|DELETE /api/admin/voice`、`GET\|HEAD /api/admin/voice/stream` | 全量受管理员 session 保护；删除相片装饰或语音胶囊同步清理磁盘文件；语音上传在服务端通过纯 TS 解析器强制校验真实时长 `≤ 30s`；题库与小屋密码修改即时生效 |
 
 ### 5.2 SQLite 核心表结构（Drizzle Schema）
 
 - `ornaments`：`id` (PK), `device_hash`, `type`, `color`, `name`, `anonymous`, `height`, `angle`, `photo_file`, `holiday_year`, `created_at`
 - `annual_gift_claims`：`id` (PK), `device_hash`, `year`, `reward_id`, `claimed_at`（联合唯一索引 `UNIQUE(device_hash, year)`）
 - `letters`：`id` (PK), `device_hash`, `content`, `name`, `anonymous`, `created_at`
+- `voice_capsules`：`id` (PK), `title`, `file_name`, `mime_type`, `size_bytes`, `duration_ms`, `enabled`, `trigger_mode`, `created_at`, `updated_at`
 - `settings`：`key` (PK, 如 `quiz_config` / `cabin_password_hash` / `quiz_secret`), `value_json`, `updated_at`
 - `admin_credentials`：单管理员账号主记录（`scrypt` 密码哈希、初始化状态）
 - `admin_passkeys`：`credential_id` (PK), `public_key`, `counter`, `transports`, `label`, `created_at`

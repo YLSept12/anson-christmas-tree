@@ -6,14 +6,18 @@ import {
   type AdminPasskeyInfo,
   type AdminQuizResponse,
   type AdminSetupResponse,
+  type AdminVoicePatchRequest,
+  type AdminVoiceResponse,
   type AuthStatusResponse,
   type QuizConfig,
+  type VoiceTriggerMode,
   adminCabinResponseSchema,
   adminLettersResponseSchema,
   adminOrnamentsResponseSchema,
   adminPasskeyInfoSchema,
   adminQuizResponseSchema,
   adminSetupResponseSchema,
+  adminVoiceResponseSchema,
   authStatusResponseSchema,
 } from '@anson-tree/shared';
 import type {
@@ -356,4 +360,66 @@ export async function saveAdminCabin(password: string): Promise<AdminCabinRespon
   if (!res.ok) return readError(res, '保存小屋密码失败');
   const parsed = cabinPutResponseSchema.parse(await res.json());
   return { configured: parsed.configured };
+}
+
+export async function fetchAdminVoice(signal?: AbortSignal): Promise<AdminVoiceResponse> {
+  const res = await fetch('/api/admin/voice', {
+    method: 'GET',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: { Accept: 'application/json' },
+    ...(signal ? { signal } : {}),
+  });
+  if (!res.ok) return readError(res, '获取语音胶囊失败');
+  return adminVoiceResponseSchema.parse(await res.json());
+}
+
+export async function uploadAdminVoice(input: {
+  readonly audio: Blob;
+  readonly filename: string;
+  readonly title?: string | undefined;
+  readonly enabled?: boolean | undefined;
+  readonly triggerMode?: VoiceTriggerMode | undefined;
+}): Promise<AdminVoiceResponse> {
+  const form = new FormData();
+  form.append('audio', input.audio, input.filename);
+  const trimmedTitle = input.title?.trim();
+  if (trimmedTitle) {
+    form.append('title', trimmedTitle);
+  }
+  if (input.enabled !== undefined) {
+    form.append('enabled', String(input.enabled));
+  }
+  if (input.triggerMode !== undefined) {
+    form.append('triggerMode', input.triggerMode);
+  }
+  const res = await fetch('/api/admin/voice', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { Accept: 'application/json' },
+    body: form,
+  });
+  if (!res.ok) return readError(res, '上传语音失败');
+  return adminVoiceResponseSchema.parse(await res.json());
+}
+
+export async function patchAdminVoice(patch: AdminVoicePatchRequest): Promise<AdminVoiceResponse> {
+  const res = await fetch('/api/admin/voice', {
+    method: 'PATCH',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) return readError(res, '更新语音设置失败');
+  return adminVoiceResponseSchema.parse(await res.json());
+}
+
+export async function deleteAdminVoice(): Promise<void> {
+  const res = await fetch('/api/admin/voice', {
+    method: 'DELETE',
+    credentials: 'same-origin',
+    headers: { Accept: 'application/json' },
+  });
+  if (!res.ok) return readError(res, '删除语音失败');
+  okResponseSchema.parse(await res.json());
 }

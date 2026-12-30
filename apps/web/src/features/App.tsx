@@ -11,6 +11,7 @@ import { PhotoModeOverlay } from './PhotoModeOverlay.js';
 import { PhotoSavePopup } from './PhotoSavePopup.js';
 import { QuizSheet } from './QuizSheet.js';
 import { RoastOverlay } from './RoastOverlay.js';
+import { VoicePlayerOverlay } from './VoicePlayerOverlay.js';
 
 interface AppProps {
   readonly onEnter: () => void;
@@ -24,6 +25,7 @@ export function App({ onEnter, onShakeEgg }: AppProps) {
       <HudOverlay onShakeEgg={onShakeEgg} />
       <PhotoModeOverlay />
       <RoastOverlay />
+      <VoicePlayerOverlay />
       <ArrangeDrawer />
       <QuizSheet />
       <DecorateSheet />

@@ -560,6 +560,15 @@ class ChristmasSceneFacade implements SceneFacade {
     this.inner.setCampfireHolidayCup(visible);
   }
 
+  setVoiceCapsuleState(state: {
+    readonly visible: boolean;
+    readonly unlocked: boolean;
+    readonly playing: boolean;
+  }): void {
+    if (this.disposed) return;
+    this.inner.setVoiceCapsuleState(state);
+  }
+
   triggerChimneyEmbers(): boolean {
     if (this.disposed) return false;
     return this.inner.triggerChimneyEmbers();
@@ -665,6 +674,9 @@ class ChristmasSceneFacade implements SceneFacade {
       roastStage: this.inner.roastStage ?? 'idle',
       roastDoneness: this.inner.roastDoneness ?? 0,
       roastSmoking: Boolean(this.inner.roastSmoking),
+      voiceCapsuleVisible: Boolean(this.inner.voiceCapsuleState?.visible),
+      voiceCapsuleUnlocked: Boolean(this.inner.voiceCapsuleState?.unlocked),
+      voiceCapsulePlaying: Boolean(this.inner.voiceCapsuleState?.playing),
       shootingBounds,
     };
   }
