@@ -1468,70 +1468,652 @@ body.toasting #hint {
   font-weight: 400;
 }
 
+/* ---------- antique hardcover leather egg book (雪夜异闻录) ---------- */
+.antique-book {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 44;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  max-width: none;
+  background: transparent;
+  color: inherit;
+  width: min(352px, calc(100vw - 8px));
+  height: min(92dvh, 608px);
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+  animation: bookOpen 0.28s var(--ease-out);
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.82), 0 8px 24px rgba(0, 0, 0, 0.56);
+}
+
+.antique-book.is-spread {
+  width: min(92vw, 900px);
+  height: min(84dvh, 610px);
+}
+
+@keyframes bookOpen {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 10px)) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+/* Thin deep pine-green calfskin leather cover peeking around the paper block */
+.book-cover {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 7px 7px 9px 10px;
+  border-radius: 10px;
+  background-color: #16241d;
+  background-image: linear-gradient(155deg, rgba(16, 32, 24, 0.42), rgba(10, 18, 14, 0.62)),
+    url("/assets/book/leather-cover.webp");
+  background-size: cover, 240px 240px;
+  border: 1.5px solid rgba(196, 158, 92, 0.62);
+  box-shadow: inset 0 0 0 2.5px rgba(10, 18, 14, 0.82), inset 0 0 0 3.5px rgba(196, 158, 92, 0.34),
+    inset 0 1px 0 rgba(255, 232, 184, 0.22);
+}
+
+.antique-book.is-spread .book-cover {
+  padding: 9px 11px 11px;
+}
+
+/* Four engraved antique brass corner clasps */
+.book-brass-corner {
+  position: absolute;
+  width: 30px;
+  height: 30px;
+  pointer-events: none;
+  z-index: 8;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65));
+}
+
+.book-brass-corner .corner-outer {
+  stroke: #cfa55b;
+  stroke-width: 2.1;
+}
+
+.book-brass-corner .corner-inner {
+  stroke: rgba(232, 196, 126, 0.72);
+  stroke-width: 1;
+}
+
+.book-brass-corner .corner-rivet {
+  fill: #e8c47e;
+  stroke: #6e4e1c;
+  stroke-width: 0.6;
+}
+
+.book-brass-corner.is-tl {
+  top: 2px;
+  left: 2px;
+}
+
+.book-brass-corner.is-tr {
+  top: 2px;
+  right: 2px;
+  transform: scaleX(-1);
+}
+
+.book-brass-corner.is-bl {
+  bottom: 2px;
+  left: 2px;
+  transform: scaleY(-1);
+}
+
+.book-brass-corner.is-br {
+  bottom: 2px;
+  right: 2px;
+  transform: scale(-1, -1);
+}
+
+/* Restrained bronze clasp close button (44x44 hitbox, dainty 28x28 visual medallion) */
+.book-close-btn {
+  appearance: none;
+  cursor: pointer;
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 12;
+}
+
+.book-close-medallion {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 35% 30%, #44311c, #1f1710);
+  border: 1.25px solid rgba(214, 174, 102, 0.78);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 232, 180, 0.28);
+  color: #ebd09b;
+  transition: transform 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.book-close-medallion .ic {
+  width: 14px;
+  height: 14px;
+}
+
+.book-close-btn:hover .book-close-medallion {
+  border-color: #f3dca8;
+  transform: scale(1.06);
+}
+
+.book-close-btn:focus-visible {
+  outline: 2px solid #dfba6a;
+  outline-offset: -3px;
+  border-radius: 50%;
+}
+
+/* Multi-layered stacked paper page edges (书口厚叠纸缘) */
+.book-pages-block {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  padding: 2px 5px 6px 2px;
+  border-radius: 3px 4px 5px 3px;
+  background: linear-gradient(
+      90deg,
+      #8b7250 0px,
+      #b79f79 2px,
+      transparent 2px,
+      transparent calc(100% - 5px),
+      #ab916a calc(100% - 5px),
+      #dfcfae calc(100% - 4px),
+      #b39870 calc(100% - 3px),
+      #e2d2b2 calc(100% - 2px),
+      #a98d64 calc(100% - 1px),
+      #cdb993 100%
+    ), repeating-linear-gradient(180deg, #e1d2b4 0px, #e1d2b4 1px, #b49a73 1px, #b49a73 2px);
+  box-shadow: 0 5px 14px rgba(0, 0, 0, 0.52);
+}
+
+.antique-book.is-spread .book-pages-block {
+  padding: 2px 6px 6px 6px;
+  border-radius: 4px 4px 5px 5px;
+  background: linear-gradient(
+      90deg,
+      #cdb993 0px,
+      #a98d64 1px,
+      #e2d2b2 2px,
+      #b39870 3px,
+      #dfcfae 4px,
+      #ab916a 5px,
+      transparent 6px,
+      transparent calc(100% - 6px),
+      #ab916a calc(100% - 5px),
+      #dfcfae calc(100% - 4px),
+      #b39870 calc(100% - 3px),
+      #e2d2b2 calc(100% - 2px),
+      #a98d64 calc(100% - 1px),
+      #cdb993 100%
+    ), repeating-linear-gradient(180deg, #e1d2b4 0px, #e1d2b4 1px, #b49a73 1px, #b49a73 2px);
+}
+
+/* Woven crimson silk swallowtail ribbon bookmark */
+.book-ribbon {
+  position: absolute;
+  top: -8px;
+  right: 68px;
+  width: 24px;
+  height: 54px;
+  z-index: 6;
+  pointer-events: none;
+  background: repeating-linear-gradient(0deg, rgba(255, 220, 220, 0.08) 0 1px, transparent 1px 3px),
+    linear-gradient(90deg, #581218 0%, #8e1f28 32%, #a62932 54%, #6a161d 84%, #490d12 100%);
+  filter: drop-shadow(0 4px 5px rgba(24, 10, 6, 0.48));
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%);
+}
+
+.antique-book.is-spread .book-ribbon {
+  right: auto;
+  left: 50%;
+  transform: translateX(-50%);
+  top: -9px;
+  width: 14px;
+  height: 44px;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%);
+}
+
+.book-ribbon-tail {
+  position: absolute;
+  left: 50%;
+  bottom: -10px;
+  transform: translateX(-50%);
+  width: 16px;
+  height: 22px;
+  z-index: 7;
+  pointer-events: none;
+  background: repeating-linear-gradient(0deg, rgba(255, 220, 220, 0.08) 0 1px, transparent 1px 3px),
+    linear-gradient(90deg, #521016 0%, #8e1f28 45%, #581218 100%);
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.55));
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 74%, 0 100%);
+}
+
+/* Pure parchment viewport containing both the leaves and ink-printed footer navigation */
+.book-viewport {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 2px;
+  perspective: 1200px;
+  touch-action: pan-y;
+  background-color: #eadcc0;
+  background-image: url("/assets/book/parchment-page.webp");
+  background-size: cover;
+  background-position: center;
+  box-shadow: inset 0 0 0 1px rgba(108, 78, 42, 0.36);
+}
+
+.book-stage {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  transform-style: preserve-3d;
+}
+
+.book-stage.is-turn-next {
+  transform-origin: left center;
+  animation: bookTurnNext3d 0.28s cubic-bezier(0.22, 0.82, 0.34, 1);
+}
+
+.book-stage.is-turn-prev {
+  transform-origin: right center;
+  animation: bookTurnPrev3d 0.28s cubic-bezier(0.22, 0.82, 0.34, 1);
+}
+
+@keyframes bookTurnNext3d {
+  from {
+    opacity: 0.72;
+    transform: rotateY(7deg) translateX(8px);
+    filter: brightness(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: rotateY(0deg) translateX(0);
+    filter: brightness(1);
+  }
+}
+
+@keyframes bookTurnPrev3d {
+  from {
+    opacity: 0.72;
+    transform: rotateY(-7deg) translateX(-8px);
+    filter: brightness(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: rotateY(0deg) translateX(0);
+    filter: brightness(1);
+  }
+}
+
+/* Realistic sculpted concave central spine crease on desktop spread */
+.book-spine {
+  flex: 0 0 2px;
+  width: 2px;
+  background: linear-gradient(
+    180deg,
+    rgba(62, 40, 20, 0.44),
+    rgba(38, 23, 11, 0.72) 50%,
+    rgba(62, 40, 20, 0.44)
+  );
+  box-shadow: -10px 0 18px rgba(48, 30, 14, 0.36), 10px 0 18px rgba(48, 30, 14, 0.36);
+  z-index: 3;
+}
+
+/* Authentic aged parchment leaves */
+.book-leaf {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  padding: 14px 16px 8px;
+  color: #2b1f15;
+  background-color: #eadcc0;
+  background-image: linear-gradient(
+      90deg,
+      rgba(74, 48, 24, 0.24) 0%,
+      rgba(116, 84, 48, 0.08) 4%,
+      transparent 12%,
+      transparent 92%,
+      rgba(128, 96, 56, 0.14) 100%
+    ), url("/assets/book/parchment-page.webp");
+  background-size: 100% 100%, cover;
+  background-position: center;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.book-leaf.is-left {
+  padding: 16px 26px 8px 24px;
+  background-image: linear-gradient(
+      90deg,
+      rgba(132, 100, 62, 0.16) 0%,
+      transparent 7%,
+      rgba(255, 250, 238, 0.22) 76%,
+      rgba(94, 64, 34, 0.1) 90%,
+      rgba(44, 27, 13, 0.34) 100%
+    ), url("/assets/book/parchment-page.webp");
+  background-size: 100% 100%, cover;
+}
+
+.book-leaf.is-right {
+  padding: 16px 24px 8px 26px;
+  background-image: linear-gradient(
+      90deg,
+      rgba(44, 27, 13, 0.32) 0%,
+      rgba(94, 64, 34, 0.1) 10%,
+      rgba(255, 250, 238, 0.22) 24%,
+      transparent 93%,
+      rgba(132, 100, 62, 0.16) 100%
+    ), url("/assets/book/parchment-page.webp");
+  background-size: 100% 100%, cover;
+}
+
+.book-leaf.is-focused {
+  box-shadow: inset 0 0 0 1px rgba(154, 110, 40, 0.28);
+}
+
+/* Desktop spread entry leaves fit cleanly with zero internal scrollbar */
+.antique-book.is-spread .book-entry-leaf,
+.antique-book.is-spread .book-mystery-leaf {
+  overflow-y: hidden;
+  justify-content: space-between;
+}
+
+.antique-book.is-single .book-entry-leaf,
+.antique-book.is-single .book-mystery-leaf {
+  justify-content: space-between;
+}
+
+/* Classical Roman numeral chapter header (✦ I ✦ / No. I) */
+.book-roman-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 2px 14px 4px;
+  flex: 0 0 auto;
+}
+
+.book-roman-line {
+  flex: 1 1 28px;
+  max-width: 78px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(112, 82, 46, 0.52), transparent);
+}
+
+.book-roman-star {
+  font-size: 9px;
+  color: #8c6528;
+  line-height: 1;
+}
+
+.book-roman-num {
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-indent: 0.2em;
+  color: #3e2b1a;
+  font-variant-numeric: oldstyle-nums;
+}
+
+/* Index page archival header */
+.book-index-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-start;
+  column-gap: 10px;
+  row-gap: 2px;
+  padding: 2px 96px 7px 2px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid rgba(116, 84, 46, 0.36);
+}
+
+.antique-book.is-spread .book-index-header {
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  padding-right: 4px;
+}
+
+.book-index-title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: #2b1d12;
+  white-space: nowrap;
+}
+
+.book-tally {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  color: #6b4d2d;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.book-titleplate {
+  text-align: center;
+  padding: 4px 4px 8px;
+}
+
+.book-titleplate-kicker {
+  margin: 0 0 3px;
+  font-size: 9.5px;
+  letter-spacing: 0.28em;
+  color: #6f5639;
+}
+
+.book-titleplate h3 {
+  margin: 0 0 4px;
+  font-size: 21px;
+  letter-spacing: 0.22em;
+  text-indent: 0.22em;
+  color: #241910;
+  font-weight: 600;
+}
+
+.book-open-cta {
+  margin-top: 12px;
+  display: flex;
+  justify-content: center;
+}
+
+.book-open-btn {
+  appearance: none;
+  cursor: pointer;
+  min-height: 44px;
+  min-width: 136px;
+  padding: 8px 20px;
+  border-radius: 2px;
+  border: 1px solid rgba(126, 90, 38, 0.56);
+  background: rgba(132, 94, 38, 0.09);
+  color: #342314;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.book-open-btn:hover {
+  background: rgba(146, 104, 42, 0.18);
+  border-color: rgba(132, 88, 28, 0.82);
+}
+
+/* ---------- classical printed book table of contents (#eggList) ---------- */
 .egg-list {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
-  gap: 8px;
-  max-height: min(46vh, 380px);
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
 }
 
 .egg-row {
+  border-bottom: 1px solid rgba(118, 88, 50, 0.2);
+}
+
+.egg-row:last-child {
+  border-bottom: 0;
+}
+
+.egg-row-btn {
+  appearance: none;
+  cursor: pointer;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
   display: flex;
-  gap: 11px;
-  align-items: center;
-  padding: 10px 12px;
-  border-radius: var(--r-md);
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  transition: background-color 0.14s ease;
 }
 
-.egg-row .ic {
-  width: 18px;
-  height: 18px;
-  color: var(--slate);
-  flex: 0 0 auto;
+.egg-row-btn:hover {
+  background: rgba(138, 98, 42, 0.1);
 }
 
-.egg-row b {
-  display: block;
-  font-size: var(--fs-md);
+.egg-row-btn:focus-visible,
+.book-nav-btn:focus-visible,
+.book-open-btn:focus-visible,
+.book-corner-btn:focus-visible,
+.book-mystery-star-btn:focus-visible {
+  outline: 2px solid #966620;
+  outline-offset: 2px;
+}
+
+.egg-row-top {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.book-index-num {
+  flex: 0 0 34px;
+  font-size: 11.5px;
   font-weight: 600;
-  color: var(--slate);
+  letter-spacing: 0.08em;
+  color: #6b5237;
+  white-space: nowrap;
 }
 
-.egg-row span {
+.egg-row.got .book-index-num {
+  color: #7d4e15;
+}
+
+.egg-row-name {
+  flex: 0 1 auto;
+  font-size: 14px;
+  font-weight: 500;
+  font-style: italic;
+  color: #5b4632;
+  line-height: 1.28;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.egg-row.got .egg-row-name {
+  font-style: normal;
+  font-weight: 600;
+  color: #20150d;
+}
+
+.book-index-dots {
+  flex: 1 1 12px;
+  min-width: 10px;
+  border-bottom: 1px dotted rgba(110, 82, 46, 0.4);
+  transform: translateY(-3px);
+}
+
+.book-index-mark {
+  flex: 0 0 16px;
+  text-align: center;
+  font-size: 11px;
+  line-height: 1;
+  color: rgba(114, 86, 50, 0.44);
+}
+
+.book-index-mark.is-got {
+  color: #8f2228;
+  font-size: 12px;
+}
+
+.egg-row-hint {
   display: block;
-  font-size: var(--fs-xs);
-  color: var(--slate);
-  font-weight: 400;
-  margin-top: 2px;
+  padding-left: 40px;
+  padding-right: 16px;
+  font-size: 11.5px;
+  color: #503d29;
+  line-height: 1.36;
 }
 
-.egg-row.got {
-  background: rgba(243, 212, 139, 0.09);
-  border-color: rgba(243, 212, 139, 0.34);
+.egg-row.got .egg-row-hint {
+  color: #3f2e1d;
 }
 
-.egg-row.got .ic {
-  color: var(--gold-300);
-}
-
-.egg-row.got b {
-  color: var(--cream-100);
-}
-
-.egg-row.got span {
-  color: var(--mist);
-}
-
+/* ---------- archival wax-seal holiday stamps appendix ---------- */
 .holiday-stamps-section {
-  margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px solid rgba(243, 212, 139, 0.2);
+  margin-top: 14px;
+  padding: 11px 11px 9px;
+  border: 1px solid rgba(118, 86, 48, 0.38);
+  box-shadow: inset 0 0 0 3px transparent, inset 0 0 0 4px rgba(118, 86, 48, 0.16);
+  border-radius: 2px;
+  background: rgba(248, 239, 220, 0.24);
+}
+
+.book-appendix-leaf .holiday-stamps-section {
+  margin-top: 6px;
 }
 
 .holiday-stamps-head {
@@ -1539,109 +2121,481 @@ body.toasting #hint {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 10px;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid rgba(118, 86, 48, 0.26);
 }
 
 .holiday-stamps-title {
   margin: 0;
-  font-size: var(--fs-md);
+  font-size: 13.5px;
   font-weight: 600;
-  color: var(--gold-300);
+  letter-spacing: 0.14em;
+  color: #342315;
   display: inline-flex;
   align-items: center;
   gap: 6px;
 }
 
-.holiday-stamps-title .ic {
-  width: 16px;
-  height: 16px;
-  color: var(--gold-300);
+.book-fleuron {
+  font-size: 11px;
+  color: #8f2228;
 }
 
 .holiday-stamps-count {
-  font-size: var(--fs-xs);
-  color: var(--gold-200);
-  background: rgba(243, 212, 139, 0.14);
-  border: 1px solid rgba(243, 212, 139, 0.28);
-  border-radius: var(--r-pill);
-  padding: 2px 9px;
+  font-size: 11.5px;
+  color: #624a30;
   font-variant-numeric: tabular-nums;
 }
 
 .holiday-stamp-list {
-  margin-top: 0;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .stamp-row {
   display: flex;
-  align-items: flex-start;
-  gap: 11px;
-  padding: 10px 12px;
-  border-radius: var(--r-md);
-  background: rgba(255, 255, 255, 0.035);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  align-items: center;
+  gap: 10px;
+  padding: 7px 2px;
+  border-bottom: 1px dotted rgba(118, 86, 48, 0.28);
   min-width: 0;
 }
 
-.stamp-row > div {
+.stamp-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 2px;
+}
+
+.stamp-wax {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(118, 90, 56, 0.36);
+  background: rgba(118, 90, 56, 0.06);
+  color: #7a6246;
+}
+
+.stamp-wax .ic {
+  width: 14px;
+  height: 14px;
+}
+
+.stamp-row.got .stamp-wax {
+  border: 0;
+  background: transparent;
+}
+
+.stamp-wax-img {
+  display: block;
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 4px rgba(34, 14, 8, 0.42));
+}
+
+.stamp-copy {
   flex: 1 1 auto;
   min-width: 0;
 }
 
-.stamp-row .ic {
-  width: 18px;
-  height: 18px;
-  margin-top: 2px;
-  color: var(--slate);
-  flex: 0 0 auto;
-}
-
 .stamp-row-head {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  font-size: var(--fs-md);
+  font-size: 13px;
   font-weight: 600;
-  color: var(--slate);
+  color: #53402c;
 }
 
 .stamp-date {
-  font-style: normal;
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  color: var(--slate);
+  font-style: italic;
+  font-size: 11px;
+  font-weight: 400;
+  color: #6b5339;
   white-space: nowrap;
   flex: 0 0 auto;
 }
 
-.stamp-row > div > span {
+.stamp-copy > span {
   display: block;
-  font-size: var(--fs-xs);
-  color: var(--slate);
+  font-size: 11.5px;
+  color: #594530;
   font-weight: 400;
   margin-top: 2px;
-}
-
-.stamp-row.got {
-  background: linear-gradient(135deg, rgba(140, 32, 48, 0.24), rgba(243, 212, 139, 0.12));
-  border-color: rgba(243, 212, 139, 0.42);
-}
-
-.stamp-row.got .ic {
-  color: var(--gold-300);
+  line-height: 1.36;
 }
 
 .stamp-row.got .stamp-row-head {
-  color: var(--cream-100);
+  color: #20150d;
 }
 
 .stamp-row.got .stamp-date {
-  color: var(--gold-300);
+  font-style: normal;
+  color: #8b2027;
+  font-weight: 600;
 }
 
-.stamp-row.got > div > span {
-  color: var(--mist);
+.stamp-row.got .stamp-copy > span {
+  color: #402e1d;
+}
+
+/* ---------- illustrated copperplate entry & mystery leaves ---------- */
+.book-entry-leaf,
+.book-mystery-leaf {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+/* Copperplate illustration container blended seamlessly into aged parchment */
+.book-plate-frame {
+  position: relative;
+  width: min(100%, 318px);
+  margin: 8px auto 6px;
+  flex: 0 0 auto;
+}
+
+.antique-book.is-spread .book-plate-frame {
+  width: min(100%, 374px);
+  margin: 6px auto 6px;
+}
+
+.book-plate-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  /* Lift cream margin to white + 4-side soft alpha feathering so edges vanish seamlessly into parchment */
+  mix-blend-mode: multiply;
+  filter: brightness(1.1) contrast(1.11) saturate(1.02);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 4%, #000 96%, transparent 100%),
+    linear-gradient(180deg, transparent 0%, #000 4.5%, #000 95.5%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(90deg, transparent 0%, #000 4%, #000 96%, transparent 100%),
+    linear-gradient(180deg, transparent 0%, #000 4.5%, #000 95.5%, transparent 100%);
+  mask-composite: intersect;
+}
+
+.book-plate-img.is-locked {
+  opacity: 0.92;
+  filter: brightness(1.11) contrast(1.13);
+}
+
+/* Authentic 3D embossed crimson wax seal overlapping the top-right corner of discovered plates */
+.book-wax-seal {
+  position: absolute;
+  top: -12px;
+  right: -6px;
+  width: 60px;
+  height: 60px;
+  object-fit: contain;
+  pointer-events: none;
+  z-index: 5;
+  filter: drop-shadow(0 5px 8px rgba(32, 14, 6, 0.48));
+  transform: rotate(7deg);
+}
+
+.antique-book.is-spread .book-wax-seal {
+  width: 68px;
+  height: 68px;
+  top: -14px;
+  right: -8px;
+}
+
+.book-mystery-star-btn {
+  appearance: none;
+  cursor: pointer;
+  display: block;
+  width: 100%;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.book-plate-img.is-mystery.is-glint {
+  filter: brightness(1.12) contrast(1.12) drop-shadow(0 0 10px rgba(196, 142, 46, 0.56));
+}
+
+.book-entry-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin: auto 0;
+  padding: 4px 4px 6px;
+}
+
+/* Delicate classical SVG baroque dividers */
+.book-flourish {
+  display: block;
+  width: min(176px, 68%);
+  height: 16px;
+  margin: 0 auto 2px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.book-flourish .fl-rule {
+  stroke: rgba(114, 82, 44, 0.48);
+  stroke-width: 0.85;
+}
+
+.book-flourish .fl-scroll {
+  stroke: rgba(126, 90, 44, 0.72);
+  stroke-width: 0.95;
+}
+
+.book-flourish .fl-star {
+  fill: #9b6c24;
+  stroke: none;
+}
+
+.book-entry-title {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-indent: 0.16em;
+  color: #21160d;
+  line-height: 1.28;
+}
+
+.book-entry-title.is-undiscovered {
+  font-weight: 600;
+  color: #3a2a1c;
+}
+
+.book-entry-title.book-mystery-q {
+  font-size: 26px;
+  color: #46321e;
+}
+
+.book-locked-caption {
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.18em;
+  color: #7c5e3a;
+}
+
+.book-entry-hint {
+  margin: 0;
+  max-width: 34ch;
+  font-size: 13px;
+  line-height: 1.56;
+  color: #4b3724;
+  text-wrap: balance;
+}
+
+/* Symmetric crescent-moon & scrollwork archival footer ornament */
+.book-footer-ornament {
+  display: block;
+  width: min(236px, 84%);
+  height: 28px;
+  margin: 0 auto 2px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.book-footer-ornament .orn-scroll {
+  stroke: rgba(118, 84, 42, 0.66);
+  stroke-width: 1.15;
+}
+
+.book-footer-ornament .orn-fine {
+  stroke: rgba(132, 96, 48, 0.5);
+  stroke-width: 0.85;
+}
+
+.book-footer-ornament .orn-moon {
+  fill: rgba(146, 104, 44, 0.62);
+  stroke: rgba(94, 64, 28, 0.72);
+  stroke-width: 0.6;
+}
+
+.book-footer-ornament .orn-star {
+  fill: #986a22;
+  stroke: none;
+}
+
+.book-footer-ornament .orn-dot {
+  fill: rgba(132, 96, 48, 0.68);
+  stroke: none;
+}
+
+/* ---------- subtle curled corner flip targets ---------- */
+.book-corner-btn {
+  position: absolute;
+  bottom: 44px;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  z-index: 4;
+}
+
+.book-corner-btn.is-prev {
+  left: 0;
+}
+
+.book-corner-btn.is-next {
+  right: 0;
+}
+
+.book-corner-btn::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+  transition: width 0.18s ease, height 0.18s ease, opacity 0.18s ease;
+  opacity: 0.6;
+}
+
+.book-corner-btn.is-prev::after {
+  left: 0;
+  background: linear-gradient(
+    45deg,
+    rgba(64, 44, 24, 0.24) 0%,
+    rgba(210, 188, 150, 0.64) 46%,
+    transparent 52%
+  );
+}
+
+.book-corner-btn.is-next::after {
+  right: 0;
+  background: linear-gradient(
+    315deg,
+    rgba(64, 44, 24, 0.24) 0%,
+    rgba(210, 188, 150, 0.64) 46%,
+    transparent 52%
+  );
+}
+
+.book-corner-btn:hover::after {
+  width: 22px;
+  height: 22px;
+  opacity: 0.95;
+}
+
+/* ---------- archival ink-printed parchment footer navigation (ZERO dark bar) ---------- */
+.book-nav {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  padding: 0 8px 2px;
+  flex: 0 0 46px;
+  border-top: 1px solid rgba(116, 84, 46, 0.24);
+  background: linear-gradient(180deg, rgba(232, 217, 186, 0.45), rgba(216, 196, 158, 0.72));
+  z-index: 5;
+}
+
+.antique-book.is-spread .book-nav {
+  padding: 0 22px 2px;
+  background: linear-gradient(90deg, transparent 44%, rgba(52, 32, 16, 0.18) 50%, transparent 56%),
+    linear-gradient(180deg, rgba(232, 217, 186, 0.4), rgba(216, 196, 158, 0.68));
+}
+
+.book-nav-btn {
+  appearance: none;
+  cursor: pointer;
+  position: relative;
+  min-height: 44px;
+  min-width: 68px;
+  padding: 6px 8px;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #362415;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.14s ease, background-color 0.14s ease, opacity 0.14s ease;
+}
+
+.book-nav-btn:hover:not(:disabled) {
+  color: #1c1209;
+  background: rgba(132, 94, 38, 0.12);
+}
+
+.book-nav-btn.is-index {
+  min-width: 50px;
+}
+
+.book-nav-btn.is-active {
+  color: #7d2127;
+}
+
+.book-nav-btn.is-active::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 9px;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, rgba(140, 34, 42, 0.72), transparent);
+}
+
+.book-nav-btn:disabled {
+  opacity: 0.34;
+  cursor: default;
+}
+
+.book-page-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: #4f3923;
+  letter-spacing: 0.14em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .antique-book,
+  .book-stage.is-turn-next,
+  .book-stage.is-turn-prev {
+    animation: bookFadeOnly 0.14s ease;
+  }
+  @keyframes bookFadeOnly {
+    from {
+      opacity: 0.4;
+    }
+    to {
+      opacity: 1;
+    }
+  }
 }
 
 /* ---------- quiz ---------- */

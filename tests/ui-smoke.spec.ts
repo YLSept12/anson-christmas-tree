@@ -5,7 +5,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { createShotDir } from './helpers/shots.js';
+import { KEEP_TEST_SHOTS, createShotDir } from './helpers/shots.js';
 
 const ROOT = process.cwd();
 const SERVER_ENTRY = path.join(ROOT, 'apps', 'server', 'dist', 'index.js');
@@ -157,9 +157,11 @@ async function lockHeroAngle(page: import('@playwright/test').Page): Promise<voi
 
 let server: StartedServer | null = null;
 let shotHandle: ReturnType<typeof createShotDir> | null = null;
+let t10ShotHandle: ReturnType<typeof createShotDir> | null = null;
 
 test.beforeAll(async () => {
   shotHandle = createShotDir('v2-p3b');
+  t10ShotHandle = KEEP_TEST_SHOTS ? createShotDir('v2-t10') : null;
   server = await startV2Server();
 });
 
@@ -171,6 +173,10 @@ test.afterAll(async () => {
   if (shotHandle) {
     shotHandle.cleanup();
     shotHandle = null;
+  }
+  if (t10ShotHandle) {
+    t10ShotHandle.cleanup();
+    t10ShotHandle = null;
   }
 });
 
@@ -860,5 +866,265 @@ test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo-
   } finally {
     sse.close();
     await contextA.close();
+  }
+});
+
+test('T10 antique egg book: mobile single-page navigation, swipe/keyboard, keyword copy & desktop spread', async ({
+  browser,
+}) => {
+  test.setTimeout(process.env.CI ? 120_000 : 90_000);
+  const active = server;
+  if (!active) throw new Error('Server missing');
+
+  const qualityQuery = KEEP_TEST_SHOTS ? '' : '?quality=saver';
+  const seedScript = () => {
+    localStorage.setItem('xtree-eggs', JSON.stringify(['star5', 'moon', 'keyword']));
+    localStorage.setItem('xtree-holiday-stamps', JSON.stringify({ xmas_card: 2026 }));
+  };
+
+  // 1. Mobile 360x640 single-page walkthrough
+  const mobileCtx = await browser.newContext({
+    viewport: { width: 360, height: 640 },
+    deviceScaleFactor: 1,
+    isMobile: true,
+    hasTouch: true,
+  });
+  await mobileCtx.addInitScript(seedScript);
+  const page = await mobileCtx.newPage();
+
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const externalRequests: string[] = [];
+  const blobRequests: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('request', (req) => {
+    const url = req.url();
+    if (url.startsWith('blob:')) blobRequests.push(url);
+    else if (!url.startsWith(active.baseUrl) && !url.startsWith('data:')) {
+      externalRequests.push(url);
+    }
+  });
+
+  try {
+    await page.goto(`${active.baseUrl}/${qualityQuery}`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30_000,
+    });
+    await waitSceneReady(page);
+    await page.locator('#enterBtn').click();
+    await expect(page.locator('#eggCounter')).toHaveText('3/13');
+
+    await page.locator('#eggPill').click();
+    const panel = page.locator('#eggPanel');
+    await expect(panel).toBeVisible();
+    await expect(panel).toHaveAttribute('data-layout', 'single');
+    await expect(panel).toHaveAttribute('data-page', '0');
+
+    // Index page preserves all 13 egg rows + 3 holiday stamps + updated keyword hint
+    await expect(page.locator('#eggList .egg-row')).toHaveCount(13);
+    await expect(page.locator('#eggList .egg-row.got')).toHaveCount(3);
+    await expect(page.locator('#holidayStampList .stamp-row')).toHaveCount(3);
+    await expect(page.locator('#holidayStampList [data-stamp-key="xmas_card"].got')).toBeVisible();
+
+    const keywordRow = page.locator('#eggList .egg-row[data-egg-key="keyword"]');
+    await expect(keywordRow).toContainText('信里有些词，树主人看到会特别开心');
+    await expect(keywordRow).not.toContainText('和圣诞有关的词');
+
+    // Wait for open animation to settle, audit >=44x44 controls & zero horizontal overflow
+    await page.waitForFunction(() => {
+      const el = document.getElementById('eggPanel');
+      return el !== null && Number.parseFloat(getComputedStyle(el).opacity) > 0.98;
+    });
+    const mobileAudit = await page.evaluate(() => {
+      const el = document.getElementById('eggPanel');
+      const bad: string[] = [];
+      if (el) {
+        for (const btn of el.querySelectorAll('button')) {
+          const r = btn.getBoundingClientRect();
+          if (r.width === 0 || r.height === 0) continue;
+          if (r.width < 43.9 || r.height < 43.9) {
+            bad.push(
+              `${btn.id || btn.textContent?.trim()}: ${r.width.toFixed(1)}x${r.height.toFixed(1)}`,
+            );
+          }
+        }
+      }
+      return {
+        docOverflow: document.documentElement.scrollWidth - window.innerWidth,
+        panelOverflow: el ? el.scrollWidth - el.clientWidth : 0,
+        bad,
+      };
+    });
+    expect(mobileAudit.docOverflow).toBeLessThanOrEqual(0);
+    expect(mobileAudit.panelOverflow).toBeLessThanOrEqual(0);
+    expect(mobileAudit.bad).toEqual([]);
+
+    if (KEEP_TEST_SHOTS && t10ShotHandle) {
+      await page.screenshot({
+        path: path.join(t10ShotHandle.dir, 'egg-book-mobile-index-360x640.png'),
+        fullPage: false,
+      });
+    }
+
+    // Click 1st directory item -> jumps to Chapter 1 (star5, discovered)
+    await page.locator('#eggList .egg-row[data-egg-key="star5"] button').click();
+    await expect(panel).toHaveAttribute('data-page', '1');
+    await expect(page.locator('#eggPanel .book-entry-title')).toHaveText('点亮树顶星');
+    await expect(page.locator('#eggPanel .book-illo.is-got')).toBeVisible();
+
+    if (KEEP_TEST_SHOTS && t10ShotHandle) {
+      await page.waitForFunction(() => {
+        const el = document.querySelector('#eggPanel .book-stage');
+        const imgs = Array.from(document.querySelectorAll<HTMLImageElement>('#eggPanel img'));
+        return (
+          el !== null &&
+          Number.parseFloat(getComputedStyle(el).opacity) >= 0.99 &&
+          imgs.every((img) => img.complete && img.naturalWidth > 0)
+        );
+      });
+      await page.screenshot({
+        path: path.join(t10ShotHandle.dir, 'egg-book-mobile-page-360x640.png'),
+        fullPage: false,
+      });
+    }
+
+    // Next button -> Chapter 2 (shake, undiscovered)
+    await page.locator('#eggBookNextBtn').click();
+    await expect(panel).toHaveAttribute('data-page', '2');
+    await expect(page.locator('#eggPanel .book-entry-title')).toHaveText('未见其详');
+    await expect(page.locator('#eggPanel .book-illo.is-locked')).toBeVisible();
+
+    // Keyboard ArrowRight -> Chapter 3
+    await page.keyboard.press('ArrowRight');
+    await expect(panel).toHaveAttribute('data-page', '3');
+
+    // Horizontal swipe left -> Chapter 4 (moon, discovered)
+    const vpBox = await page.locator('#eggPanel .book-viewport').boundingBox();
+    expect(vpBox).not.toBeNull();
+    if (vpBox) {
+      const y = vpBox.y + vpBox.height * 0.5;
+      await page.mouse.move(vpBox.x + vpBox.width * 0.8, y);
+      await page.mouse.down();
+      await page.mouse.move(vpBox.x + vpBox.width * 0.2, y, { steps: 6 });
+      await page.mouse.up();
+    }
+    await expect(panel).toHaveAttribute('data-page', '4');
+    await expect(page.locator('#eggPanel .book-entry-title')).toHaveText('流星与愿望');
+
+    // Flip to final mystery page (page 14: XIV / ？) and verify 3/13 unchanged
+    for (let i = 0; i < 10; i++) {
+      await page.locator('#eggBookNextBtn').click();
+    }
+    await expect(panel).toHaveAttribute('data-page', '14');
+    await expect(page.locator('#eggPanel [data-mystery-page="true"]')).toBeVisible();
+    await expect(page.locator('#eggPanel .book-roman-num')).toHaveText('XIV');
+    await expect(page.locator('#eggPanel .book-entry-title')).toHaveText('？');
+    await page.locator('#eggBookMysteryStar').click();
+
+    // Back to index -> Escape closes book -> counter still 3/13
+    await page.locator('#eggBookIndexBtn').click();
+    await expect(panel).toHaveAttribute('data-page', '0');
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect(page.locator('#eggCounter')).toHaveText('3/13');
+
+    expect(blobRequests).toEqual([]);
+    expect(externalRequests).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await mobileCtx.close();
+  }
+
+  // 2. Desktop 1280x800 dual-page spread walkthrough
+  const deskCtx = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    deviceScaleFactor: 1,
+  });
+  await deskCtx.addInitScript(seedScript);
+  const deskPage = await deskCtx.newPage();
+
+  const deskConsoleErrors: string[] = [];
+  const deskPageErrors: string[] = [];
+  const deskExternal: string[] = [];
+  const deskBlobs: string[] = [];
+  deskPage.on('console', (msg) => {
+    if (msg.type() === 'error') deskConsoleErrors.push(msg.text());
+  });
+  deskPage.on('pageerror', (err) => deskPageErrors.push(err.message));
+  deskPage.on('request', (req) => {
+    const url = req.url();
+    if (url.startsWith('blob:')) deskBlobs.push(url);
+    else if (!url.startsWith(active.baseUrl) && !url.startsWith('data:')) {
+      deskExternal.push(url);
+    }
+  });
+
+  try {
+    await deskPage.goto(`${active.baseUrl}/${qualityQuery}`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30_000,
+    });
+    await waitSceneReady(deskPage);
+    await deskPage.locator('#enterBtn').click();
+    await deskPage.locator('#eggPill').click();
+
+    const deskPanel = deskPage.locator('#eggPanel');
+    await expect(deskPanel).toBeVisible();
+    await expect(deskPanel).toHaveAttribute('data-layout', 'spread');
+
+    // Spread 0: left index & right holiday stamps appendix visible simultaneously
+    await expect(deskPage.locator('#eggList .egg-row')).toHaveCount(13);
+    await expect(deskPage.locator('#holidayStampList .stamp-row')).toHaveCount(3);
+    await expect(deskPage.locator('#eggPanel .book-leaf.is-left')).toBeVisible();
+    await expect(deskPage.locator('#eggPanel .book-leaf.is-right')).toBeVisible();
+
+    // Flip to Spread 1 (Chapter 1 discovered on left | Chapter 2 undiscovered on right)
+    await deskPage.locator('#eggBookStartBtn').click();
+    await expect(deskPage.locator('#eggPanel [data-book-page="1"]')).toBeVisible();
+    await expect(deskPage.locator('#eggPanel [data-book-page="2"]')).toBeVisible();
+    await expect(
+      deskPage.locator('#eggPanel [data-book-page="1"] .book-illo.is-got'),
+    ).toBeVisible();
+    await expect(
+      deskPage.locator('#eggPanel [data-book-page="2"] .book-illo.is-locked'),
+    ).toBeVisible();
+
+    if (KEEP_TEST_SHOTS && t10ShotHandle) {
+      await deskPage.waitForFunction(() => {
+        const el = document.getElementById('eggPanel');
+        const st = document.querySelector('#eggPanel .book-stage');
+        const imgs = Array.from(document.querySelectorAll<HTMLImageElement>('#eggPanel img'));
+        return (
+          el !== null &&
+          st !== null &&
+          Number.parseFloat(getComputedStyle(el).opacity) >= 0.99 &&
+          Number.parseFloat(getComputedStyle(st).opacity) >= 0.99 &&
+          imgs.every((img) => img.complete && img.naturalWidth > 0)
+        );
+      });
+      await deskPage.screenshot({
+        path: path.join(t10ShotHandle.dir, 'egg-book-desktop-spread-1280x800.png'),
+        fullPage: false,
+      });
+    }
+
+    // Step to final spread 7: Chapter 13 (left) | Mystery Chapter 14 (right)
+    for (let i = 0; i < 6; i++) {
+      await deskPage.locator('#eggBookNextBtn').click();
+    }
+    await expect(deskPage.locator('#eggPanel [data-book-page="13"]')).toBeVisible();
+    await expect(deskPage.locator('#eggPanel [data-book-page="14"]')).toBeVisible();
+    await expect(deskPage.locator('#eggBookNextBtn')).toBeDisabled();
+
+    expect(deskBlobs).toEqual([]);
+    expect(deskExternal).toEqual([]);
+    expect(deskConsoleErrors).toEqual([]);
+    expect(deskPageErrors).toEqual([]);
+  } finally {
+    await deskCtx.close();
   }
 });

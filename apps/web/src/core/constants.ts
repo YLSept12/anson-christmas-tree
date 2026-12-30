@@ -15,7 +15,7 @@ export const EGG_DEFS: readonly EggDefinition[] = [
   { key: 'santa', name: '抓到圣诞老人', hint: '等圣诞老人划过月亮时点他' },
   { key: 'fastspin', name: '转太快啦', hint: '用力甩动画面' },
   { key: 'candle', name: '烛光模式', hint: '长按画面' },
-  { key: 'keyword', name: '信里的暗号', hint: '在信里写下一个和圣诞有关的词' },
+  { key: 'keyword', name: '信里的暗号', hint: '信里有些词，树主人看到会特别开心' },
   { key: 'milestone25', name: '第 25 个装饰', hint: '树上挂满 25 个装饰' },
   { key: 'musicbox', name: '八音盒', hint: '快速连点音乐按钮 5 次' },
   { key: 'sign', name: '木牌祝福', hint: '点三下木牌' },

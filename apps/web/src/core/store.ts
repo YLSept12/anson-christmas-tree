@@ -307,6 +307,10 @@ export function playHangSound(): void {
   }
 }
 
+export function playBookPageTurn(direction: 'next' | 'prev' = 'next'): void {
+  activeMusic?.playPageTurn(direction);
+}
+
 export function syncMusicState(): void {
   const music = activeMusic;
   if (!music) return;
