@@ -23,7 +23,7 @@ v2 在**完整保留 v1 全部功能、3D 画面、13 个彩蛋、4 套主题与
 | 样式 | 原生 CSS 变量（SSOT） | `app.css` 的 `:root` 与 `[data-theme="..."]` 作为 4 套冬夜主题唯一来源（已移除未使用的 Tailwind 依赖）；`admin.css` 仅载入轻量英文字体、免去阻塞中文字体 CSS |
 | 3D 引擎 | 原生 Three.js（npm 引入，不换 R3F） | 资产统一注册表（`apps/web/src/scene/assets.ts`），`apps/web` 业务层只碰窄 `SceneFacade`；现有 28 个场景与挂饰模块搬运并统一生命周期清理，不推倒重写 |
 | 音频 | 原生 WebAudio 程序化合成 | 保留原 BGM、隐藏八音盒与交互音效，补齐统一音量总线、后台切回防暴音与生命周期管理 |
-| 资产管线 | Blender 5.2 无头脚本（资产即代码）+ 经核验 CC0 模型 + ProcThreeTree 离线雪松 + 自托管懒加载古籍 WebP 版画 | 全部 5 个运行时 3D 包（`t7-sculpted.glb`、`clearing-props.glb`、`winter-spruces.glb`、`steam-train.glb`、`sleigh.glb`）统一经 `gltf-transform` **Meshopt**（`FILTER` 模式）无损压缩；**不做 KTX2**；Meshopt WASM 随产物自托管（CSP 显式允许 `'wasm-unsafe-eval'`）；《雪夜异闻录》18 张铜版/木刻版画与羊皮纸/火漆印材质以轻量 WebP 自托管于 `apps/web/public/assets/book/` 并按页懒加载（首屏零增量）；中英文字体采用 Fontsource `unicode-range` 分片自托管（`Noto Serif SC` 400/600 两档字重 + 英文字体独立 `fonts-en.css`） |
+| 资产管线 | Blender 5.2 无头脚本（资产即代码）+ 经核验 CC0 模型 + ProcThreeTree 离线雪松 + 自托管懒加载古籍 WebP 版画 | 全部 6 个运行时 3D 包（`t7-sculpted.glb`、`clearing-props.glb`、`winter-spruces.glb`、`steam-train.glb`、`gingerbread.glb`、`sleigh.glb`）统一经 `gltf-transform` **Meshopt**（`FILTER` 模式）无损压缩；**不做 KTX2**；Meshopt WASM 随产物自托管（CSP 显式允许 `'wasm-unsafe-eval'`）；《雪夜异闻录》18 张铜版/木刻版画与羊皮纸/火漆印材质以轻量 WebP 自托管于 `apps/web/public/assets/book/` 并按页懒加载（首屏零增量）；中英文字体采用 Fontsource `unicode-range` 分片自托管（`Noto Serif SC` 400/600 两档字重 + 英文字体独立 `fonts-en.css`） |
 | 后端框架 | Node 24 LTS + Hono + Zod | 照片上传改为 `multipart/form-data`；延续既有二进制魔数校验（JPEG/PNG/WebP）、HMAC 令牌、常量时间比较、严格 CSP、写接口 CSRF 校验、CSV 公式注入防护与分级限流 |
 | 数据存储 | SQLite（WAL）+ `better-sqlite3` + Drizzle | schema 即类型 + 编号迁移；封装 `db` 仓储接口（待 `node:sqlite` 稳定后可零痛切换）；挂饰配额采用 `IMMEDIATE` 事务原子检查写入；照片与树主语音文件分别隔离存于 `DATA_DIR/photos/` 与 `DATA_DIR/voices/`（绝不入静态目录）；题库与小屋密码哈希等可编辑配置落入 `DATA_DIR`（SQLite `settings` 表） |
 | 实时同步 | SSE 推送增量事件（`/api/events`） | 25s 心跳、单 IP（6）/ 全局（200）并发连接上限、断线重连与 `visibilitychange` 回前台拉全量快照、`SIGTERM` 主动关闭连接；GET 保留 `ETag`；SSE 异常自动降级 15s 轮询；Caddy 对 SSE 路由关闭压缩缓冲并设 `flush_interval -1` |
@@ -56,7 +56,8 @@ anson-christmas-tree/
 │           ├── weather.ts      # 零外链 5 种日常冬日天气与统一风场纯算法
 │           ├── train.ts        # 绕树蒸汽小火车闭环轨道净空、节律与冷却防抖纯算法
 │           ├── campfire.ts     # 雪地篝火坐标、火候梯度与烤棉花糖色彩/状态纯算法
-│           └── voice.ts        # 树主语音胶囊常量、解锁模式、布局坐标与 Zod 契约
+│           ├── voice.ts        # 树主语音胶囊常量、解锁模式、布局坐标与 Zod 契约
+│           └── gingerbread.ts  # 迷你姜饼烘焙屋坐标、饼干签抽取与年度姜饼人 Zod 契约
 ├── apps/
 │   ├── server/                 # Node 24 + Hono + SQLite 单体后端
 │   │   └── src/
@@ -124,7 +125,7 @@ anson-christmas-tree/
 | 圣诞限定 | `POST /api/holiday/gift/claim` | 12/25 圣诞日树下年度限定礼盒领取（服务端权威日期校验 + SQLite `UNIQUE(device_hash, year)` 原子防重领；仅管理员/非生产允许只读预览不落库） |
 | 语音胶囊 | `GET\|HEAD /api/voice/stream` | 门禁流式播放树主语音留言（服务端校验启停与触发条件，支持 HTTP `Range` 206，`private, no-store`，绝不暴露磁盘路径） |
 | 管理员认证 | `GET /api/auth/status`、`POST /api/auth/setup`、`POST /api/auth/passkey/*`、`POST /api/auth/login`、`POST /api/auth/logout` | 一步初始化、Passkey 注册/登录、主密码兜底、`HttpOnly` session Cookie |
-| 管理端数据 | `GET /api/admin/ornaments`、`DELETE /api/admin/ornaments/:id`、`GET /api/admin/letters`、`DELETE /api/admin/letters/:id`、`GET /api/admin/export`、`GET\|PUT /api/admin/quiz`、`GET\|PUT /api/admin/cabin`、`GET\|POST\|PATCH\|DELETE /api/admin/voice`、`GET\|HEAD /api/admin/voice/stream` | 全量受管理员 session 保护；删除相片装饰或语音胶囊同步清理磁盘文件；语音上传在服务端通过纯 TS 解析器强制校验真实时长 `≤ 30s`；题库与小屋密码修改即时生效 |
+| 管理端数据 | `GET /api/admin/ornaments`、`DELETE /api/admin/ornaments/:id`、`GET /api/admin/letters`、`DELETE /api/admin/letters/:id`、`GET /api/admin/export`、`GET\|PUT /api/admin/quiz`、`GET\|PUT /api/admin/cabin`、`GET\|POST\|PATCH\|DELETE /api/admin/voice`、`GET\|HEAD /api/admin/voice/stream`、`GET\|PUT /api/admin/gingerbread`、`DELETE /api/admin/gingerbread/:year` | 全量受管理员 session 保护；删除相片装饰或语音胶囊同步清理磁盘文件；语音上传在服务端通过纯 TS 解析器强制校验真实时长 `≤ 30s`；年度姜饼人、题库与小屋密码修改即时生效 |
 
 ### 5.2 SQLite 核心表结构（Drizzle Schema）
 
@@ -132,6 +133,7 @@ anson-christmas-tree/
 - `annual_gift_claims`：`id` (PK), `device_hash`, `year`, `reward_id`, `claimed_at`（联合唯一索引 `UNIQUE(device_hash, year)`）
 - `letters`：`id` (PK), `device_hash`, `content`, `name`, `anonymous`, `created_at`
 - `voice_capsules`：`id` (PK), `title`, `file_name`, `mime_type`, `size_bytes`, `duration_ms`, `enabled`, `trigger_mode`, `created_at`, `updated_at`
+- `annual_gingerbread`：`year` (PK), `name`, `scarf_color`, `blessing`, `enabled`, `updated_at`
 - `settings`：`key` (PK, 如 `quiz_config` / `cabin_password_hash` / `quiz_secret`), `value_json`, `updated_at`
 - `admin_credentials`：单管理员账号主记录（`scrypt` 密码哈希、初始化状态）
 - `admin_passkeys`：`credential_id` (PK), `public_key`, `counter`, `transports`, `label`, `created_at`

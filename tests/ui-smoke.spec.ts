@@ -872,7 +872,7 @@ test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo-
 test('T10 antique egg book: mobile single-page navigation, swipe/keyboard, keyword copy & desktop spread', async ({
   browser,
 }) => {
-  test.setTimeout(process.env.CI ? 120_000 : 90_000);
+  test.setTimeout(process.env.CI ? 240_000 : 120_000);
   const active = server;
   if (!active) throw new Error('Server missing');
 
@@ -1039,9 +1039,9 @@ test('T10 antique egg book: mobile single-page navigation, swipe/keyboard, keywo
     await mobileCtx.close();
   }
 
-  // 2. Desktop 1280x800 dual-page spread walkthrough
+  // 2. Desktop dual-page spread walkthrough (1280x800 when capturing shots, 820x640 in CI for faster software WebGL)
   const deskCtx = await browser.newContext({
-    viewport: { width: 1280, height: 800 },
+    viewport: KEEP_TEST_SHOTS ? { width: 1280, height: 800 } : { width: 820, height: 640 },
     deviceScaleFactor: 1,
   });
   await deskCtx.addInitScript(seedScript);

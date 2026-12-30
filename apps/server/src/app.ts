@@ -20,6 +20,7 @@ import { createAdminRoute } from './routes/admin.js';
 import { createAuthRoute } from './routes/auth.js';
 import { createCabinRoute } from './routes/cabin.js';
 import { createEventsRoute } from './routes/events.js';
+import { createGingerbreadRoute } from './routes/gingerbread.js';
 import { createHealthRoute } from './routes/health.js';
 import { createHolidayRoute } from './routes/holiday.js';
 import { createLettersRoute } from './routes/letters.js';
@@ -127,6 +128,7 @@ export function createApp(deps: AppDependencies): Hono {
     '/',
     createVoiceRoute({ store, adminStore, config: deps.config, voiceStorage, sseHub, now }),
   );
+  app.route('/', createGingerbreadRoute({ store, adminStore, config: deps.config, sseHub, now }));
   app.route('/', createStaticRoute(deps.config.webDistDir));
 
   return app;

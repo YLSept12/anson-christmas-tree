@@ -215,7 +215,7 @@ startRealtimeSync(
         handleSseOrnamentDeleted(payload.id, payload.count);
       } else if (payload.type === 'letter:created' || payload.type === 'letter:deleted') {
         letterCount.value = payload.count;
-      } else if (payload.type === 'voice:updated') {
+      } else if (payload.type === 'voice:updated' || payload.type === 'gingerbread:updated') {
         void refreshVisitorMe(lifecycleAbort.signal);
       }
     },

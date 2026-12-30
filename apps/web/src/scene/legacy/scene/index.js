@@ -49,6 +49,14 @@ import {
   updateTrain,
 } from './train.js';
 import {
+  buildGingerbread,
+  setAnnualGingerbread,
+  triggerAnnualGingerbreadTap,
+  triggerGingerbreadBakeryTap,
+  triggerGingerbreadResidentTap,
+  updateGingerbread,
+} from './gingerbread.js';
+import {
   buildCampfire,
   cancelRoastMarshmallow,
   eatMarshmallow,
@@ -190,6 +198,12 @@ export class ChristmasScene {
     this.roastSmoking = false;
     this.onRoastProgress = null;
     this.voiceCapsuleState = { visible: false, unlocked: false, playing: false };
+    this.gingerbreadBuilt = false;
+    this.gingerbreadAssetLoaded = false;
+    this.gingerbreadResidentCount = 0;
+    this.gingerbreadRidingTrain = false;
+    this.gingerbreadAnnualState = 'hidden';
+    this.gingerbreadAnnualYear = null;
     this.nextShootAt = 9 + Math.random() * 7;
     this._baseColors = {
       key: G.uKeyColor.value.clone(), sky: G.uSkyColor.value.clone(),
@@ -228,6 +242,7 @@ export class ChristmasScene {
     buildDecals(this);
     buildTrain(this);
     buildCampfire(this);
+    buildGingerbread(this);
     buildSnow(this);
     // gift boxes are pickable (they hop when tapped)
     this.giftHits = [];
@@ -457,6 +472,17 @@ export class ChristmasScene {
     if (this.trainLocoHit) targets.push(this.trainLocoHit);
     if (this.trainCarHits) for (const c of this.trainCarHits) targets.push(c);
     if (this.marshmallowHit) targets.push(this.marshmallowHit);
+    if (this.gingerbreadBakeryHit) targets.push(this.gingerbreadBakeryHit);
+    if (this.gingerbreadResidentHits) {
+      for (const r of this.gingerbreadResidentHits) targets.push(r);
+    }
+    if (
+      this.gingerbreadAnnualHit &&
+      this.gingerbreadAnnualState &&
+      this.gingerbreadAnnualState !== 'hidden'
+    ) {
+      targets.push(this.gingerbreadAnnualHit);
+    }
     this.ornaments.forEach((g) => g.traverse((o) => {
       if (o.name === 'ornament-hit') targets.push(o);
     }));
@@ -523,7 +549,45 @@ export class ChristmasScene {
       if (o.name === 'cocoa-hit') return { kind: 'cocoa' };
       if (o.name === 'robin-hit') return { kind: 'robin' };
       if (o.name === 'train-loco-hit') return { kind: 'train-loco' };
-      if (o.name === 'train-car-hit') return { kind: 'train-car', index: o.userData.trainCarIndex || 1 };
+      if (o.name === 'train-car-hit') {
+        if (
+          this.gingerbreadAnnualHit &&
+          this.gingerbreadAnnualState === 'riding' &&
+          hits.some(
+            (h) => h.object === this.gingerbreadAnnualHit && h.distance <= prop.distance + 0.55,
+          )
+        ) {
+          return { kind: 'gingerbread-annual' };
+        }
+        const nearResident = hits.find(
+          (h) =>
+            h.object.name === 'gingerbread-resident-hit' &&
+            h.distance <= prop.distance + 0.55,
+        );
+        if (nearResident) {
+          return {
+            kind: 'gingerbread-resident',
+            index: nearResident.object.userData.residentIndex || 0,
+          };
+        }
+        return { kind: 'train-car', index: o.userData.trainCarIndex || 1 };
+      }
+      if (o.name === 'gingerbread-annual-hit') return { kind: 'gingerbread-annual' };
+      if (o.name === 'gingerbread-resident-hit') {
+        return { kind: 'gingerbread-resident', index: o.userData.residentIndex || 0 };
+      }
+      if (o.name === 'gingerbread-bakery-hit') {
+        if (
+          this.gingerbreadAnnualHit &&
+          this.gingerbreadAnnualState === 'arrived' &&
+          hits.some(
+            (h) => h.object === this.gingerbreadAnnualHit && h.distance <= prop.distance + 0.65,
+          )
+        ) {
+          return { kind: 'gingerbread-annual' };
+        }
+        return { kind: 'gingerbread-bakery' };
+      }
       if (o.name === 'marshmallow-hit') return { kind: 'marshmallow' };
       if (o.name === 'star' || o.name === 'star-pick') return { kind: 'star' };
       if (o.name === 'moon') return { kind: 'moon' };
@@ -706,6 +770,22 @@ export class ChristmasScene {
   /** Update visibility, unlock glow, and playing tape animation of the mailbox-side cassette deck. */
   setVoiceCapsuleState(next) {
     setVoiceCapsuleState(this, next);
+  }
+  /** Sync optional 12/24–25 annual gingerbread resident (null hides cleanly). */
+  setAnnualGingerbread(data) {
+    setAnnualGingerbread(this, data);
+  }
+  /** Tap the miniature gingerbread bakery beside the cabin. */
+  triggerGingerbreadBakeryTap() {
+    return triggerGingerbreadBakeryTap(this);
+  }
+  /** Tap one of the permanent gingerbread residents (0 or 1). */
+  triggerGingerbreadResidentTap(index = 0) {
+    return triggerGingerbreadResidentTap(this, index);
+  }
+  /** Tap the holiday annual gingerbread resident. */
+  triggerAnnualGingerbreadTap() {
+    return triggerAnnualGingerbreadTap(this);
   }
   /** Feed throttled normalized pointer coords for gentle angle-clamped owl gaze tracking. */
   setPointerNdc(ndcX, ndcY) {
@@ -1840,6 +1920,7 @@ export class ChristmasScene {
     animateTree(this, t, dt);
     animateAnnualGift(this, t);
     updateTrain(this, t, dt);
+    updateGingerbread(this, t, dt, fadeDt);
     updateVoiceCapsule(this, t, dt);
     if (this.treeGlow) {
       const targetTree = this._targetTreeGlowIntensity == null
@@ -2082,6 +2163,16 @@ export class ChristmasScene {
     this.voiceCapsuleHit = null;
     this.voiceCapsuleRig = null;
     this.voiceCapsuleState = { visible: false, unlocked: false, playing: false };
+    this.gingerbreadSystem = null;
+    this.gingerbreadBakeryHit = null;
+    this.gingerbreadResidentHits = null;
+    this.gingerbreadAnnualHit = null;
+    this.gingerbreadBuilt = false;
+    this.gingerbreadAssetLoaded = false;
+    this.gingerbreadResidentCount = 0;
+    this.gingerbreadRidingTrain = false;
+    this.gingerbreadAnnualState = 'hidden';
+    this.gingerbreadAnnualYear = null;
     clearEnvMaterials();
     clearOrnamentCache();
     clearSharedTextures();

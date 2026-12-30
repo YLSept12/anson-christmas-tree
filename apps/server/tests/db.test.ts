@@ -12,6 +12,7 @@ const EXPECTED_TABLES = [
   'admin_recovery_codes',
   'admin_sessions',
   'annual_gift_claims',
+  'annual_gingerbread',
   'letters',
   'ornaments',
   'settings',

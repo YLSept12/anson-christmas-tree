@@ -2,6 +2,7 @@ export * from './campfire.js';
 export * from './contracts.js';
 export * from './day-night.js';
 export * from './festival.js';
+export * from './gingerbread.js';
 export * from './holiday.js';
 export * from './santa.js';
 export * from './schemas.js';

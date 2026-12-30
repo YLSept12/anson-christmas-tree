@@ -5,6 +5,7 @@
 export const ASSET_URLS = {
   t7Sculpted: '/assets/t7-sculpted.glb',
   clearingProps: '/assets/clearing-props.glb',
+  gingerbread: '/assets/gingerbread.glb',
   sleigh: '/assets/sleigh.glb',
   steamTrain: '/assets/steam-train.glb',
   winterSpruces: '/assets/winter-spruces.glb',

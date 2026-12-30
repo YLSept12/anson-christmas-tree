@@ -4,6 +4,7 @@ import type {
   MarshmallowStage,
   OrnamentColor,
   OrnamentType,
+  PublicAnnualGingerbread,
   PublicOrnament,
   SantaMode,
   SantaPhase,
@@ -15,6 +16,7 @@ import type {
 
 export type OwlState = 'idle' | 'dozing' | 'active' | 'hoot';
 export type RobinPerch = 'default' | 'alt';
+export type GingerbreadAnnualState = 'hidden' | 'riding' | 'arrived';
 
 export type ThemeId = 'emerald' | 'aurora' | 'champagne' | 'rose';
 export type QualityTier = 'high' | 'balanced' | 'saver';
@@ -43,6 +45,9 @@ export type ScenePickKind =
   | 'train-loco'
   | 'train-car'
   | 'marshmallow'
+  | 'gingerbread-bakery'
+  | 'gingerbread-resident'
+  | 'gingerbread-annual'
   | 'chimney'
   | 'sky';
 
@@ -172,6 +177,12 @@ export interface SceneDebugSnapshot {
   readonly voiceCapsuleVisible: boolean;
   readonly voiceCapsuleUnlocked: boolean;
   readonly voiceCapsulePlaying: boolean;
+  readonly gingerbreadBuilt: boolean;
+  readonly gingerbreadAssetLoaded: boolean;
+  readonly gingerbreadResidentCount: number;
+  readonly gingerbreadRidingTrain: boolean;
+  readonly gingerbreadAnnualState: GingerbreadAnnualState;
+  readonly gingerbreadAnnualYear: number | null;
   readonly shootingBounds: {
     readonly startY: number;
     readonly endY: number;
@@ -276,6 +287,10 @@ export interface SceneFacade {
     readonly unlocked: boolean;
     readonly playing: boolean;
   }): void;
+  setAnnualGingerbread(data: PublicAnnualGingerbread | null): void;
+  triggerGingerbreadBakeryTap(): boolean;
+  triggerGingerbreadResidentTap(index?: number): boolean;
+  triggerAnnualGingerbreadTap(): boolean;
   triggerChimneyEmbers(): boolean;
   triggerCabinDoorFeedback(): void;
   triggerCabinWindowFeedback(): void;

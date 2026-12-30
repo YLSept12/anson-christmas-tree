@@ -1,4 +1,5 @@
 import type {
+  AdminAnnualGingerbread,
   AdminOrnament,
   AdminPasskeyInfo,
   AdminVoiceCapsuleInfo,
@@ -11,6 +12,7 @@ import {
   deleteAdminOrnament,
   downloadAdminExport,
   fetchAdminCabin,
+  fetchAdminGingerbread,
   fetchAdminLetters,
   fetchAdminOrnaments,
   fetchAdminQuiz,
@@ -39,6 +41,7 @@ export function AdminDashboard({ onLoggedOut }: AdminDashboardProps) {
   const [cabinConfigured, setCabinConfigured] = useState(false);
   const [quiz, setQuiz] = useState<QuizConfig | null>(null);
   const [voiceCapsule, setVoiceCapsule] = useState<AdminVoiceCapsuleInfo | null>(null);
+  const [gingerbreadItems, setGingerbreadItems] = useState<readonly AdminAnnualGingerbread[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -47,13 +50,14 @@ export function AdminDashboard({ onLoggedOut }: AdminDashboardProps) {
       setLoading(true);
       setError(null);
       try {
-        const [ornRes, letRes, pkRes, cabinRes, quizRes, voiceRes] = await Promise.all([
+        const [ornRes, letRes, pkRes, cabinRes, quizRes, voiceRes, gbRes] = await Promise.all([
           fetchAdminOrnaments(signal),
           fetchAdminLetters(signal),
           fetchPasskeys(signal),
           fetchAdminCabin(signal),
           fetchAdminQuiz(signal),
           fetchAdminVoice(signal),
+          fetchAdminGingerbread(signal),
         ]);
         setOrnaments(ornRes.ornaments);
         setLetters(letRes.letters);
@@ -61,6 +65,7 @@ export function AdminDashboard({ onLoggedOut }: AdminDashboardProps) {
         setCabinConfigured(cabinRes.configured);
         setQuiz({ passScore: quizRes.passScore, questions: quizRes.questions });
         setVoiceCapsule(voiceRes.capsule);
+        setGingerbreadItems(gbRes.items);
       } catch (err) {
         if (signal?.aborted) return;
         if (err instanceof ApiError && err.status === 401) {
@@ -240,9 +245,11 @@ export function AdminDashboard({ onLoggedOut }: AdminDashboardProps) {
           passkeys={passkeys}
           cabinConfigured={cabinConfigured}
           quiz={quiz}
+          gingerbreadItems={gingerbreadItems}
           onPasskeysChanged={refreshPasskeysOnly}
           onCabinChanged={setCabinConfigured}
           onQuizChanged={setQuiz}
+          onGingerbreadChanged={setGingerbreadItems}
         />
       ) : null}
     </div>

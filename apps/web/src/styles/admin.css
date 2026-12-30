@@ -843,6 +843,151 @@ textarea:focus {
   border-top: 1px solid rgba(247, 234, 210, 0.14);
 }
 
+/* ---------- annual gingerbread settings card ---------- */
+.gb-form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gb-row-two {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 10px;
+}
+
+.gb-scarf-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.gb-scarf-btn {
+  appearance: none;
+  cursor: pointer;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 6px 4px;
+  border-radius: var(--r-pill);
+  border: 1px solid rgba(247, 234, 210, 0.2);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--mist);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.gb-scarf-btn.active {
+  background: linear-gradient(180deg, #f6d893, #dfae4e);
+  color: var(--ink);
+  border-color: transparent;
+}
+
+.gb-scarf-btn:focus-visible {
+  outline: 2px solid var(--gold-300);
+  outline-offset: 2px;
+}
+
+.gb-scarf-swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  flex: 0 0 11px;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+}
+
+.gb-blessing-input {
+  min-height: 68px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.gb-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gb-actions .btn {
+  flex: 1 1 140px;
+}
+
+.gb-toggle-btn.is-on {
+  border-color: var(--ok-border);
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.gb-list {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(247, 234, 210, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gb-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: rgba(8, 12, 30, 0.5);
+  border: 1px solid rgba(243, 212, 139, 0.2);
+}
+
+.gb-item-main {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.gb-item-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.gb-item-year {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--gold-300);
+  font-weight: 600;
+}
+
+.gb-item-name {
+  font-size: var(--fs-md);
+  color: var(--cream-100);
+  font-weight: 600;
+}
+
+.gb-item-blessing {
+  margin: 5px 0 0;
+  font-size: var(--fs-sm);
+  color: var(--mist);
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+@media (max-width: 560px) {
+  .gb-scarf-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 560px) {
   .admin-wrap {
     padding: calc(16px + env(safe-area-inset-top, 0px)) 12px

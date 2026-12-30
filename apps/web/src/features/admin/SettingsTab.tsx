@@ -1,5 +1,12 @@
 import {
+  type AdminAnnualGingerbread,
   type AdminPasskeyInfo,
+  GINGERBREAD_SCARF_META,
+  type GingerbreadScarfColor,
+  MAX_GINGERBREAD_BLESSING_LEN,
+  MAX_GINGERBREAD_NAME_LEN,
+  MAX_GINGERBREAD_YEAR,
+  MIN_GINGERBREAD_YEAR,
   type QuizConfig,
   type QuizQuestion,
   WEATHER_KINDS,
@@ -11,8 +18,10 @@ import { startRegistration } from '@simplewebauthn/browser';
 import { useState } from 'preact/hooks';
 import {
   beginPasskeyRegister,
+  deleteAdminGingerbread,
   deletePasskey,
   saveAdminCabin,
+  saveAdminGingerbread,
   saveAdminQuiz,
   verifyPasskeyRegister,
 } from '../../core/admin-api.js';
@@ -25,9 +34,11 @@ interface SettingsTabProps {
   readonly passkeys: readonly AdminPasskeyInfo[];
   readonly cabinConfigured: boolean;
   readonly quiz: QuizConfig;
+  readonly gingerbreadItems: readonly AdminAnnualGingerbread[];
   readonly onPasskeysChanged: () => Promise<void>;
   readonly onCabinChanged: (configured: boolean) => void;
   readonly onQuizChanged: (quiz: QuizConfig) => void;
+  readonly onGingerbreadChanged: (items: readonly AdminAnnualGingerbread[]) => void;
 }
 
 function makeOptionId(index: number): string {
@@ -50,10 +61,26 @@ export function SettingsTab({
   passkeys,
   cabinConfigured,
   quiz,
+  gingerbreadItems,
   onPasskeysChanged,
   onCabinChanged,
   onQuizChanged,
+  onGingerbreadChanged,
 }: SettingsTabProps) {
+  const defaultYear = getFestivalClockState(Date.now()).year;
+  const initialCurrent = gingerbreadItems.find((item) => item.year === defaultYear);
+
+  // ---- Annual Gingerbread ----
+  const [gbYear, setGbYear] = useState<number>(initialCurrent?.year ?? defaultYear);
+  const [gbName, setGbName] = useState<string>(initialCurrent?.name ?? '');
+  const [gbScarf, setGbScarf] = useState<GingerbreadScarfColor>(
+    initialCurrent?.scarfColor ?? 'crimson',
+  );
+  const [gbBlessing, setGbBlessing] = useState<string>(initialCurrent?.blessing ?? '');
+  const [gbEnabled, setGbEnabled] = useState<boolean>(initialCurrent?.enabled ?? true);
+  const [gbBusy, setGbBusy] = useState(false);
+  const [gbMsg, setGbMsg] = useState<{ text: string; err: boolean } | null>(null);
+
   // ---- Passkey ----
   const canPasskey = supportsPasskeys();
   const [pkLabel, setPkLabel] = useState('');
@@ -266,9 +293,83 @@ export function SettingsTab({
     }
   };
 
-  const previewYear = getFestivalClockState(Date.now()).year;
+  const previewYear = defaultYear;
   const eveSimHref = `/?simTime=${encodeURIComponent(`${previewYear}-12-24T21:00:00+08:00`)}`;
   const xmasSimHref = `/?simTime=${encodeURIComponent(`${previewYear}-12-25T20:00:00+08:00`)}`;
+
+  const handleLoadGingerbread = (item: AdminAnnualGingerbread) => {
+    setGbYear(item.year);
+    setGbName(item.name);
+    setGbScarf(item.scarfColor);
+    setGbBlessing(item.blessing);
+    setGbEnabled(item.enabled);
+    setGbMsg(null);
+  };
+
+  const handleSaveGingerbread = async (e: Event) => {
+    e.preventDefault();
+    setGbMsg(null);
+    const name = gbName.trim();
+    const blessing = gbBlessing.trim();
+    if (
+      !Number.isInteger(gbYear) ||
+      gbYear < MIN_GINGERBREAD_YEAR ||
+      gbYear > MAX_GINGERBREAD_YEAR
+    ) {
+      setGbMsg({
+        text: `年份需在 ${MIN_GINGERBREAD_YEAR}–${MAX_GINGERBREAD_YEAR} 之间。`,
+        err: true,
+      });
+      return;
+    }
+    if (!name || name.length > MAX_GINGERBREAD_NAME_LEN) {
+      setGbMsg({ text: `请填写 1–${MAX_GINGERBREAD_NAME_LEN} 字的名字。`, err: true });
+      return;
+    }
+    if (!blessing || blessing.length > MAX_GINGERBREAD_BLESSING_LEN) {
+      setGbMsg({ text: `请填写 1–${MAX_GINGERBREAD_BLESSING_LEN} 字的祝福语。`, err: true });
+      return;
+    }
+    setGbBusy(true);
+    try {
+      const saved = await saveAdminGingerbread({
+        year: gbYear,
+        name,
+        scarfColor: gbScarf,
+        blessing,
+        enabled: gbEnabled,
+      });
+      const next = [...gingerbreadItems.filter((item) => item.year !== saved.year), saved].sort(
+        (a, b) => b.year - a.year,
+      );
+      onGingerbreadChanged(next);
+      setGbMsg({ text: `${saved.year} 年年度姜饼人已保存。`, err: false });
+    } catch (err) {
+      setGbMsg({
+        text: err instanceof Error ? err.message : '保存年度姜饼人失败。',
+        err: true,
+      });
+    } finally {
+      setGbBusy(false);
+    }
+  };
+
+  const handleDeleteGingerbread = async (year: number) => {
+    setGbMsg(null);
+    setGbBusy(true);
+    try {
+      await deleteAdminGingerbread(year);
+      onGingerbreadChanged(gingerbreadItems.filter((item) => item.year !== year));
+      setGbMsg({ text: `已删除 ${year} 年年度姜饼人。`, err: false });
+    } catch (err) {
+      setGbMsg({
+        text: err instanceof Error ? err.message : '删除年度姜饼人失败。',
+        err: true,
+      });
+    } finally {
+      setGbBusy(false);
+    }
+  };
 
   return (
     <div id="settingsPanel">
@@ -318,6 +419,168 @@ export function SettingsTab({
             ))}
           </div>
         </div>
+      </section>
+
+      {/* 0.5 Annual Gingerbread Resident */}
+      <section class="panel" id="adminGingerbreadCard" aria-label="年度姜饼人">
+        <div class="panel-head">
+          <h2 class="panel-title">
+            <Icon name="sparkle" />
+            年度姜饼人
+          </h2>
+          <span
+            class={gingerbreadItems.length > 0 ? 'status-badge is-ok' : 'status-badge is-muted'}
+          >
+            已配置 {gingerbreadItems.length} 年
+          </span>
+        </div>
+
+        <form class="gb-form" onSubmit={(e) => void handleSaveGingerbread(e)}>
+          <div class="gb-row-two">
+            <label class="field gb-year-field">
+              <span class="field-label">年份</span>
+              <input
+                id="adminGingerbreadYearInput"
+                type="number"
+                min={MIN_GINGERBREAD_YEAR}
+                max={MAX_GINGERBREAD_YEAR}
+                value={gbYear}
+                onInput={(e) => {
+                  const v = Number.parseInt((e.currentTarget as HTMLInputElement).value, 10);
+                  if (Number.isFinite(v)) setGbYear(v);
+                }}
+              />
+            </label>
+            <label class="field gb-name-field">
+              <span class="field-label">名字（最多 {MAX_GINGERBREAD_NAME_LEN} 字）</span>
+              <input
+                id="adminGingerbreadNameInput"
+                type="text"
+                maxLength={MAX_GINGERBREAD_NAME_LEN}
+                value={gbName}
+                placeholder="如：小肉桂"
+                onInput={(e) => setGbName((e.currentTarget as HTMLInputElement).value)}
+              />
+            </label>
+          </div>
+
+          <div class="field">
+            <span class="field-label">围巾颜色</span>
+            <fieldset
+              id="adminGingerbreadScarfSeg"
+              class="gb-scarf-grid"
+              aria-label="围巾颜色"
+              data-value={gbScarf}
+            >
+              {GINGERBREAD_SCARF_META.map((meta) => {
+                const active = gbScarf === meta.key;
+                return (
+                  <button
+                    key={meta.key}
+                    type="button"
+                    data-scarf={meta.key}
+                    aria-pressed={active}
+                    class={active ? 'gb-scarf-btn active' : 'gb-scarf-btn'}
+                    onClick={() => setGbScarf(meta.key)}
+                  >
+                    <span class="gb-scarf-swatch" style={{ backgroundColor: meta.hex }} />
+                    <span>{meta.label}</span>
+                  </button>
+                );
+              })}
+            </fieldset>
+          </div>
+
+          <label class="field">
+            <span class="field-label">祝福语（最多 {MAX_GINGERBREAD_BLESSING_LEN} 字）</span>
+            <textarea
+              id="adminGingerbreadBlessingInput"
+              class="gb-blessing-input"
+              maxLength={MAX_GINGERBREAD_BLESSING_LEN}
+              rows={2}
+              value={gbBlessing}
+              placeholder="12/24–25 小火车送达后对访客说的话"
+              onInput={(e) => setGbBlessing((e.currentTarget as HTMLTextAreaElement).value)}
+            />
+          </label>
+
+          <div class="gb-actions">
+            <button
+              id="adminGingerbreadEnabledToggle"
+              type="button"
+              role="switch"
+              aria-checked={gbEnabled}
+              class={
+                gbEnabled
+                  ? 'btn btn-ghost btn-sm gb-toggle-btn is-on'
+                  : 'btn btn-ghost btn-sm gb-toggle-btn'
+              }
+              onClick={() => setGbEnabled((prev) => !prev)}
+            >
+              <span>{gbEnabled ? '已启用（12/24–25 亮相）' : '已停用'}</span>
+            </button>
+            <button
+              id="adminGingerbreadSaveBtn"
+              type="submit"
+              class="btn btn-primary btn-sm"
+              disabled={gbBusy}
+            >
+              {gbBusy ? '保存中…' : '保存年度姜饼人'}
+            </button>
+          </div>
+        </form>
+
+        {gbMsg ? (
+          <output id="adminGingerbreadMsg" class={gbMsg.err ? 'msg msg-err' : 'msg msg-ok'}>
+            {gbMsg.text}
+          </output>
+        ) : null}
+
+        {gingerbreadItems.length > 0 ? (
+          <div id="adminGingerbreadList" class="gb-list">
+            {gingerbreadItems.map((item) => {
+              const meta = GINGERBREAD_SCARF_META.find((m) => m.key === item.scarfColor);
+              return (
+                <div key={item.year} class="gb-item-row" data-gb-year={item.year}>
+                  <div class="gb-item-main">
+                    <div class="gb-item-head">
+                      <span class="gb-item-year">{item.year}</span>
+                      <span
+                        class="gb-scarf-swatch"
+                        style={{ backgroundColor: meta?.hex ?? '#8e242c' }}
+                      />
+                      <b class="gb-item-name">{item.name}</b>
+                      <span class={item.enabled ? 'status-badge is-ok' : 'status-badge is-muted'}>
+                        {item.enabled ? '启用' : '停用'}
+                      </span>
+                    </div>
+                    <p class="gb-item-blessing">{item.blessing}</p>
+                  </div>
+                  <div class="row-actions">
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-sm"
+                      disabled={gbBusy}
+                      onClick={() => handleLoadGingerbread(item)}
+                    >
+                      编辑
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-danger btn-sm"
+                      aria-label={`删除 ${item.year} 年姜饼人`}
+                      disabled={gbBusy}
+                      onClick={() => void handleDeleteGingerbread(item.year)}
+                    >
+                      <Icon name="trash" />
+                      <span>删除</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
       </section>
 
       {/* 1. Passkey management */}

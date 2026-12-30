@@ -1,4 +1,5 @@
 import type { FestivalPhase } from './festival.js';
+import type { PublicAnnualGingerbread } from './gingerbread.js';
 import type { HolidayGiftEffect } from './holiday.js';
 import type { VisitorVoiceCapsuleState } from './voice.js';
 
@@ -217,6 +218,8 @@ export interface VisitorMeResponse {
   allowSimTime: boolean;
   holiday: VisitorHolidayInfo;
   voiceCapsule: VisitorVoiceCapsuleState;
+  annualGingerbread: PublicAnnualGingerbread | null;
+  annualGingerbreadArchive: readonly PublicAnnualGingerbread[];
 }
 
 export interface AnnualGiftClaimRequest {
@@ -248,7 +251,8 @@ export type SseEventName =
   | 'ornament:deleted'
   | 'letter:created'
   | 'letter:deleted'
-  | 'voice:updated';
+  | 'voice:updated'
+  | 'gingerbread:updated';
 
 export type SseEventPayload =
   | {
@@ -271,6 +275,9 @@ export type SseEventPayload =
     }
   | {
       type: 'voice:updated';
+    }
+  | {
+      type: 'gingerbread:updated';
     };
 
 export interface AuthStatusResponse {

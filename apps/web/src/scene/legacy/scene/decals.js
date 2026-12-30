@@ -43,6 +43,7 @@ export function buildDecals(ctx) {
   shadow(LAYOUT.snowman[0], LAYOUT.snowman[1], 1.15, 1.0, true);
   shadow(LAYOUT.character[0], LAYOUT.character[1], 1.35, 1.1, true);
   shadow(LAYOUT.mailbox[0], LAYOUT.mailbox[1], 0.95, 0.85, true);
+  shadow(LAYOUT.gingerbreadBakery[0], LAYOUT.gingerbreadBakery[1], 1.05, 0.92, true);
   shadow(LAYOUT.sign[0], LAYOUT.sign[1], 1.05, 0.8, true);
   shadow(LAYOUT.bench[0], LAYOUT.bench[1], 1.85, 1.05, true, -0.45, 0.018);
   shadow(LAYOUT.streetlamp[0], LAYOUT.streetlamp[1], 0.95, 0.85, true, 0, 0.018);
@@ -68,6 +69,7 @@ export function buildDecals(ctx) {
   pool(0, 0, 8.8, 8.8, 0xffa64c, 0.48, 0.028);
   pool(0, 0, 5.2, 5.2, 0xffc47c, 0.34, 0.031);
   pool(LAYOUT.mailbox[0], LAYOUT.mailbox[1] + 0.1, 1.5, 1.3, 0xffa64c, 0.24, 0.034);
+  pool(LAYOUT.gingerbreadBakery[0] + 0.18, LAYOUT.gingerbreadBakery[1] + 0.1, 1.35, 1.15, 0xffb25e, 0.20, 0.033);
   pool(LAYOUT.sign[0] + 0.2, LAYOUT.sign[1] + 0.1, 1.4, 1.2, 0xffa64c, 0.16, 0.034);
   pool(LAYOUT.snowman[0], LAYOUT.snowman[1], 1.3, 1.1, 0xffb866, 0.10, 0.035);
   // cabin window + porch spill (local right/front of the cabin, scale 0.8)

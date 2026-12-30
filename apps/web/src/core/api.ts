@@ -118,10 +118,17 @@ export async function fetchHealth(signal?: AbortSignal): Promise<HealthResponse>
 }
 
 export async function fetchMe(signal?: AbortSignal): Promise<VisitorMeResponse> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (typeof location !== 'undefined') {
+    const simParam = new URLSearchParams(location.search).get('simTime');
+    if (simParam) {
+      headers['X-Preview-Sim-Time'] = simParam;
+    }
+  }
   const res = await fetch('/api/me', {
     method: 'GET',
     credentials: 'same-origin',
-    headers: { Accept: 'application/json' },
+    headers,
     ...(signal ? { signal } : {}),
   });
   if (!res.ok) await throwApiError(res, '获取访客状态失败');

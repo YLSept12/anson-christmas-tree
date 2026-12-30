@@ -36,6 +36,13 @@
       "when": 1767052800000,
       "tag": "0005_voice_capsules",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1767139200000,
+      "tag": "0006_annual_gingerbread",
+      "breakpoints": true
     }
   ]
 }

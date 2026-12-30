@@ -3,11 +3,12 @@ import {
   MAX_PER_DEVICE,
   type VisitorMeResponse,
   getFestivalClockState,
+  parseSimTimeParam,
 } from '@anson-tree/shared';
 import { Hono } from 'hono';
 import type { ServerConfig } from '../config.js';
 import { verifyQuizToken } from '../domain/crypto.js';
-import { toVisitorVoiceCapsuleState } from '../domain/views.js';
+import { resolveVisitorAnnualGingerbreads, toVisitorVoiceCapsuleState } from '../domain/views.js';
 import { isAdminAuthenticated } from '../http/admin-session.js';
 import { readQuizCookie, resolveVisitor } from '../http/visitor-cookie.js';
 import type { AdminStore } from '../infra/admin-store.js';
@@ -43,6 +44,17 @@ export function createMeRoute({ store, adminStore, config, now }: MeRouteDeps): 
     const allowSimTime = !config.isProduction || isAdmin || config.allowSimTime;
 
     const clock = getFestivalClockState(nowMs);
+    const previewSimRaw = allowSimTime
+      ? (c.req.query('simTime') ?? c.req.header('x-preview-sim-time') ?? null)
+      : null;
+    const previewSimMs = previewSimRaw ? parseSimTimeParam(previewSimRaw) : null;
+    const gingerbreadClock =
+      allowSimTime && previewSimMs !== null ? getFestivalClockState(previewSimMs) : clock;
+    const annualGingerbreads = resolveVisitorAnnualGingerbreads(
+      store.annualGingerbread.list(),
+      gingerbreadClock,
+    );
+
     const claim = store.holidayGifts.findByDeviceAndYear(deviceHash, clock.year);
     const activeVoice = store.voiceCapsule.getActive();
     const voiceCapsule = toVisitorVoiceCapsuleState(activeVoice, {
@@ -71,6 +83,8 @@ export function createMeRoute({ store, adminStore, config, now }: MeRouteDeps): 
         claimedRewardId: claim?.rewardId ?? null,
       },
       voiceCapsule,
+      annualGingerbread: annualGingerbreads.current,
+      annualGingerbreadArchive: annualGingerbreads.archive,
     };
     return c.json(payload, 200);
   });

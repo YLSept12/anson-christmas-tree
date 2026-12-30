@@ -4,6 +4,8 @@ import {
   EGG_TOTAL,
   ERROR_CODES,
   type FestivalPhase,
+  GINGERBREAD_RESIDENT_LINES,
+  GINGERBREAD_SCARF_META,
   type HolidayStampKey,
   MAX_PER_DEVICE,
   type MarshmallowStage,
@@ -19,6 +21,7 @@ import {
   getDayNightState,
   isValidTimeOfDayMode,
   pickMarshmallowEatLine,
+  pickNextCookieFortune,
   resolveEffectiveHour,
   tryConsumeTrainSseNotify,
 } from '@anson-tree/shared';
@@ -47,6 +50,7 @@ import {
   loadBoxUnlocked,
   loadFoundEggs,
   loadHolidayStamps,
+  loadMetAnnualResidents,
   loadMilestoneCelebrated,
   loadSnowLevel,
   loadThemeId,
@@ -55,6 +59,7 @@ import {
   saveBoxUnlocked,
   saveFoundEggs,
   saveHolidayStamps,
+  saveMetAnnualResidents,
   saveMilestoneCelebrated,
   saveQualityPref,
   saveSnowLevel,
@@ -123,6 +128,8 @@ let hintSeq = 0;
 let bubbleTimer: ReturnType<typeof setTimeout> | null = null;
 let lastMascotIdx = -1;
 let lastMascotAt = 0;
+let lastCookieFortuneIdx: number | null = null;
+let lastResidentLineIdx = -1;
 let cabinOpenTimer: ReturnType<typeof setTimeout> | null = null;
 let cabinFocusing = false;
 let pushedPhotoHistory = false;
@@ -204,6 +211,7 @@ export function bindRuntime(scene: SceneFacade | null, music: MusicEngine): void
   applyWeather({ instant: true });
   syncSceneClockState(true);
   syncSceneVoiceCapsule();
+  syncSceneAnnualGingerbread();
 }
 
 export function isCabinFocusing(): boolean {
@@ -229,6 +237,7 @@ export const ornamentCount = signal<number>(0);
 export const letterCount = signal<number>(0);
 export const visitorMe = signal<VisitorMeResponse | null>(null);
 export const holidayStamps = signal<HolidayStampMap>(loadHolidayStamps());
+export const metAnnualResidents = signal<Set<number>>(loadMetAnnualResidents());
 export const previewGiftClaimed = signal<boolean>(false);
 
 const initialTimeModePref = loadTimeMode();
@@ -335,6 +344,64 @@ export function syncSceneVoiceCapsule(): void {
     unlocked,
     playing: unlocked && voicePlaying.value,
   });
+}
+
+export function syncSceneAnnualGingerbread(): void {
+  activeScene?.setAnnualGingerbread(visitorMe.value?.annualGingerbread ?? null);
+}
+
+export function recordAnnualResidentMet(
+  year: number,
+  options: { readonly persist?: boolean } = {},
+): void {
+  const current = metAnnualResidents.value;
+  if (current.has(year)) return;
+  const next = new Set(current);
+  next.add(year);
+  metAnnualResidents.value = next;
+  if (options.persist !== false) {
+    saveMetAnnualResidents(next);
+  }
+}
+
+export function triggerGingerbreadBakeryFortune(): string {
+  const picked = pickNextCookieFortune(lastCookieFortuneIdx);
+  lastCookieFortuneIdx = picked.index;
+  activeMusic?.playGingerbreadChime();
+  showToast(`今日饼干签 · ${picked.text}`, 3600);
+  return picked.text;
+}
+
+export function triggerGingerbreadResidentGreet(): string {
+  const total = GINGERBREAD_RESIDENT_LINES.length;
+  let idx = Math.floor(Math.random() * total);
+  if (total > 1 && idx === lastResidentLineIdx) {
+    idx = (idx + 1) % total;
+  }
+  lastResidentLineIdx = idx;
+  const line = GINGERBREAD_RESIDENT_LINES[idx] ?? '';
+  activeMusic?.playGingerbreadChime();
+  if (line) showToast(line, 2400);
+  return line;
+}
+
+export function openAnnualGingerbreadCard(): boolean {
+  const item = visitorMe.value?.annualGingerbread;
+  if (!item) return false;
+  const scarfMeta = GINGERBREAD_SCARF_META.find((m) => m.key === item.scarfColor);
+  const scarfLabel = scarfMeta?.label ?? '冬夜';
+  const holiday = getEffectiveHolidayContext();
+  recordAnnualResidentMet(item.year, { persist: !holiday.isPreview });
+  activeMusic?.playGingerbreadChime();
+  showCard({
+    icon: 'sparkle',
+    holidayBadge: `✦ ${item.year} 年度姜饼人`,
+    badge: `${item.name} · ${scarfLabel}围巾`,
+    text: item.blessing,
+    author: `— ${item.year} 年的树脚小住客`,
+    meta: '已收录进《雪夜异闻录》年度姜饼人附页',
+  });
+  return true;
 }
 
 export function openVoicePlayer(): boolean {
@@ -1140,6 +1207,7 @@ export async function refreshVisitorMe(signal?: AbortSignal): Promise<VisitorMeR
     }
     syncSceneClockState(true);
     syncSceneVoiceCapsule();
+    syncSceneAnnualGingerbread();
     return me;
   } catch {
     return null;

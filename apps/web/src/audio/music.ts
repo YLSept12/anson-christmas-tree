@@ -1286,6 +1286,66 @@ export class MusicEngine {
     this.bell(N.A5, t + 0.065, 0.07, 1.05);
   }
 
+  playGingerbreadChime(): void {
+    if (this.disposed || !this.ctx || !this.master || this.muted || this.ctx.state !== 'running') {
+      return;
+    }
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+      return;
+    }
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const notes: readonly (readonly [number, number, number, number])[] = [
+      [0.0, N.E5, 0.14, 0.24],
+      [0.085, N.A5, 0.12, 0.34],
+    ];
+    for (const [offset, midi, peak, dur] of notes) {
+      const t0 = now + offset;
+      const freq = NOTE(midi);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(peak, t0 + 0.007);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      gain.connect(this.master);
+
+      const osc1 = ctx.createOscillator();
+      osc1.type = 'triangle';
+      osc1.frequency.setValueAtTime(freq, t0);
+
+      const osc2 = ctx.createOscillator();
+      osc2.type = 'sine';
+      osc2.frequency.setValueAtTime(freq * 2.0, t0);
+      const g2 = ctx.createGain();
+      g2.gain.value = 0.26;
+
+      osc1.connect(gain);
+      osc2.connect(g2);
+      g2.connect(gain);
+
+      let remaining = 2;
+      const release = (): void => {
+        remaining -= 1;
+        if (remaining <= 0) {
+          try {
+            osc1.disconnect();
+            osc2.disconnect();
+            g2.disconnect();
+            gain.disconnect();
+          } catch {
+            // Ignore already-disconnected nodes
+          }
+        }
+      };
+      osc1.onended = release;
+      osc2.onended = release;
+
+      osc1.start(t0);
+      osc2.start(t0);
+      osc1.stop(t0 + dur + 0.03);
+      osc2.stop(t0 + dur + 0.03);
+    }
+  }
+
   playPageTurn(direction: 'next' | 'prev' = 'next'): void {
     if (
       this.disposed ||

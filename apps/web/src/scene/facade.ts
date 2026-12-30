@@ -2,6 +2,7 @@ import type {
   MarshmallowDonenessTier,
   OrnamentColor,
   OrnamentType,
+  PublicAnnualGingerbread,
   PublicOrnament,
   SantaMode,
   SantaPhase,
@@ -569,6 +570,26 @@ class ChristmasSceneFacade implements SceneFacade {
     this.inner.setVoiceCapsuleState(state);
   }
 
+  setAnnualGingerbread(data: PublicAnnualGingerbread | null): void {
+    if (this.disposed) return;
+    this.inner.setAnnualGingerbread(data);
+  }
+
+  triggerGingerbreadBakeryTap(): boolean {
+    if (this.disposed) return false;
+    return this.inner.triggerGingerbreadBakeryTap();
+  }
+
+  triggerGingerbreadResidentTap(index = 0): boolean {
+    if (this.disposed) return false;
+    return this.inner.triggerGingerbreadResidentTap(index);
+  }
+
+  triggerAnnualGingerbreadTap(): boolean {
+    if (this.disposed) return false;
+    return this.inner.triggerAnnualGingerbreadTap();
+  }
+
   triggerChimneyEmbers(): boolean {
     if (this.disposed) return false;
     return this.inner.triggerChimneyEmbers();
@@ -677,6 +698,12 @@ class ChristmasSceneFacade implements SceneFacade {
       voiceCapsuleVisible: Boolean(this.inner.voiceCapsuleState?.visible),
       voiceCapsuleUnlocked: Boolean(this.inner.voiceCapsuleState?.unlocked),
       voiceCapsulePlaying: Boolean(this.inner.voiceCapsuleState?.playing),
+      gingerbreadBuilt: Boolean(this.inner.gingerbreadBuilt),
+      gingerbreadAssetLoaded: Boolean(this.inner.gingerbreadAssetLoaded),
+      gingerbreadResidentCount: this.inner.gingerbreadResidentCount ?? 0,
+      gingerbreadRidingTrain: Boolean(this.inner.gingerbreadRidingTrain),
+      gingerbreadAnnualState: this.inner.gingerbreadAnnualState ?? 'hidden',
+      gingerbreadAnnualYear: this.inner.gingerbreadAnnualYear ?? null,
       shootingBounds,
     };
   }

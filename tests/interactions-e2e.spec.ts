@@ -410,6 +410,7 @@ let t2Shots: ReturnType<typeof createShotDir> | null = null;
 let t5Shots: ReturnType<typeof createShotDir> | null = null;
 let t8Shots: ReturnType<typeof createShotDir> | null = null;
 let t9Shots: ReturnType<typeof createShotDir> | null = null;
+let t11Shots: ReturnType<typeof createShotDir> | null = null;
 
 test.beforeAll(async () => {
   p03Shots = createShotDir('v2-p03');
@@ -417,6 +418,7 @@ test.beforeAll(async () => {
   t5Shots = KEEP_TEST_SHOTS ? createShotDir('v2-t5') : null;
   t8Shots = KEEP_TEST_SHOTS ? createShotDir('v2-t8') : null;
   t9Shots = KEEP_TEST_SHOTS ? createShotDir('v2-t9') : null;
+  t11Shots = KEEP_TEST_SHOTS ? createShotDir('v2-t11') : null;
   server = await startV2Server();
 });
 
@@ -444,6 +446,10 @@ test.afterAll(async () => {
   if (t9Shots) {
     t9Shots.cleanup();
     t9Shots = null;
+  }
+  if (t11Shots) {
+    t11Shots.cleanup();
+    t11Shots = null;
   }
 });
 
@@ -3214,4 +3220,455 @@ test('T9 voice capsule 3D tape deck gating, letter unlock, mini player, mute/pho
   }
 
   await voiceServer.stop();
+});
+
+test('T11 gingerbread residents, bakery cookie fortune, SSE annual delivery & book annex', async ({
+  browser,
+}) => {
+  test.setTimeout(process.env.CI ? 180_000 : 120_000);
+  const qualityParam = KEEP_TEST_SHOTS ? '' : '&quality=saver';
+
+  type GingerSnap = {
+    gingerbreadBuilt: boolean;
+    gingerbreadAssetLoaded: boolean;
+    gingerbreadResidentCount: number;
+    gingerbreadRidingTrain: boolean;
+    gingerbreadAnnualState: 'hidden' | 'riding' | 'arrived';
+    gingerbreadAnnualYear: number | null;
+  };
+
+  const readGingerSnap = (page: Page) =>
+    page.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: { scene?: { getDebugSnapshot?: () => GingerSnap } | null };
+      };
+      return w.__xtree?.scene?.getDebugSnapshot?.() ?? null;
+    });
+
+  const setupAndSaveAnnual = async (
+    baseUrl: string,
+    payload: {
+      year: number;
+      name: string;
+      scarfColor: 'crimson' | 'pine' | 'gold' | 'ice' | 'berry';
+      blessing: string;
+      enabled: boolean;
+    },
+    existingCookie?: string,
+  ): Promise<string> => {
+    let cookie = existingCookie ?? '';
+    if (!cookie) {
+      const setupRes = await fetch(`${baseUrl}/api/auth/setup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+        body: JSON.stringify({ password: 'GingerE2ePassword!2026' }),
+      });
+      expect(setupRes.status).toBe(201);
+      const map = new Map<string, string>();
+      for (const line of setupRes.headers.getSetCookie()) {
+        const pair = line.split(';')[0] ?? '';
+        const eq = pair.indexOf('=');
+        if (eq > 0) map.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim());
+      }
+      cookie = [...map.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+    }
+    const putRes = await fetch(`${baseUrl}/api/admin/gingerbread`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: baseUrl,
+        Cookie: cookie,
+      },
+      body: JSON.stringify(payload),
+    });
+    expect(putRes.status).toBe(200);
+    return cookie;
+  };
+
+  // 1. Non-holiday gating (2026-12-23): even if admin created 2026 annual gingerbread,
+  //    ordinary visitor /api/me must NOT leak it and scene keeps gingerbreadAnnualState === 'hidden'
+  const dec23Server = await startV2Server({
+    NODE_ENV: 'test',
+    TEST_SERVER_NOW_MS: String(Date.parse('2026-12-23T21:00:00+08:00')),
+  });
+  await setupAndSaveAnnual(dec23Server.baseUrl, {
+    year: 2026,
+    name: '未公开草稿',
+    scarfColor: 'crimson',
+    blessing: '12/23 不应泄露',
+    enabled: true,
+  });
+  const dec23Ctx = await browser.newContext({
+    viewport: { width: 360, height: 640 },
+    deviceScaleFactor: 1,
+    isMobile: true,
+    hasTouch: true,
+  });
+  const dec23Page = await dec23Ctx.newPage();
+  try {
+    const mePromise = dec23Page.waitForResponse((r) => r.url().endsWith('/api/me'));
+    await dec23Page.goto(`${dec23Server.baseUrl}/?quality=saver`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30_000,
+    });
+    const meJson = (await (await mePromise).json()) as {
+      annualGingerbread: unknown;
+      annualGingerbreadArchive: unknown[];
+    };
+    expect(meJson.annualGingerbread).toBeNull();
+    expect(meJson.annualGingerbreadArchive).toEqual([]);
+
+    await waitSceneReady(dec23Page);
+    await dec23Page.locator('#enterBtn').click();
+    await expect(dec23Page.locator('#topbar')).toBeVisible();
+    await expect
+      .poll(async () => readGingerSnap(dec23Page), { timeout: 20_000 })
+      .toMatchObject({
+        gingerbreadBuilt: true,
+        gingerbreadResidentCount: 2,
+        gingerbreadAnnualState: 'hidden',
+        gingerbreadAnnualYear: null,
+      });
+  } finally {
+    await dec23Ctx.close();
+    await dec23Server.stop();
+  }
+
+  // 2. Authoritative 2026-12-24 Eve server: bakery cookie fortune (0 writes), permanent resident tap,
+  //    live SSE annual gingerbread delivery, blessing card & 《雪夜异闻录》 appendix recording
+  const eveServer = await startV2Server({
+    NODE_ENV: 'test',
+    TEST_SERVER_NOW_MS: String(Date.parse('2026-12-24T21:00:00+08:00')),
+  });
+  const ctx = await browser.newContext({
+    viewport: { width: 360, height: 640 },
+    deviceScaleFactor: 1,
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await ctx.newPage();
+
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const externalRequests: string[] = [];
+  const blobRequests: string[] = [];
+  const apiWriteRequests: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('request', (req) => {
+    const url = req.url();
+    if (url.startsWith('blob:')) {
+      blobRequests.push(url);
+      return;
+    }
+    if (!url.startsWith(eveServer.baseUrl) && !url.startsWith('data:')) {
+      externalRequests.push(url);
+      return;
+    }
+    if (
+      url.startsWith(`${eveServer.baseUrl}/api/`) &&
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method())
+    ) {
+      apiWriteRequests.push(`${req.method()} ${url}`);
+    }
+  });
+
+  try {
+    await page.goto(`${eveServer.baseUrl}/?${qualityParam.replace(/^&/, '')}`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30_000,
+    });
+    await waitSceneReady(page);
+    await page.locator('#enterBtn').click();
+    await expect(page.locator('#topbar')).toBeVisible();
+
+    await expect
+      .poll(async () => readGingerSnap(page), { timeout: 25_000 })
+      .toMatchObject({
+        gingerbreadBuilt: true,
+        gingerbreadAssetLoaded: true,
+        gingerbreadResidentCount: 2,
+        gingerbreadAnnualState: 'hidden',
+      });
+
+    // Click miniature gingerbread bakery -> local cookie fortune toast, ZERO API write requests
+    const bakeryViews: ViewCandidate[] = [
+      { az: -1.62, pol: 1.38, dist: 15.6 },
+      { az: -1.52, pol: 1.4, dist: 16.0 },
+      { az: -1.72, pol: 1.36, dist: 15.2 },
+    ];
+    const bakeryPt = await findPickPoint(page, ['gingerbread-bakery'], bakeryViews, {
+      step: 8,
+      yMin: 80,
+      yMax: 540,
+    });
+    await lockOrbitView(page, bakeryPt.view);
+    await page.mouse.click(bakeryPt.x, bakeryPt.y);
+    await expect(page.locator('.toast')).toContainText('今日饼干签 ·', { timeout: 10_000 });
+    expect(apiWriteRequests).toEqual([]);
+
+    // Click a permanent gingerbread resident -> cheerful toast response
+    const residentViews: ViewCandidate[] = [
+      { az: -1.48, pol: 1.4, dist: 15.8 },
+      { az: -1.36, pol: 1.4, dist: 16.0 },
+      { az: -1.62, pol: 1.38, dist: 15.4 },
+      { az: 2.31, pol: 1.38, dist: 15.4 },
+    ];
+    const resPt = await findPickPoint(page, ['gingerbread-resident'], residentViews, {
+      step: 6,
+      yMin: 80,
+      yMax: 540,
+    });
+    await lockOrbitView(page, resPt.view);
+    await page.mouse.click(resPt.x, resPt.y);
+    await expect(page.locator('.toast')).toBeVisible({ timeout: 10_000 });
+    expect(apiWriteRequests).toEqual([]);
+
+    // Admin creates & enables 2026 annual gingerbread -> SSE pushes real-time arrival
+    await setupAndSaveAnnual(eveServer.baseUrl, {
+      year: 2026,
+      name: '小肉桂',
+      scarfColor: 'crimson',
+      blessing: '平安夜快乐，记得喝杯热的早点休息。',
+      enabled: true,
+    });
+
+    await expect
+      .poll(
+        async () => {
+          const snap = await readGingerSnap(page);
+          return (
+            snap?.gingerbreadAnnualYear === 2026 &&
+            (snap.gingerbreadAnnualState === 'riding' || snap.gingerbreadAnnualState === 'arrived')
+          );
+        },
+        { timeout: 25_000 },
+      )
+      .toBe(true);
+
+    // Wait for annual gingerbread to alight onto bakery welcome spot
+    await expect
+      .poll(async () => (await readGingerSnap(page))?.gingerbreadAnnualState, {
+        timeout: 45_000,
+      })
+      .toBe('arrived');
+
+    // Tap arrived annual gingerbread -> opens blessing card popup & records into book annex
+    const annualViews: ViewCandidate[] = [
+      { az: -1.42, pol: 1.4, dist: 15.8 },
+      { az: -1.3, pol: 1.4, dist: 16.0 },
+      { az: -1.56, pol: 1.38, dist: 15.4 },
+    ];
+    const annualPt = await findPickPoint(page, ['gingerbread-annual'], annualViews, {
+      step: 6,
+      yMin: 80,
+      yMax: 540,
+    });
+    await lockOrbitView(page, annualPt.view);
+    await page.mouse.click(annualPt.x, annualPt.y);
+
+    await expect(page.locator('#cardPopup')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('#cardHolidayBadge')).toContainText('2026 年度姜饼人');
+    await expect(page.locator('#cardBadge')).toContainText('小肉桂');
+    await expect(page.locator('#cardText')).toContainText('平安夜快乐，记得喝杯热的早点休息。');
+    await page.locator('#cardClose').click();
+    await expect(page.locator('#cardPopup')).toBeHidden();
+
+    // Open 《雪夜异闻录》 & verify 13 eggs + 3 holiday stamps untouched + annual resident recorded with wax seal
+    await expect(page.locator('#eggCounter')).toHaveText('0/13');
+    await page.locator('#eggPill').click();
+    await expect(page.locator('#eggPanel')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#eggPanelSub')).toContainText('/ 13');
+    await expect(page.locator('#eggList .egg-row')).toHaveCount(13);
+    await expect(page.locator('#holidayStampList .stamp-row')).toHaveCount(3);
+
+    const annex = page.locator('[data-appendix-slot="annual-residents"]');
+    await expect(annex).toContainText('年度姜饼人');
+    await expect(annex).toContainText('小肉桂');
+    await expect(annex).toContainText('2026 年');
+    await expect(annex.locator('[data-resident-year="2026"].got .stamp-wax-img')).toBeVisible();
+
+    const bookOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(bookOverflow).toBeLessThanOrEqual(0);
+
+    if (KEEP_TEST_SHOTS && t11Shots) {
+      await page.waitForFunction(
+        () => {
+          const el = document.getElementById('eggPanel');
+          return Boolean(el && Number.parseFloat(getComputedStyle(el).opacity) > 0.98);
+        },
+        { timeout: 10_000 },
+      );
+      await annex.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(250);
+      await page.screenshot({
+        path: path.join(t11Shots.dir, 'gingerbread-book-annex-360x640.png'),
+        fullPage: false,
+      });
+    }
+
+    await page.locator('#eggPanelClose').click();
+    await expect(page.locator('#eggPanel')).toBeHidden();
+
+    expect(blobRequests).toEqual([]);
+    expect(externalRequests).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await ctx.close();
+  }
+
+  // 3. Desktop 1280x800 visual close-up shots when KEEP_TEST_SHOTS=1
+  if (KEEP_TEST_SHOTS && t11Shots) {
+    const deskCtx = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      deviceScaleFactor: 1,
+    });
+    const deskPage = await deskCtx.newPage();
+    try {
+      await deskPage.goto(`${eveServer.baseUrl}/`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 30_000,
+      });
+      await waitSceneReady(deskPage, true);
+      await deskPage.locator('#enterBtn').click();
+      await expect(deskPage.locator('#topbar')).toBeVisible();
+      await expect
+        .poll(async () => readGingerSnap(deskPage), { timeout: 25_000 })
+        .toMatchObject({
+          gingerbreadBuilt: true,
+          gingerbreadAssetLoaded: true,
+          gingerbreadAnnualYear: 2026,
+        });
+
+      await deskPage.keyboard.press('h');
+      await expect(deskPage.locator('#cleanExit')).toBeVisible();
+
+      // Shot 2 (first while annual gingerbread is riding the train caboose!)
+      const isRiding = await deskPage.evaluate(() => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: { getDebugSnapshot?: () => { gingerbreadRidingTrain: boolean } } | null;
+          };
+        };
+        return Boolean(w.__xtree?.scene?.getDebugSnapshot?.().gingerbreadRidingTrain);
+      });
+      if (isRiding) {
+        await deskPage.evaluate(async () => {
+          const w = window as unknown as {
+            __xtree?: {
+              scene?: {
+                setAutoRotate: (on: boolean) => void;
+                orbit: {
+                  azimuth: number;
+                  tAz: number;
+                  polar: number;
+                  tPol: number;
+                  dist: number;
+                  tDist: number;
+                };
+                viewTargetY: number;
+                tViewTargetY: number;
+              } | null;
+            };
+          };
+          const sc = w.__xtree?.scene;
+          if (!sc) return;
+          const apply = () => {
+            sc.setAutoRotate(false);
+            sc.orbit.azimuth = -0.28;
+            sc.orbit.tAz = -0.28;
+            sc.orbit.polar = 1.28;
+            sc.orbit.tPol = 1.28;
+            sc.orbit.dist = 7.4;
+            sc.orbit.tDist = 7.4;
+            sc.viewTargetY = 0.44;
+            sc.tViewTargetY = 0.44;
+          };
+          for (let i = 0; i < 6; i++) {
+            apply();
+            await new Promise<void>((r) => requestAnimationFrame(() => r()));
+          }
+          apply();
+        });
+        await deskPage.screenshot({
+          path: path.join(t11Shots.dir, 'gingerbread-train-or-campfire-1280x800.png'),
+          fullPage: false,
+        });
+      }
+
+      // Wait until annual gingerbread has arrived at bakery welcome spot, then capture bakery closeup
+      await expect
+        .poll(async () => (await readGingerSnap(deskPage))?.gingerbreadAnnualState, {
+          timeout: 35_000,
+        })
+        .toBe('arrived');
+
+      await deskPage.evaluate(async () => {
+        const w = window as unknown as {
+          __xtree?: {
+            scene?: {
+              setAutoRotate: (on: boolean) => void;
+              orbit: {
+                azimuth: number;
+                tAz: number;
+                polar: number;
+                tPol: number;
+                dist: number;
+                tDist: number;
+              };
+              viewTargetY: number;
+              tViewTargetY: number;
+            } | null;
+          };
+        };
+        const sc = w.__xtree?.scene;
+        if (!sc) return;
+        const apply = () => {
+          sc.setAutoRotate(false);
+          // Frame bakery (-4.75, -1.35) + residents + arrived annual resident cleanly with cabin & hero tree context
+          sc.orbit.azimuth = -0.42;
+          sc.orbit.tAz = -0.42;
+          sc.orbit.polar = 1.3;
+          sc.orbit.tPol = 1.3;
+          sc.orbit.dist = 10.6;
+          sc.orbit.tDist = 10.6;
+          sc.viewTargetY = 0.68;
+          sc.tViewTargetY = 0.68;
+        };
+        for (let i = 0; i < 8; i++) {
+          apply();
+          await new Promise<void>((r) => requestAnimationFrame(() => r()));
+        }
+        apply();
+      });
+      await deskPage.screenshot({
+        path: path.join(t11Shots.dir, 'gingerbread-bakery-closeup-1280x800.png'),
+        fullPage: false,
+      });
+
+      // Fallback if riding shot wasn't caught on first frame: wait for ginger-0 to board train or ginger-1 to warm at campfire
+      if (!isRiding) {
+        await expect
+          .poll(async () => (await readGingerSnap(deskPage))?.gingerbreadRidingTrain, {
+            timeout: 30_000,
+          })
+          .toBe(true);
+        await deskPage.screenshot({
+          path: path.join(t11Shots.dir, 'gingerbread-train-or-campfire-1280x800.png'),
+          fullPage: false,
+        });
+      }
+
+      await deskPage.keyboard.press('h');
+    } finally {
+      await deskCtx.close();
+    }
+  }
+
+  await eveServer.stop();
 });
