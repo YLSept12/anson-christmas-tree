@@ -1286,6 +1286,62 @@ export class MusicEngine {
     this.bell(N.A5, t + 0.065, 0.07, 1.05);
   }
 
+  playPageTurn(direction: 'next' | 'prev' = 'next'): void {
+    if (
+      this.disposed ||
+      !this.ctx ||
+      !this.master ||
+      this.muted ||
+      this.ctx.state !== 'running' ||
+      !this.noiseBuf
+    ) {
+      return;
+    }
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+      return;
+    }
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const dur = 0.135;
+
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(direction === 'next' ? 920 : 780, t);
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 1.65;
+    bp.frequency.setValueAtTime(direction === 'next' ? 1650 : 2150, t);
+    bp.frequency.exponentialRampToValueAtTime(direction === 'next' ? 2750 : 1450, t + dur);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(0.065, t + 0.028);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+    src.connect(hp);
+    hp.connect(bp);
+    bp.connect(gain);
+    gain.connect(this.master);
+
+    src.onended = () => {
+      try {
+        src.disconnect();
+        hp.disconnect();
+        bp.disconnect();
+        gain.disconnect();
+      } catch {
+        // Ignore already-disconnected audio nodes
+      }
+    };
+
+    src.start(t, Math.random() * 0.5);
+    src.stop(t + dur + 0.02);
+  }
+
   playSleighBells(volumeScale = 1, variant: 'herald' | 'pass' | 'depart' = 'herald'): void {
     if (
       this.disposed ||
