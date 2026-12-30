@@ -66,6 +66,10 @@ describe('shared contracts', () => {
     expect(MIN_ADMIN_PASSWORD_LENGTH).toBe(8);
     expect(ERROR_CODES.HOLIDAY_NOT_ACTIVE).toBe('HOLIDAY_NOT_ACTIVE');
     expect(ERROR_CODES.ALREADY_CLAIMED).toBe('ALREADY_CLAIMED');
+    expect(ERROR_CODES.VOICE_NOT_FOUND).toBe('VOICE_NOT_FOUND');
+    expect(ERROR_CODES.VOICE_LOCKED).toBe('VOICE_LOCKED');
+    expect(ERROR_CODES.INVALID_AUDIO).toBe('INVALID_AUDIO');
+    expect(ERROR_CODES.AUDIO_TOO_LONG).toBe('AUDIO_TOO_LONG');
   });
 });
 
@@ -291,6 +295,14 @@ describe('schemas', () => {
           annualGiftClaimed: false,
           claimedRewardId: null,
         },
+        voiceCapsule: {
+          available: false,
+          locked: false,
+          triggerMode: null,
+          title: null,
+          durationSec: null,
+          version: null,
+        },
       }).success,
     ).toBe(true);
 
@@ -308,6 +320,14 @@ describe('schemas', () => {
           annualGiftAvailable: false,
           annualGiftClaimed: false,
           claimedRewardId: null,
+        },
+        voiceCapsule: {
+          available: false,
+          locked: false,
+          triggerMode: null,
+          title: null,
+          durationSec: null,
+          version: null,
         },
       }).success,
     ).toBe(false);
@@ -405,6 +425,10 @@ describe('schemas', () => {
         count: 1,
       }).success,
     ).toBe(true);
+    expect(sseEventPayloadSchema.safeParse({ type: 'voice:updated' }).success).toBe(true);
+    expect(
+      sseEventPayloadSchema.safeParse({ type: 'voice:updated', fileName: 'leak.wav' }).success,
+    ).toBe(false);
   });
 
   it('validates admin auth and management DTO schemas without leaking secrets', () => {

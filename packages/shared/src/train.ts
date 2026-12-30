@@ -1,3 +1,5 @@
+import { VOICE_CAPSULE_OCCUPIED_RADIUS, VOICE_CAPSULE_POSITION } from './voice.js';
+
 export type TrainWhistleVariant = 'near' | 'distant';
 
 export interface TrainWaypoint {
@@ -64,6 +66,12 @@ export const CLEARING_TRAIN_OBSTACLES: readonly TrainObstacle[] = [
   { name: 'character-bear', x: -2.25, z: 0.95, occupiedRadius: 0.45 },
   { name: 'snowman', x: 2.62, z: 1.38, occupiedRadius: 0.4 },
   { name: 'mailbox', x: -3.0, z: -0.6, occupiedRadius: 0.22 },
+  {
+    name: 'voice-capsule',
+    x: VOICE_CAPSULE_POSITION.x,
+    z: VOICE_CAPSULE_POSITION.z,
+    occupiedRadius: VOICE_CAPSULE_OCCUPIED_RADIUS,
+  },
   { name: 'signpost-owl', x: 2.2, z: -1.4, occupiedRadius: 0.52 },
   { name: 'cabin-porch', x: -4.12, z: -3.0, occupiedRadius: 0.65 },
   { name: 'cabin-body', x: -5.9, z: -4.2, occupiedRadius: 2.15 },

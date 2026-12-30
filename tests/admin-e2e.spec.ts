@@ -105,11 +105,13 @@ let server: StartedServer | null = null;
 let shotHandle: ReturnType<typeof createShotDir> | null = null;
 let t5ShotHandle: ReturnType<typeof createShotDir> | null = null;
 let t6ShotHandle: ReturnType<typeof createShotDir> | null = null;
+let t9ShotHandle: ReturnType<typeof createShotDir> | null = null;
 
 test.beforeAll(async () => {
   shotHandle = createShotDir('v2-p3c');
   t5ShotHandle = KEEP_TEST_SHOTS ? createShotDir('v2-t5') : null;
   t6ShotHandle = KEEP_TEST_SHOTS ? createShotDir('v2-t6') : null;
+  t9ShotHandle = KEEP_TEST_SHOTS ? createShotDir('v2-t9') : null;
   server = await startV2Server();
 });
 
@@ -129,6 +131,10 @@ test.afterAll(async () => {
   if (t6ShotHandle) {
     t6ShotHandle.cleanup();
     t6ShotHandle = null;
+  }
+  if (t9ShotHandle) {
+    t9ShotHandle.cleanup();
+    t9ShotHandle = null;
   }
 });
 
@@ -576,5 +582,188 @@ test('admin Passkey virtual authenticator register, passwordless login, and unbi
   } finally {
     await context.close();
     await passkeyServer.stop();
+  }
+});
+
+function buildTestWavBuffer(durationSec: number, sampleRate = 8000): Buffer {
+  const numSamples = Math.round(durationSec * sampleRate);
+  const dataSize = numSamples * 2;
+  const buf = Buffer.alloc(44 + dataSize);
+  buf.write('RIFF', 0, 'ascii');
+  buf.writeUInt32LE(36 + dataSize, 4);
+  buf.write('WAVE', 8, 'ascii');
+  buf.write('fmt ', 12, 'ascii');
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(sampleRate, 24);
+  buf.writeUInt32LE(sampleRate * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write('data', 36, 'ascii');
+  buf.writeUInt32LE(dataSize, 40);
+  for (let i = 0; i < numSamples; i++) {
+    const sample = Math.round(Math.sin((2 * Math.PI * 440 * i) / sampleRate) * 4500);
+    buf.writeInt16LE(sample, 44 + i * 2);
+  }
+  return buf;
+}
+
+test('T9 admin voice capsule upload validation, preview stream, mode toggle, and cleanup', async ({
+  browser,
+}) => {
+  const voiceServer = await startV2Server();
+  const context = await browser.newContext({
+    viewport: { width: 360, height: 640 },
+    deviceScaleFactor: 1,
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const externalRequests: string[] = [];
+  let allowExpected400 = false;
+  page.on('console', (msg) => {
+    if (msg.type() !== 'error') return;
+    const txt = msg.text();
+    if (allowExpected400 && txt.includes('400 (Bad Request)')) return;
+    consoleErrors.push(txt);
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('request', (req) => {
+    const url = req.url();
+    if (
+      !url.startsWith(voiceServer.baseUrl) &&
+      !url.startsWith('data:') &&
+      !url.startsWith('blob:')
+    ) {
+      externalRequests.push(url);
+    }
+  });
+
+  try {
+    await page.goto(`${voiceServer.baseUrl}/admin`, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('#setupPanel')).toBeVisible();
+    const adminPassword = 'VoiceAdminStrongPass!2026';
+    await page.locator('#setupPassword').fill(adminPassword);
+    await page.locator('#setupConfirmPassword').fill(adminPassword);
+    await page.locator('#setupSubmitBtn').click();
+    await expect(page.locator('#adminDashboard')).toBeVisible();
+
+    await page.locator('#tabVoice').click();
+    await expect(page.locator('#voicePanel')).toBeVisible();
+
+    // 1. Reject >30s real WAV on server with clear error
+    allowExpected400 = true;
+    await page.locator('#adminVoiceFileInput').setInputFiles({
+      name: 'too-long.wav',
+      mimeType: 'audio/wav',
+      buffer: buildTestWavBuffer(31.0),
+    });
+    await expect(page.locator('#adminVoiceErr')).toBeVisible();
+    await expect(page.locator('#adminVoiceErr')).toContainText('30 秒');
+    allowExpected400 = false;
+    await expect(page.locator('#adminVoiceManageCard')).toHaveCount(0);
+
+    // 2. Upload valid 1.5s WAV
+    await page.locator('#adminVoiceTitleInput').fill('雪夜语音胶囊');
+    await page.locator('#adminVoiceFileInput').setInputFiles({
+      name: 'greeting.wav',
+      mimeType: 'audio/wav',
+      buffer: buildTestWavBuffer(1.5),
+    });
+    await expect(page.locator('#adminVoiceManageCard')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#adminVoiceAudio')).toBeVisible();
+
+    // Verify admin preview stream supports 200 and Range 206
+    const streamProbe = await page.evaluate(async () => {
+      const fullRes = await fetch('/api/admin/voice/stream', { credentials: 'same-origin' });
+      const rangeRes = await fetch('/api/admin/voice/stream', {
+        credentials: 'same-origin',
+        headers: { Range: 'bytes=0-15' },
+      });
+      return {
+        fullStatus: fullRes.status,
+        rangeStatus: rangeRes.status,
+        acceptRanges: fullRes.headers.get('accept-ranges'),
+        cacheControl: fullRes.headers.get('cache-control'),
+        contentRange: rangeRes.headers.get('content-range'),
+      };
+    });
+    expect(streamProbe.fullStatus).toBe(200);
+    expect(streamProbe.rangeStatus).toBe(206);
+    expect(streamProbe.acceptRanges).toBe('bytes');
+    expect(streamProbe.cacheControl).toContain('no-store');
+    expect(streamProbe.contentRange).toMatch(/^bytes 0-15\/\d+$/);
+
+    // 3. Toggle trigger mode (after_letter -> always -> after_letter) and enabled switch
+    await expect(page.locator('#adminVoiceTriggerSelect')).toHaveAttribute(
+      'data-value',
+      'after_letter',
+    );
+    await page.locator('#adminVoiceTriggerSelect button[data-trigger="always"]').click();
+    await expect(page.locator('#adminVoiceTriggerSelect')).toHaveAttribute('data-value', 'always');
+
+    await page.locator('#adminVoiceEnabledToggle').click();
+    await expect(page.locator('#adminVoiceEnabledToggle')).toHaveAttribute('aria-checked', 'false');
+    await page.locator('#adminVoiceEnabledToggle').click();
+    await expect(page.locator('#adminVoiceEnabledToggle')).toHaveAttribute('aria-checked', 'true');
+
+    await page.locator('#adminVoiceTriggerSelect button[data-trigger="after_letter"]').click();
+    await expect(page.locator('#adminVoiceTriggerSelect')).toHaveAttribute(
+      'data-value',
+      'after_letter',
+    );
+
+    // Mobile 360x640 layout check: zero horizontal overflow, >=44x44 touch targets, >=16px inputs
+    const mobileAudit = await page.evaluate(() => {
+      const overflow = document.documentElement.scrollWidth - window.innerWidth;
+      const smallButtons: string[] = [];
+      for (const el of document.querySelectorAll('button, a.btn')) {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+        if (r.width < 43.9 || r.height < 43.9) {
+          smallButtons.push(
+            `${el.id || el.textContent?.trim()}: ${r.width.toFixed(1)}x${r.height.toFixed(1)}`,
+          );
+        }
+      }
+      const titleInput = document.getElementById('adminVoiceTitleInput');
+      const inputFontSize = titleInput
+        ? Number.parseFloat(getComputedStyle(titleInput).fontSize)
+        : 0;
+      return { overflow, smallButtons, inputFontSize };
+    });
+    expect(mobileAudit.overflow).toBeLessThanOrEqual(1);
+    expect(mobileAudit.smallButtons).toEqual([]);
+    expect(mobileAudit.inputFontSize).toBeGreaterThanOrEqual(16);
+
+    if (KEEP_TEST_SHOTS && t9ShotHandle) {
+      await page.screenshot({
+        path: path.join(t9ShotHandle.dir, 'admin-voice-360x640.png'),
+        fullPage: true,
+      });
+    }
+
+    // 4. Delete voice capsule and verify stream & admin preview both return 404
+    await page.locator('#adminVoiceDeleteBtn').click();
+    await page.locator('#adminVoiceConfirmDeleteBtn').click();
+    await expect(page.locator('#adminVoiceManageCard')).toHaveCount(0);
+
+    const adminAfterDel = await context.request.get(
+      `${voiceServer.baseUrl}/api/admin/voice/stream`,
+    );
+    const publicAfterDel = await context.request.get(`${voiceServer.baseUrl}/api/voice/stream`);
+    expect(adminAfterDel.status()).toBe(404);
+    expect(publicAfterDel.status()).toBe(404);
+
+    expect(externalRequests).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await context.close();
+    await voiceServer.stop();
   }
 });

@@ -150,6 +150,11 @@ export class ChristmasScene {
   roastStage: MarshmallowStage;
   roastDoneness: number;
   roastSmoking: boolean;
+  voiceCapsuleState?: {
+    visible: boolean;
+    unlocked: boolean;
+    playing: boolean;
+  };
 
   animate(): void;
   resize(): void;
@@ -185,6 +190,11 @@ export class ChristmasScene {
   eatMarshmallow(): { doneness: number; stage: MarshmallowDonenessTier };
   cancelRoastMarshmallow(): boolean;
   setCampfireHolidayCup(visible: boolean): void;
+  setVoiceCapsuleState(next: {
+    visible?: boolean;
+    unlocked?: boolean;
+    playing?: boolean;
+  }): void;
   triggerChimneyEmbers(): boolean;
   triggerCabinDoorFeedback(): void;
   triggerCabinWindowFeedback(): void;

@@ -4,12 +4,14 @@ import {
   type OrnamentColor,
   type OrnamentType,
   type QuizConfig,
+  VOICE_TRIGGER_MODES,
+  type VoiceTriggerMode,
   quizConfigSchema,
 } from '@anson-tree/shared';
-import { and, asc, count, eq } from 'drizzle-orm';
+import { and, asc, count, desc, eq } from 'drizzle-orm';
 import type { ServerConfig } from '../config.js';
 import type { DatabaseHandle } from './db.js';
-import { annualGiftClaims, letters, ornaments, settings } from './schema.js';
+import { annualGiftClaims, letters, ornaments, settings, voiceCapsules } from './schema.js';
 
 export const SETTINGS_KEYS = {
   QUIZ_CONFIG: 'quiz_config',
@@ -59,6 +61,26 @@ export interface LetterRecord {
   createdAt: string;
 }
 
+export interface VoiceCapsuleRecord {
+  id: string;
+  title: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  durationMs: number;
+  enabled: boolean;
+  triggerMode: VoiceTriggerMode;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VoiceCapsuleMetaPatch {
+  readonly enabled?: boolean | undefined;
+  readonly triggerMode?: VoiceTriggerMode | undefined;
+  readonly title?: string | undefined;
+  readonly updatedAt: string;
+}
+
 export type InsertOrnamentWithQuotaResult = 'ok' | 'device_limit' | 'total_limit';
 
 export interface AppStore {
@@ -86,6 +108,12 @@ export interface AppStore {
     findByDeviceAndYear(deviceHash: string, year: number): AnnualGiftClaimRecord | null;
     claimOnce(record: AnnualGiftClaimRecord): ClaimAnnualGiftResult;
     count(): number;
+  };
+  readonly voiceCapsule: {
+    getActive(): VoiceCapsuleRecord | null;
+    upsert(record: VoiceCapsuleRecord): { readonly replacedFiles: readonly string[] };
+    updateMeta(patch: VoiceCapsuleMetaPatch): VoiceCapsuleRecord | null;
+    deleteActive(): { readonly deletedFiles: readonly string[] };
   };
   readonly settings: {
     getRaw(key: string): string | null;
@@ -156,6 +184,24 @@ function mapLetterRow(row: typeof letters.$inferSelect): LetterRecord {
     name: row.name,
     anonymous: row.anonymous,
     createdAt: row.createdAt,
+  };
+}
+
+function mapVoiceCapsuleRow(row: typeof voiceCapsules.$inferSelect): VoiceCapsuleRecord {
+  const triggerMode = VOICE_TRIGGER_MODES.includes(row.triggerMode as VoiceTriggerMode)
+    ? (row.triggerMode as VoiceTriggerMode)
+    : 'after_letter';
+  return {
+    id: row.id,
+    title: row.title,
+    fileName: row.fileName,
+    mimeType: row.mimeType,
+    sizeBytes: row.sizeBytes,
+    durationMs: row.durationMs,
+    enabled: row.enabled,
+    triggerMode,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
   };
 }
 
@@ -483,6 +529,95 @@ export function createAppStore(dbHandle: DatabaseHandle, config: ServerConfig): 
       count(): number {
         const row = db.select({ total: count() }).from(annualGiftClaims).get();
         return row?.total ?? 0;
+      },
+    },
+    voiceCapsule: {
+      getActive(): VoiceCapsuleRecord | null {
+        const row = db
+          .select()
+          .from(voiceCapsules)
+          .orderBy(desc(voiceCapsules.updatedAt), desc(voiceCapsules.createdAt))
+          .limit(1)
+          .get();
+        return row ? mapVoiceCapsuleRow(row) : null;
+      },
+      upsert(record: VoiceCapsuleRecord): { readonly replacedFiles: readonly string[] } {
+        return db.transaction(
+          (tx) => {
+            const existing = tx
+              .select({ fileName: voiceCapsules.fileName })
+              .from(voiceCapsules)
+              .all();
+            const replacedFiles = existing
+              .map((row) => row.fileName)
+              .filter((file) => file !== record.fileName);
+            tx.delete(voiceCapsules).run();
+            tx.insert(voiceCapsules)
+              .values({
+                id: record.id,
+                title: record.title,
+                fileName: record.fileName,
+                mimeType: record.mimeType,
+                sizeBytes: record.sizeBytes,
+                durationMs: record.durationMs,
+                enabled: record.enabled,
+                triggerMode: record.triggerMode,
+                createdAt: record.createdAt,
+                updatedAt: record.updatedAt,
+              })
+              .run();
+            return { replacedFiles };
+          },
+          { behavior: 'immediate' },
+        );
+      },
+      updateMeta(patch: VoiceCapsuleMetaPatch): VoiceCapsuleRecord | null {
+        return db.transaction(
+          (tx) => {
+            const existing = tx
+              .select()
+              .from(voiceCapsules)
+              .orderBy(desc(voiceCapsules.updatedAt), desc(voiceCapsules.createdAt))
+              .limit(1)
+              .get();
+            if (!existing) return null;
+            const nextEnabled = patch.enabled !== undefined ? patch.enabled : existing.enabled;
+            const nextTriggerMode =
+              patch.triggerMode !== undefined ? patch.triggerMode : existing.triggerMode;
+            const nextTitle = patch.title !== undefined ? patch.title : existing.title;
+            tx.update(voiceCapsules)
+              .set({
+                enabled: nextEnabled,
+                triggerMode: nextTriggerMode,
+                title: nextTitle,
+                updatedAt: patch.updatedAt,
+              })
+              .where(eq(voiceCapsules.id, existing.id))
+              .run();
+            return mapVoiceCapsuleRow({
+              ...existing,
+              enabled: nextEnabled,
+              triggerMode: nextTriggerMode,
+              title: nextTitle,
+              updatedAt: patch.updatedAt,
+            });
+          },
+          { behavior: 'immediate' },
+        );
+      },
+      deleteActive(): { readonly deletedFiles: readonly string[] } {
+        return db.transaction(
+          (tx) => {
+            const existing = tx
+              .select({ fileName: voiceCapsules.fileName })
+              .from(voiceCapsules)
+              .all();
+            if (existing.length === 0) return { deletedFiles: [] };
+            tx.delete(voiceCapsules).run();
+            return { deletedFiles: existing.map((row) => row.fileName) };
+          },
+          { behavior: 'immediate' },
+        );
       },
     },
     settings: {

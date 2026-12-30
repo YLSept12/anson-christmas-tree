@@ -12,6 +12,7 @@ import {
   STANDARD_ORNAMENT_TYPES,
 } from './contracts.js';
 import { HOLIDAY_GIFT_EFFECTS } from './holiday.js';
+import { visitorVoiceCapsuleStateSchema } from './voice.js';
 
 export const festivalPhaseSchema = z.enum([
   'off_season',
@@ -253,6 +254,7 @@ export const visitorMeResponseSchema = z.object({
   isAdmin: z.boolean(),
   allowSimTime: z.boolean(),
   holiday: visitorHolidayInfoSchema,
+  voiceCapsule: visitorVoiceCapsuleStateSchema,
 });
 
 export const annualGiftClaimRequestSchema = z
@@ -308,6 +310,11 @@ export const sseEventPayloadSchema = z.discriminatedUnion('type', [
     .object({
       type: z.literal('letter:deleted'),
       count: z.number().int().min(0),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('voice:updated'),
     })
     .strict(),
 ]);

@@ -14,6 +14,7 @@ import {
   createSseHub,
 } from './infra/sse.js';
 import { type AppStore, createAppStore } from './infra/store.js';
+import { type VoiceStorage, createVoiceStorage } from './infra/voices.js';
 import { type WebAuthnService, createSimpleWebAuthnService } from './infra/webauthn.js';
 import { createAdminRoute } from './routes/admin.js';
 import { createAuthRoute } from './routes/auth.js';
@@ -27,6 +28,7 @@ import { createOrnamentsRoute } from './routes/ornaments.js';
 import { createPhotosRoute } from './routes/photos.js';
 import { createQuizRoute } from './routes/quiz.js';
 import { createStaticRoute } from './routes/static.js';
+import { createVoiceRoute } from './routes/voice.js';
 
 const IP_WINDOW_MS = 60 * 1000;
 const IP_MAX_POSTS = 10;
@@ -45,6 +47,7 @@ export interface AppDependencies {
   readonly challengeStore?: ChallengeStore;
   readonly webAuthn?: WebAuthnService;
   readonly photoStorage?: PhotoStorage;
+  readonly voiceStorage?: VoiceStorage;
   readonly sseHub?: SseHub;
   readonly postLimiter?: RateLimiter;
   readonly quizLimiter?: RateLimiter;
@@ -64,6 +67,7 @@ export function createApp(deps: AppDependencies): Hono {
   const challengeStore = deps.challengeStore ?? createChallengeStore(now);
   const webAuthn = deps.webAuthn ?? createSimpleWebAuthnService();
   const photoStorage = deps.photoStorage ?? createPhotoStorage(deps.config.photosDir);
+  const voiceStorage = deps.voiceStorage ?? createVoiceStorage(deps.config.voicesDir);
   const sseHub =
     deps.sseHub ??
     createSseHub({
@@ -118,6 +122,10 @@ export function createApp(deps: AppDependencies): Hono {
   app.route(
     '/',
     createAdminRoute({ store, adminStore, config: deps.config, photoStorage, sseHub, now }),
+  );
+  app.route(
+    '/',
+    createVoiceRoute({ store, adminStore, config: deps.config, voiceStorage, sseHub, now }),
   );
   app.route('/', createStaticRoute(deps.config.webDistDir));
 

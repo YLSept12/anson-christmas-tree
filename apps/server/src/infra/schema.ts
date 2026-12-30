@@ -87,3 +87,16 @@ export const annualGiftClaims = sqliteTable(
   },
   (table) => [uniqueIndex('annual_gift_claims_device_year_uidx').on(table.deviceHash, table.year)],
 );
+
+export const voiceCapsules = sqliteTable('voice_capsules', {
+  id: text('id').primaryKey(),
+  title: text('title').notNull(),
+  fileName: text('file_name').notNull(),
+  mimeType: text('mime_type').notNull(),
+  sizeBytes: integer('size_bytes').notNull(),
+  durationMs: integer('duration_ms').notNull(),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+  triggerMode: text('trigger_mode').notNull().default('after_letter'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});

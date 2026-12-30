@@ -29,6 +29,13 @@
       "when": 1766707200000,
       "tag": "0004_holiday_exclusives",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1767052800000,
+      "tag": "0005_voice_capsules",
+      "breakpoints": true
     }
   ]
 }

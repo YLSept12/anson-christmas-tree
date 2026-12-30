@@ -87,6 +87,7 @@ export function startRealtimeSync(callbacks: RealtimeSyncCallbacks, signal: Abor
         'ornament:deleted',
         'letter:created',
         'letter:deleted',
+        'voice:updated',
       ] as const) {
         source.addEventListener(name, (evt) => {
           handleMessage(evt as MessageEvent<string>);

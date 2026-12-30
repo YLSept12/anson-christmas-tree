@@ -7,6 +7,7 @@ import {
 import { Hono } from 'hono';
 import type { ServerConfig } from '../config.js';
 import { verifyQuizToken } from '../domain/crypto.js';
+import { toVisitorVoiceCapsuleState } from '../domain/views.js';
 import { isAdminAuthenticated } from '../http/admin-session.js';
 import { readQuizCookie, resolveVisitor } from '../http/visitor-cookie.js';
 import type { AdminStore } from '../infra/admin-store.js';
@@ -43,6 +44,11 @@ export function createMeRoute({ store, adminStore, config, now }: MeRouteDeps): 
 
     const clock = getFestivalClockState(nowMs);
     const claim = store.holidayGifts.findByDeviceAndYear(deviceHash, clock.year);
+    const activeVoice = store.voiceCapsule.getActive();
+    const voiceCapsule = toVisitorVoiceCapsuleState(activeVoice, {
+      visitorLetterCount: usedLetters,
+      isHolidayWindow: clock.isHolidayWindow,
+    });
 
     const remainingOrnaments = Math.max(0, MAX_PER_DEVICE - usedOrnaments);
     const remainingLetters = Math.max(0, MAX_LETTERS_PER_DEVICE - usedLetters);
@@ -64,6 +70,7 @@ export function createMeRoute({ store, adminStore, config, now }: MeRouteDeps): 
         annualGiftClaimed: Boolean(claim),
         claimedRewardId: claim?.rewardId ?? null,
       },
+      voiceCapsule,
     };
     return c.json(payload, 200);
   });

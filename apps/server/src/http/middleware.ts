@@ -15,6 +15,8 @@ export const CONTENT_SECURITY_POLICY = [
   "form-action 'self'",
 ].join('; ');
 
+export const ADMIN_PERMISSIONS_POLICY = 'geolocation=(), microphone=(self), camera=()';
+
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
@@ -23,11 +25,18 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'Content-Security-Policy': CONTENT_SECURITY_POLICY,
 };
 
+function isAdminPagePath(reqPath: string): boolean {
+  return reqPath === '/admin' || reqPath === '/admin/' || reqPath === '/admin.html';
+}
+
 export function securityHeaders(): MiddlewareHandler {
   return async (c, next) => {
     await next();
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
       c.header(name, value);
+    }
+    if (isAdminPagePath(c.req.path)) {
+      c.header('Permissions-Policy', ADMIN_PERMISSIONS_POLICY);
     }
   };
 }

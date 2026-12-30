@@ -1,4 +1,10 @@
-import type { AdminOrnament, AdminPasskeyInfo, CabinLetter, QuizConfig } from '@anson-tree/shared';
+import type {
+  AdminOrnament,
+  AdminPasskeyInfo,
+  AdminVoiceCapsuleInfo,
+  CabinLetter,
+  QuizConfig,
+} from '@anson-tree/shared';
 import { useCallback, useEffect, useState } from 'preact/hooks';
 import {
   deleteAdminLetter,
@@ -8,6 +14,7 @@ import {
   fetchAdminLetters,
   fetchAdminOrnaments,
   fetchAdminQuiz,
+  fetchAdminVoice,
   fetchPasskeys,
   logoutAdmin,
 } from '../../core/admin-api.js';
@@ -16,8 +23,9 @@ import { Icon } from '../../ui/Icons.js';
 import { LettersTab } from './LettersTab.js';
 import { OrnamentsTab } from './OrnamentsTab.js';
 import { SettingsTab } from './SettingsTab.js';
+import { VoiceTab } from './VoiceTab.js';
 
-type TabKey = 'ornaments' | 'letters' | 'settings';
+type TabKey = 'ornaments' | 'letters' | 'voice' | 'settings';
 
 interface AdminDashboardProps {
   readonly onLoggedOut: () => void;
@@ -30,6 +38,7 @@ export function AdminDashboard({ onLoggedOut }: AdminDashboardProps) {
   const [passkeys, setPasskeys] = useState<readonly AdminPasskeyInfo[]>([]);
   const [cabinConfigured, setCabinConfigured] = useState(false);
   const [quiz, setQuiz] = useState<QuizConfig | null>(null);
+  const [voiceCapsule, setVoiceCapsule] = useState<AdminVoiceCapsuleInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -38,18 +47,20 @@ export function AdminDashboard({ onLoggedOut }: AdminDashboardProps) {
       setLoading(true);
       setError(null);
       try {
-        const [ornRes, letRes, pkRes, cabinRes, quizRes] = await Promise.all([
+        const [ornRes, letRes, pkRes, cabinRes, quizRes, voiceRes] = await Promise.all([
           fetchAdminOrnaments(signal),
           fetchAdminLetters(signal),
           fetchPasskeys(signal),
           fetchAdminCabin(signal),
           fetchAdminQuiz(signal),
+          fetchAdminVoice(signal),
         ]);
         setOrnaments(ornRes.ornaments);
         setLetters(letRes.letters);
         setPasskeys(pkRes);
         setCabinConfigured(cabinRes.configured);
         setQuiz({ passScore: quizRes.passScore, questions: quizRes.questions });
+        setVoiceCapsule(voiceRes.capsule);
       } catch (err) {
         if (signal?.aborted) return;
         if (err instanceof ApiError && err.status === 401) {
@@ -187,6 +198,17 @@ export function AdminDashboard({ onLoggedOut }: AdminDashboardProps) {
           <span>信件 {letters.length}</span>
         </button>
         <button
+          id="tabVoice"
+          type="button"
+          role="tab"
+          aria-selected={tab === 'voice'}
+          class={tab === 'voice' ? 'tab active' : 'tab'}
+          onClick={() => setTab('voice')}
+        >
+          <Icon name="cassette" />
+          <span>语音</span>
+        </button>
+        <button
           id="tabSettings"
           type="button"
           role="tab"
@@ -211,6 +233,8 @@ export function AdminDashboard({ onLoggedOut }: AdminDashboardProps) {
         <OrnamentsTab items={ornaments} onDelete={handleDeleteOrnament} />
       ) : tab === 'letters' ? (
         <LettersTab items={letters} onDelete={handleDeleteLetter} />
+      ) : tab === 'voice' ? (
+        <VoiceTab capsule={voiceCapsule} onChanged={setVoiceCapsule} />
       ) : quiz ? (
         <SettingsTab
           passkeys={passkeys}

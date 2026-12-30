@@ -195,6 +195,14 @@ describe('Core API v2 (quiz, ornaments, multipart photos, letters, cabin, SSE)',
           annualGiftClaimed: false,
           claimedRewardId: null,
         },
+        voiceCapsule: {
+          available: false,
+          locked: false,
+          triggerMode: null,
+          title: null,
+          durationSec: null,
+          version: null,
+        },
       });
 
       const ornRes = await reqJson(h.app, '/api/ornaments');

@@ -34,6 +34,11 @@ import { buildTree, animateTree, surfacePoint, clearStarTexture, TREE } from './
 import { clearFirTexture } from './fir.js';
 import { clearAssetCaches, disposeMaterialTextures } from './meshLoader.js';
 import { buildMailbox, mailboxCelebrate } from './mailbox.js';
+import {
+  buildVoiceCapsule,
+  setVoiceCapsuleState,
+  updateVoiceCapsule,
+} from './voiceCapsule.js';
 import { buildSignpost } from './signpost.js';
 import { buildOwl, triggerOwlTap, updateOwl } from './owl.js';
 import {
@@ -184,6 +189,7 @@ export class ChristmasScene {
     this.roastDoneness = 0;
     this.roastSmoking = false;
     this.onRoastProgress = null;
+    this.voiceCapsuleState = { visible: false, unlocked: false, playing: false };
     this.nextShootAt = 9 + Math.random() * 7;
     this._baseColors = {
       key: G.uKeyColor.value.clone(), sky: G.uSkyColor.value.clone(),
@@ -216,6 +222,7 @@ export class ChristmasScene {
     buildCharacter(this);
     buildTree(this);
     buildMailbox(this);
+    buildVoiceCapsule(this);
     buildSignpost(this);
     buildOwl(this);
     buildDecals(this);
@@ -428,6 +435,15 @@ export class ChristmasScene {
     }
     if (this.giftHits) for (const g of this.giftHits) targets.push(g);
     if (this.mailboxHit) targets.push(this.mailboxHit);
+    if (
+      this.voiceCapsuleHit &&
+      this.voiceCapsuleGroup &&
+      this.voiceCapsuleGroup.visible &&
+      this.voiceCapsuleState &&
+      this.voiceCapsuleState.visible
+    ) {
+      targets.push(this.voiceCapsuleHit);
+    }
     if (this.mascotHit) targets.push(this.mascotHit);
     if (this.chimneyHit) targets.push(this.chimneyHit);
     if (this.cabinDoorHit) targets.push(this.cabinDoorHit);
@@ -486,7 +502,20 @@ export class ChristmasScene {
         return { kind: 'cabin' };
       }
       if (o.name === 'ornament-hit') return { kind: 'ornament', id: o.userData.ornamentId };
-      if (o.name === 'mailbox-hit') return { kind: 'mailbox' };
+      if (o.name === 'voice-capsule-hit') return { kind: 'voice-capsule' };
+      if (o.name === 'mailbox-hit') {
+        if (
+          this.voiceCapsuleHit &&
+          this.voiceCapsuleGroup &&
+          this.voiceCapsuleGroup.visible &&
+          hits.some(
+            (h) => h.object === this.voiceCapsuleHit && h.distance <= prop.distance + 0.55,
+          )
+        ) {
+          return { kind: 'voice-capsule' };
+        }
+        return { kind: 'mailbox' };
+      }
       if (o.name === 'mascot-hit') return { kind: 'mascot' };
       if (o.name === 'owl-hit') return { kind: 'owl' };
       if (o.name === 'sign-hit') return { kind: 'sign' };
@@ -673,6 +702,10 @@ export class ChristmasScene {
   /** Toggle visibility of the holiday-only fireside miniature Christmas cocoa cup. */
   setCampfireHolidayCup(visible) {
     setCampfireHolidayCup(this, visible);
+  }
+  /** Update visibility, unlock glow, and playing tape animation of the mailbox-side cassette deck. */
+  setVoiceCapsuleState(next) {
+    setVoiceCapsuleState(this, next);
   }
   /** Feed throttled normalized pointer coords for gentle angle-clamped owl gaze tracking. */
   setPointerNdc(ndcX, ndcY) {
@@ -1807,6 +1840,7 @@ export class ChristmasScene {
     animateTree(this, t, dt);
     animateAnnualGift(this, t);
     updateTrain(this, t, dt);
+    updateVoiceCapsule(this, t, dt);
     if (this.treeGlow) {
       const targetTree = this._targetTreeGlowIntensity == null
         ? (this._baseLight ? this._baseLight.tree : 36) * (this.candleMode ? 1.45 : 0.96)
@@ -2044,6 +2078,10 @@ export class ChristmasScene {
     this.campfire = null;
     this.marshmallowHit = null;
     this.onRoastProgress = null;
+    this.voiceCapsuleGroup = null;
+    this.voiceCapsuleHit = null;
+    this.voiceCapsuleRig = null;
+    this.voiceCapsuleState = { visible: false, unlocked: false, playing: false };
     clearEnvMaterials();
     clearOrnamentCache();
     clearSharedTextures();

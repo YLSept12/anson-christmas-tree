@@ -31,6 +31,7 @@ export interface ServerConfig {
   readonly dataDir: string;
   readonly dbPath: string;
   readonly photosDir: string;
+  readonly voicesDir: string;
   readonly trustProxy: boolean;
   readonly allowSimTime: boolean;
   readonly testServerNowMs: number | null;
@@ -106,6 +107,7 @@ export function parseConfig(env: NodeJS.ProcessEnv): ServerConfig {
     dataDir,
     dbPath: path.join(dataDir, 'xtree.db'),
     photosDir: path.join(dataDir, 'photos'),
+    voicesDir: path.join(dataDir, 'voices'),
     trustProxy: parsed.data.TRUST_PROXY,
     allowSimTime: parsed.data.ALLOW_SIM_TIME,
     testServerNowMs,

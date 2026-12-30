@@ -7,6 +7,7 @@ export const LAYOUT = {
   snowman: [2.62, 1.38],
   character: [-2.25, 0.95],
   mailbox: [-3.0, -0.6],
+  voiceCapsule: [-2.6, -0.9],
   sign: [2.2, -1.4],
   bench: [4.35, -0.35],
   streetlamp: [5.35, -1.60],

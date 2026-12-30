@@ -1,10 +1,13 @@
 import {
   type AdminOrnament,
+  type AdminVoiceCapsuleInfo,
   type CabinLetter,
   type OrnamentColor,
   type OrnamentType,
   PHOTO_FILE_RE,
   type PublicOrnament,
+  type VisitorVoiceCapsuleState,
+  type VoiceTriggerMode,
 } from '@anson-tree/shared';
 import { sha256Hex } from './crypto.js';
 
@@ -94,6 +97,78 @@ export function toCabinLetter(record: LetterViewInput): CabinLetter {
 }
 
 export const toAdminLetter = toCabinLetter;
+
+export interface VoiceCapsuleViewInput {
+  readonly id: string;
+  readonly title: string;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+  readonly durationMs: number;
+  readonly enabled: boolean;
+  readonly triggerMode: VoiceTriggerMode;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export function isVoiceCapsuleUnlocked(
+  triggerMode: VoiceTriggerMode,
+  context: { readonly visitorLetterCount: number; readonly isHolidayWindow: boolean },
+): boolean {
+  if (triggerMode === 'always') return true;
+  if (triggerMode === 'after_letter') return context.visitorLetterCount > 0;
+  return context.isHolidayWindow;
+}
+
+export function toAdminVoiceCapsule(record: VoiceCapsuleViewInput): AdminVoiceCapsuleInfo {
+  return {
+    id: record.id,
+    title: record.title,
+    mimeType: record.mimeType,
+    sizeBytes: record.sizeBytes,
+    durationMs: record.durationMs,
+    enabled: record.enabled,
+    triggerMode: record.triggerMode,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  };
+}
+
+export function toVisitorVoiceCapsuleState(
+  record: VoiceCapsuleViewInput | null,
+  context: { readonly visitorLetterCount: number; readonly isHolidayWindow: boolean },
+): VisitorVoiceCapsuleState {
+  if (!record || !record.enabled) {
+    return {
+      available: false,
+      locked: false,
+      triggerMode: null,
+      title: null,
+      durationSec: null,
+      version: null,
+    };
+  }
+  const unlocked = isVoiceCapsuleUnlocked(record.triggerMode, context);
+  if (!unlocked) {
+    return {
+      available: false,
+      locked: true,
+      triggerMode: record.triggerMode,
+      title: null,
+      durationSec: null,
+      version: null,
+    };
+  }
+  const durationSec = Math.round(record.durationMs / 100) / 10;
+  const version = sha256Hex(`${record.id}:${record.updatedAt}`).slice(0, 12);
+  return {
+    available: true,
+    locked: false,
+    triggerMode: record.triggerMode,
+    title: record.title,
+    durationSec,
+    version,
+  };
+}
 
 export function computeOrnamentsEtag(
   ornaments: readonly PublicOrnament[],
