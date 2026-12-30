@@ -203,6 +203,8 @@ describe('Core API v2 (quiz, ornaments, multipart photos, letters, cabin, SSE)',
           durationSec: null,
           version: null,
         },
+        annualGingerbread: null,
+        annualGingerbreadArchive: [],
       });
 
       const ornRes = await reqJson(h.app, '/api/ornaments');

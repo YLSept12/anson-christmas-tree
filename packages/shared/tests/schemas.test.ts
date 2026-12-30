@@ -303,6 +303,8 @@ describe('schemas', () => {
           durationSec: null,
           version: null,
         },
+        annualGingerbread: null,
+        annualGingerbreadArchive: [],
       }).success,
     ).toBe(true);
 
@@ -329,6 +331,8 @@ describe('schemas', () => {
           durationSec: null,
           version: null,
         },
+        annualGingerbread: null,
+        annualGingerbreadArchive: [],
       }).success,
     ).toBe(false);
 
@@ -428,6 +432,10 @@ describe('schemas', () => {
     expect(sseEventPayloadSchema.safeParse({ type: 'voice:updated' }).success).toBe(true);
     expect(
       sseEventPayloadSchema.safeParse({ type: 'voice:updated', fileName: 'leak.wav' }).success,
+    ).toBe(false);
+    expect(sseEventPayloadSchema.safeParse({ type: 'gingerbread:updated' }).success).toBe(true);
+    expect(
+      sseEventPayloadSchema.safeParse({ type: 'gingerbread:updated', blessing: 'leak' }).success,
     ).toBe(false);
   });
 

@@ -1,5 +1,7 @@
 import {
   type HolidayStampKey,
+  MAX_GINGERBREAD_YEAR,
+  MIN_GINGERBREAD_YEAR,
   type TimeOfDayMode,
   isHolidayStampKey,
   isValidTimeOfDayMode,
@@ -20,6 +22,7 @@ const KEY_MILESTONE = 'xtree-milestone';
 const KEY_AUTOENTER = 'xtree-autoenter';
 const KEY_XMAS_CARD_YEAR = 'xtree-xmas-card-year';
 const KEY_HOLIDAY_STAMPS = 'xtree-holiday-stamps';
+const KEY_ANNUAL_RESIDENTS = 'xtree-annual-residents';
 
 export type HolidayStampMap = Partial<Record<HolidayStampKey, number>>;
 
@@ -220,6 +223,34 @@ export function loadHolidayStamps(): HolidayStampMap {
 export function saveHolidayStamps(stamps: HolidayStampMap): void {
   try {
     localStorage.setItem(KEY_HOLIDAY_STAMPS, JSON.stringify(stamps));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadMetAnnualResidents(): Set<number> {
+  try {
+    const raw = localStorage.getItem(KEY_ANNUAL_RESIDENTS);
+    if (!raw) return new Set();
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(
+      parsed.filter(
+        (y): y is number =>
+          typeof y === 'number' &&
+          Number.isInteger(y) &&
+          y >= MIN_GINGERBREAD_YEAR &&
+          y <= MAX_GINGERBREAD_YEAR,
+      ),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+export function saveMetAnnualResidents(years: ReadonlySet<number>): void {
+  try {
+    localStorage.setItem(KEY_ANNUAL_RESIDENTS, JSON.stringify([...years].sort((a, b) => b - a)));
   } catch {
     // Ignore storage errors
   }

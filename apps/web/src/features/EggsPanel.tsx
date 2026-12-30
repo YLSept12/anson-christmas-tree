@@ -1,4 +1,4 @@
-import { EGG_TOTAL, HOLIDAY_STAMPS } from '@anson-tree/shared';
+import { EGG_TOTAL, GINGERBREAD_SCARF_META, HOLIDAY_STAMPS } from '@anson-tree/shared';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import {
   BOOK_ASSET_URLS,
@@ -19,8 +19,10 @@ import {
   closeSheet,
   foundEggs,
   holidayStamps,
+  metAnnualResidents,
   playBookPageTurn,
   uiTick,
+  visitorMe,
 } from '../core/store.js';
 import { Icon } from '../ui/Icons.js';
 
@@ -191,6 +193,8 @@ export function EggsPanel() {
   const found = foundEggs.value;
   const stamps = holidayStamps.value;
   const earnedStamps = HOLIDAY_STAMPS.filter((s) => typeof stamps[s.key] === 'number').length;
+  const annualArchive = visitorMe.value?.annualGingerbreadArchive ?? [];
+  const metYears = metAnnualResidents.value;
 
   const canPrev = canStepBookPage(page, -1, isSpread);
   const canNext = canStepBookPage(page, 1, isSpread);
@@ -298,7 +302,62 @@ export function EggsPanel() {
           );
         })}
       </ul>
-      <div class="book-appendix-slot" data-appendix-slot="annual-residents" />
+      <div class="book-appendix-slot" data-appendix-slot="annual-residents">
+        <div class="annual-residents-head">
+          <h4 class="annual-residents-title">
+            <span class="book-fleuron" aria-hidden="true">
+              ✦
+            </span>
+            <span>年度姜饼人</span>
+          </h4>
+          {annualArchive.length > 0 ? (
+            <span class="holiday-stamps-count">{annualArchive.length} 位</span>
+          ) : null}
+        </div>
+        {annualArchive.length === 0 ? (
+          <p class="annual-residents-empty">圣诞将至时由小火车送来</p>
+        ) : (
+          <ul id="annualResidentList" class="annual-resident-list">
+            {annualArchive.map((resident) => {
+              const met = metYears.has(resident.year);
+              const scarfMeta = GINGERBREAD_SCARF_META.find((m) => m.key === resident.scarfColor);
+              return (
+                <li
+                  key={resident.year}
+                  class={met ? 'annual-resident-row got' : 'annual-resident-row'}
+                  data-resident-year={resident.year}
+                >
+                  <span class="stamp-wax annual-resident-seal" aria-hidden="true">
+                    {met ? (
+                      <img
+                        class="stamp-wax-img"
+                        src={BOOK_ASSET_URLS.waxSeal}
+                        alt=""
+                        width={32}
+                        height={32}
+                        loading="lazy"
+                        decoding="async"
+                      />
+                    ) : (
+                      <span
+                        class="annual-scarf-dot"
+                        style={{ backgroundColor: scarfMeta?.hex ?? '#8e242c' }}
+                      />
+                    )}
+                  </span>
+                  <div class="stamp-copy">
+                    <b class="stamp-row-head">
+                      <span>{resident.name}</span>
+                      <em class="stamp-date">{resident.year} 年</em>
+                    </b>
+                    <span>{resident.blessing}</span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
     </section>
   );
 

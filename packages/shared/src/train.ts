@@ -1,3 +1,4 @@
+import { GINGERBREAD_BAKERY_OCCUPIED_RADIUS, GINGERBREAD_BAKERY_POSITION } from './gingerbread.js';
 import { VOICE_CAPSULE_OCCUPIED_RADIUS, VOICE_CAPSULE_POSITION } from './voice.js';
 
 export type TrainWhistleVariant = 'near' | 'distant';
@@ -71,6 +72,12 @@ export const CLEARING_TRAIN_OBSTACLES: readonly TrainObstacle[] = [
     x: VOICE_CAPSULE_POSITION.x,
     z: VOICE_CAPSULE_POSITION.z,
     occupiedRadius: VOICE_CAPSULE_OCCUPIED_RADIUS,
+  },
+  {
+    name: 'gingerbread-bakery',
+    x: GINGERBREAD_BAKERY_POSITION.x,
+    z: GINGERBREAD_BAKERY_POSITION.z,
+    occupiedRadius: GINGERBREAD_BAKERY_OCCUPIED_RADIUS,
   },
   { name: 'signpost-owl', x: 2.2, z: -1.4, occupiedRadius: 0.52 },
   { name: 'cabin-porch', x: -4.12, z: -3.0, occupiedRadius: 0.65 },

@@ -22,6 +22,7 @@ import {
   finishRoast,
   getEffectiveHolidayContext,
   isCabinFocusing,
+  openAnnualGingerbreadCard,
   openSheet,
   openVoicePlayer,
   ornamentsMap,
@@ -35,6 +36,8 @@ import {
   showToast,
   startRoast,
   treeLightMode,
+  triggerGingerbreadBakeryFortune,
+  triggerGingerbreadResidentGreet,
   triggerMascot,
   uiTick,
   unlockHolidayStamp,
@@ -366,6 +369,23 @@ export function attachSceneInteractions(
         break;
       case 'marshmallow':
         startRoast();
+        break;
+      case 'gingerbread-bakery':
+        if (cleanMode.value) break;
+        if (scene.triggerGingerbreadBakeryTap()) {
+          triggerGingerbreadBakeryFortune();
+        }
+        break;
+      case 'gingerbread-resident':
+        if (cleanMode.value) break;
+        if (scene.triggerGingerbreadResidentTap(hit.index ?? 0)) {
+          triggerGingerbreadResidentGreet();
+        }
+        break;
+      case 'gingerbread-annual':
+        if (cleanMode.value) break;
+        scene.triggerAnnualGingerbreadTap();
+        openAnnualGingerbreadCard();
         break;
       case 'chimney':
         scene.triggerChimneyEmbers();

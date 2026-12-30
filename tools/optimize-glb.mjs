@@ -28,6 +28,7 @@ const ROOT = path.resolve(__dirname, '..');
 const ASSETS_DIR = path.join(ROOT, 'apps', 'web', 'public', 'assets');
 const TARGET_FILES = [
   'clearing-props.glb',
+  'gingerbread.glb',
   'sleigh.glb',
   'steam-train.glb',
   't7-sculpted.glb',

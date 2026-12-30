@@ -140,6 +140,8 @@ export function buildOwl(ctx) {
   ctx.owlHootUntil = -10;
   ctx.owlNodUntil = -10;
   ctx.owlCampfireLookUntil = -10;
+  ctx.owlResidentLookUntil = -10;
+  ctx.owlResidentLookPos = new THREE.Vector3();
   ctx.owlScratch = {
     targetWorld: new THREE.Vector3(),
     targetLocal: new THREE.Vector3(),
@@ -218,6 +220,13 @@ export function triggerOwlCampfireGlance(ctx, durationSec = 4.2) {
   if (!ctx.owlGroup) return;
   const dur = Math.max(0.8, Number.isFinite(durationSec) ? durationSec : 4.2);
   ctx.owlCampfireLookUntil = Math.max(ctx.owlCampfireLookUntil || -10, ctx.elapsed + dur);
+}
+
+export function triggerOwlResidentGlance(ctx, worldPos, durationSec = 3.2) {
+  if (!ctx.owlGroup || !worldPos || !ctx.owlResidentLookPos) return;
+  const dur = Math.max(0.8, Number.isFinite(durationSec) ? durationSec : 3.2);
+  ctx.owlResidentLookPos.set(worldPos.x, worldPos.y + 0.22, worldPos.z);
+  ctx.owlResidentLookUntil = Math.max(ctx.owlResidentLookUntil || -10, ctx.elapsed + dur);
 }
 
 export function triggerOwlTap(ctx) {
@@ -309,8 +318,15 @@ export function updateOwl(ctx, t, dt) {
       LAYOUT.campfire &&
       t < (ctx.owlCampfireLookUntil || -10) &&
       ctx.owlState !== 'dozing';
+    const glanceResident =
+      !glanceFire &&
+      t < (ctx.owlResidentLookUntil || -10) &&
+      ctx.owlResidentLookPos &&
+      ctx.owlState !== 'dozing';
     if (glanceFire) {
       sc.targetWorld.set(LAYOUT.campfire[0], 0.55, LAYOUT.campfire[1]);
+    } else if (glanceResident) {
+      sc.targetWorld.copy(ctx.owlResidentLookPos);
     } else if (ptr && ptr.active && t - ptr.lastAt < 4.5 && ctx.owlState !== 'dozing') {
       sc.rayDir.set(ptr.x, ptr.y, 0.5).unproject(ctx.camera).sub(ctx.camera.position).normalize();
       const dist = ctx.camera.position.distanceTo(sc.owlWorld);

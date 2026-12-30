@@ -11,6 +11,7 @@ import {
   RADIUS_DEFAULT,
   STANDARD_ORNAMENT_TYPES,
 } from './contracts.js';
+import { publicAnnualGingerbreadSchema } from './gingerbread.js';
 import { HOLIDAY_GIFT_EFFECTS } from './holiday.js';
 import { visitorVoiceCapsuleStateSchema } from './voice.js';
 
@@ -255,6 +256,8 @@ export const visitorMeResponseSchema = z.object({
   allowSimTime: z.boolean(),
   holiday: visitorHolidayInfoSchema,
   voiceCapsule: visitorVoiceCapsuleStateSchema,
+  annualGingerbread: publicAnnualGingerbreadSchema.nullable(),
+  annualGingerbreadArchive: z.array(publicAnnualGingerbreadSchema),
 });
 
 export const annualGiftClaimRequestSchema = z
@@ -315,6 +318,11 @@ export const sseEventPayloadSchema = z.discriminatedUnion('type', [
   z
     .object({
       type: z.literal('voice:updated'),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('gingerbread:updated'),
     })
     .strict(),
 ]);

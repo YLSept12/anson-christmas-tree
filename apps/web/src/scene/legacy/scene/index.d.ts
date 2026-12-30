@@ -4,6 +4,7 @@ import type {
   MarshmallowStage,
   OrnamentColor,
   OrnamentType,
+  PublicAnnualGingerbread,
   SantaMachineState,
   SantaMode,
   TimeOfDayMode,
@@ -13,6 +14,7 @@ import type {
   WeatherParams,
 } from '@anson-tree/shared';
 import type {
+  GingerbreadAnnualState,
   InternalPickKind,
   OwlState,
   QualityTier,
@@ -155,6 +157,12 @@ export class ChristmasScene {
     unlocked: boolean;
     playing: boolean;
   };
+  gingerbreadBuilt: boolean;
+  gingerbreadAssetLoaded: boolean;
+  gingerbreadResidentCount: number;
+  gingerbreadRidingTrain: boolean;
+  gingerbreadAnnualState: GingerbreadAnnualState;
+  gingerbreadAnnualYear: number | null;
 
   animate(): void;
   resize(): void;
@@ -195,6 +203,10 @@ export class ChristmasScene {
     unlocked?: boolean;
     playing?: boolean;
   }): void;
+  setAnnualGingerbread(data: PublicAnnualGingerbread | null): void;
+  triggerGingerbreadBakeryTap(): boolean;
+  triggerGingerbreadResidentTap(index?: number): boolean;
+  triggerAnnualGingerbreadTap(): boolean;
   triggerChimneyEmbers(): boolean;
   triggerCabinDoorFeedback(): void;
   triggerCabinWindowFeedback(): void;

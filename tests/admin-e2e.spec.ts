@@ -767,3 +767,128 @@ test('T9 admin voice capsule upload validation, preview stream, mode toggle, and
     await voiceServer.stop();
   }
 });
+
+test('T11 admin annual gingerbread create, update, toggle, delete, 4-tab invariant & 360x640 mobile layout', async ({
+  browser,
+}) => {
+  const gbServer = await startV2Server();
+  const context = await browser.newContext({
+    viewport: { width: 360, height: 640 },
+    deviceScaleFactor: 1,
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const externalRequests: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('request', (req) => {
+    const url = req.url();
+    if (!url.startsWith(gbServer.baseUrl) && !url.startsWith('data:') && !url.startsWith('blob:')) {
+      externalRequests.push(url);
+    }
+  });
+
+  try {
+    await page.goto(`${gbServer.baseUrl}/admin`, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('#setupPanel')).toBeVisible();
+    const adminPassword = 'GingerAdminPass!2026';
+    await page.locator('#setupPassword').fill(adminPassword);
+    await page.locator('#setupConfirmPassword').fill(adminPassword);
+    await page.locator('#setupSubmitBtn').click();
+    await expect(page.locator('#adminDashboard')).toBeVisible();
+
+    // Admin dashboard remains strictly 4 tabs
+    await expect(page.locator('.tabs .tab')).toHaveCount(4);
+
+    await page.locator('#tabSettings').click();
+    await expect(page.locator('#adminGingerbreadCard')).toBeVisible();
+
+    // 1. Create 2026 annual gingerbread
+    await page.locator('#adminGingerbreadYearInput').fill('2026');
+    await page.locator('#adminGingerbreadNameInput').fill('小姜糖');
+    await page.locator('#adminGingerbreadScarfSeg button[data-scarf="gold"]').click();
+    await expect(page.locator('#adminGingerbreadScarfSeg')).toHaveAttribute('data-value', 'gold');
+    await page.locator('#adminGingerbreadBlessingInput').fill('今年辛苦了，喝杯热的早点休息。');
+    await page.locator('#adminGingerbreadSaveBtn').click();
+
+    await expect(page.locator('#adminGingerbreadMsg')).toContainText('2026 年年度姜饼人已保存');
+    const row2026 = page.locator('#adminGingerbreadList [data-gb-year="2026"]');
+    await expect(row2026).toBeVisible();
+    await expect(row2026).toContainText('小姜糖');
+
+    // 2. Mobile 360x640 layout check: zero overflow, >=44x44 buttons, >=16px inputs
+    const mobileAudit = await page.evaluate(() => {
+      const overflow = document.documentElement.scrollWidth - window.innerWidth;
+      const card = document.getElementById('adminGingerbreadCard');
+      const smallButtons: string[] = [];
+      for (const el of card?.querySelectorAll('button') ?? []) {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+        if (r.width < 43.9 || r.height < 43.9) {
+          smallButtons.push(
+            `${el.id || el.textContent?.trim()}: ${r.width.toFixed(1)}x${r.height.toFixed(1)}`,
+          );
+        }
+      }
+      const smallInputs: string[] = [];
+      for (const el of card?.querySelectorAll('input, textarea') ?? []) {
+        const fs = Number.parseFloat(getComputedStyle(el).fontSize);
+        if (fs < 15.9) smallInputs.push(`${el.id}: ${fs}px`);
+      }
+      return { overflow, smallButtons, smallInputs };
+    });
+    expect(mobileAudit.overflow).toBeLessThanOrEqual(1);
+    expect(mobileAudit.smallButtons).toEqual([]);
+    expect(mobileAudit.smallInputs).toEqual([]);
+
+    // 3. Edit + toggle enabled off/on + save update
+    await row2026.locator('button', { hasText: '编辑' }).click();
+    await page.locator('#adminGingerbreadNameInput').fill('暖冬小肉桂');
+    await page.locator('#adminGingerbreadScarfSeg button[data-scarf="crimson"]').click();
+    await page.locator('#adminGingerbreadEnabledToggle').click();
+    await expect(page.locator('#adminGingerbreadEnabledToggle')).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+    await page.locator('#adminGingerbreadEnabledToggle').click();
+    await expect(page.locator('#adminGingerbreadEnabledToggle')).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await page.locator('#adminGingerbreadSaveBtn').click();
+    await expect(row2026).toContainText('暖冬小肉桂');
+
+    // Verify persistence via GET /api/admin/gingerbread
+    const apiCheck = await page.evaluate(async () => {
+      const res = await fetch('/api/admin/gingerbread', { credentials: 'same-origin' });
+      return (await res.json()) as {
+        items: Array<{ year: number; name: string; scarfColor: string; enabled: boolean }>;
+      };
+    });
+    expect(apiCheck.items).toHaveLength(1);
+    expect(apiCheck.items[0]).toMatchObject({
+      year: 2026,
+      name: '暖冬小肉桂',
+      scarfColor: 'crimson',
+      enabled: true,
+    });
+
+    // 4. Delete 2026 annual gingerbread
+    await row2026.locator('button[aria-label="删除 2026 年姜饼人"]').click();
+    await expect(page.locator('#adminGingerbreadList')).toHaveCount(0);
+    await expect(page.locator('#adminGingerbreadMsg')).toContainText('已删除 2026');
+
+    expect(externalRequests).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await context.close();
+    await gbServer.stop();
+  }
+});

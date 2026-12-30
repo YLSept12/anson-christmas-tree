@@ -1,5 +1,8 @@
 import {
+  type AdminAnnualGingerbread,
   type AdminCabinResponse,
+  type AdminGingerbreadListResponse,
+  type AdminGingerbreadUpsertRequest,
   type AdminLettersResponse,
   type AdminOrnament,
   type AdminOrnamentsResponse,
@@ -11,7 +14,9 @@ import {
   type AuthStatusResponse,
   type QuizConfig,
   type VoiceTriggerMode,
+  adminAnnualGingerbreadSchema,
   adminCabinResponseSchema,
+  adminGingerbreadListResponseSchema,
   adminLettersResponseSchema,
   adminOrnamentsResponseSchema,
   adminPasskeyInfoSchema,
@@ -422,4 +427,51 @@ export async function deleteAdminVoice(): Promise<void> {
   });
   if (!res.ok) return readError(res, '删除语音失败');
   okResponseSchema.parse(await res.json());
+}
+
+const gingerbreadPutResponseSchema = z.object({
+  ok: z.literal(true),
+  item: adminAnnualGingerbreadSchema,
+});
+
+const gingerbreadDeleteResponseSchema = z.object({
+  ok: z.literal(true),
+  year: z.number().int(),
+});
+
+export async function fetchAdminGingerbread(
+  signal?: AbortSignal,
+): Promise<AdminGingerbreadListResponse> {
+  const res = await fetch('/api/admin/gingerbread', {
+    method: 'GET',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: { Accept: 'application/json' },
+    ...(signal ? { signal } : {}),
+  });
+  if (!res.ok) return readError(res, '获取年度姜饼人列表失败');
+  return adminGingerbreadListResponseSchema.parse(await res.json());
+}
+
+export async function saveAdminGingerbread(
+  input: AdminGingerbreadUpsertRequest,
+): Promise<AdminAnnualGingerbread> {
+  const res = await fetch('/api/admin/gingerbread', {
+    method: 'PUT',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return readError(res, '保存年度姜饼人失败');
+  return gingerbreadPutResponseSchema.parse(await res.json()).item;
+}
+
+export async function deleteAdminGingerbread(year: number): Promise<number> {
+  const res = await fetch(`/api/admin/gingerbread/${encodeURIComponent(String(year))}`, {
+    method: 'DELETE',
+    credentials: 'same-origin',
+    headers: { Accept: 'application/json' },
+  });
+  if (!res.ok) return readError(res, '删除年度姜饼人失败');
+  return gingerbreadDeleteResponseSchema.parse(await res.json()).year;
 }

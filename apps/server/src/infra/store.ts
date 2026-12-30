@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import {
+  GINGERBREAD_SCARF_COLORS,
+  type GingerbreadScarfColor,
   type OrnamentColor,
   type OrnamentType,
   type QuizConfig,
@@ -11,7 +13,14 @@ import {
 import { and, asc, count, desc, eq } from 'drizzle-orm';
 import type { ServerConfig } from '../config.js';
 import type { DatabaseHandle } from './db.js';
-import { annualGiftClaims, letters, ornaments, settings, voiceCapsules } from './schema.js';
+import {
+  annualGiftClaims,
+  annualGingerbread,
+  letters,
+  ornaments,
+  settings,
+  voiceCapsules,
+} from './schema.js';
 
 export const SETTINGS_KEYS = {
   QUIZ_CONFIG: 'quiz_config',
@@ -81,6 +90,15 @@ export interface VoiceCapsuleMetaPatch {
   readonly updatedAt: string;
 }
 
+export interface AnnualGingerbreadRecord {
+  readonly year: number;
+  readonly name: string;
+  readonly scarfColor: GingerbreadScarfColor;
+  readonly blessing: string;
+  readonly enabled: boolean;
+  readonly updatedAt: string;
+}
+
 export type InsertOrnamentWithQuotaResult = 'ok' | 'device_limit' | 'total_limit';
 
 export interface AppStore {
@@ -114,6 +132,12 @@ export interface AppStore {
     upsert(record: VoiceCapsuleRecord): { readonly replacedFiles: readonly string[] };
     updateMeta(patch: VoiceCapsuleMetaPatch): VoiceCapsuleRecord | null;
     deleteActive(): { readonly deletedFiles: readonly string[] };
+  };
+  readonly annualGingerbread: {
+    list(): AnnualGingerbreadRecord[];
+    findByYear(year: number): AnnualGingerbreadRecord | null;
+    upsert(record: AnnualGingerbreadRecord): AnnualGingerbreadRecord;
+    deleteByYear(year: number): boolean;
   };
   readonly settings: {
     getRaw(key: string): string | null;
@@ -201,6 +225,22 @@ function mapVoiceCapsuleRow(row: typeof voiceCapsules.$inferSelect): VoiceCapsul
     enabled: row.enabled,
     triggerMode,
     createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function mapAnnualGingerbreadRow(
+  row: typeof annualGingerbread.$inferSelect,
+): AnnualGingerbreadRecord {
+  const scarfColor = GINGERBREAD_SCARF_COLORS.includes(row.scarfColor as GingerbreadScarfColor)
+    ? (row.scarfColor as GingerbreadScarfColor)
+    : 'crimson';
+  return {
+    year: row.year,
+    name: row.name,
+    scarfColor,
+    blessing: row.blessing,
+    enabled: row.enabled,
     updatedAt: row.updatedAt,
   };
 }
@@ -618,6 +658,57 @@ export function createAppStore(dbHandle: DatabaseHandle, config: ServerConfig): 
           },
           { behavior: 'immediate' },
         );
+      },
+    },
+    annualGingerbread: {
+      list(): AnnualGingerbreadRecord[] {
+        return db
+          .select()
+          .from(annualGingerbread)
+          .orderBy(desc(annualGingerbread.year))
+          .all()
+          .map(mapAnnualGingerbreadRow);
+      },
+      findByYear(year: number): AnnualGingerbreadRecord | null {
+        const row = db
+          .select()
+          .from(annualGingerbread)
+          .where(eq(annualGingerbread.year, year))
+          .get();
+        return row ? mapAnnualGingerbreadRow(row) : null;
+      },
+      upsert(record: AnnualGingerbreadRecord): AnnualGingerbreadRecord {
+        db.insert(annualGingerbread)
+          .values({
+            year: record.year,
+            name: record.name,
+            scarfColor: record.scarfColor,
+            blessing: record.blessing,
+            enabled: record.enabled,
+            updatedAt: record.updatedAt,
+          })
+          .onConflictDoUpdate({
+            target: annualGingerbread.year,
+            set: {
+              name: record.name,
+              scarfColor: record.scarfColor,
+              blessing: record.blessing,
+              enabled: record.enabled,
+              updatedAt: record.updatedAt,
+            },
+          })
+          .run();
+        return record;
+      },
+      deleteByYear(year: number): boolean {
+        const existing = db
+          .select({ year: annualGingerbread.year })
+          .from(annualGingerbread)
+          .where(eq(annualGingerbread.year, year))
+          .get();
+        if (!existing) return false;
+        db.delete(annualGingerbread).where(eq(annualGingerbread.year, year)).run();
+        return true;
       },
     },
     settings: {

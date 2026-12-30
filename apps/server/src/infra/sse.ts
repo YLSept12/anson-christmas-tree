@@ -31,13 +31,15 @@ export const DEFAULT_SSE_MAX_CLIENTS_PER_IP = 6;
 export const DEFAULT_SSE_MAX_CLIENTS_GLOBAL = 200;
 
 function formatSseMessage(event: SseEventPayload): string {
-  // Enforce privacy invariant at transport boundary: letter & voice events carry minimal non-sensitive fields only.
+  // Enforce privacy invariant at transport boundary: letter, voice & gingerbread events carry minimal non-sensitive fields only.
   const data =
     event.type === 'letter:created' || event.type === 'letter:deleted'
       ? { type: event.type, count: event.count }
       : event.type === 'voice:updated'
         ? { type: 'voice:updated' as const }
-        : event;
+        : event.type === 'gingerbread:updated'
+          ? { type: 'gingerbread:updated' as const }
+          : event;
   return `event: ${event.type}\ndata: ${JSON.stringify(data)}\n\n`;
 }
 

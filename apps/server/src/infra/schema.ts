@@ -100,3 +100,12 @@ export const voiceCapsules = sqliteTable('voice_capsules', {
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
 });
+
+export const annualGingerbread = sqliteTable('annual_gingerbread', {
+  year: integer('year').primaryKey(),
+  name: text('name').notNull(),
+  scarfColor: text('scarf_color').notNull(),
+  blessing: text('blessing').notNull(),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+  updatedAt: text('updated_at').notNull(),
+});

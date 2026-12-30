@@ -1,10 +1,13 @@
 import {
+  type AdminAnnualGingerbread,
   type AdminOrnament,
   type AdminVoiceCapsuleInfo,
   type CabinLetter,
+  type GingerbreadScarfColor,
   type OrnamentColor,
   type OrnamentType,
   PHOTO_FILE_RE,
+  type PublicAnnualGingerbread,
   type PublicOrnament,
   type VisitorVoiceCapsuleState,
   type VoiceTriggerMode,
@@ -168,6 +171,75 @@ export function toVisitorVoiceCapsuleState(
     durationSec,
     version,
   };
+}
+
+export interface AnnualGingerbreadViewInput {
+  readonly year: number;
+  readonly name: string;
+  readonly scarfColor: GingerbreadScarfColor;
+  readonly blessing: string;
+  readonly enabled: boolean;
+  readonly updatedAt: string;
+}
+
+export function toAdminAnnualGingerbread(
+  record: AnnualGingerbreadViewInput,
+): AdminAnnualGingerbread {
+  return {
+    year: record.year,
+    name: record.name,
+    scarfColor: record.scarfColor,
+    blessing: record.blessing,
+    enabled: record.enabled,
+    updatedAt: record.updatedAt,
+  };
+}
+
+export function toPublicAnnualGingerbread(
+  record: AnnualGingerbreadViewInput,
+  arrived = true,
+): PublicAnnualGingerbread {
+  return {
+    year: record.year,
+    name: record.name,
+    scarfColor: record.scarfColor,
+    blessing: record.blessing,
+    arrived,
+  };
+}
+
+/**
+ * Pure visitor-facing filter for annual gingerbread residents.
+ * - Disabled records are never exposed.
+ * - Future-year drafts (year > clock.year) are never exposed.
+ * - Current-year record is exposed ONLY during the authoritative 12/24–25 holiday window.
+ * - Enabled past-year records (year < clock.year) are exposed in the archive sorted year DESC.
+ */
+export function resolveVisitorAnnualGingerbreads(
+  records: readonly AnnualGingerbreadViewInput[],
+  clock: { readonly year: number; readonly isHolidayWindow: boolean },
+): {
+  readonly current: PublicAnnualGingerbread | null;
+  readonly archive: readonly PublicAnnualGingerbread[];
+} {
+  let current: PublicAnnualGingerbread | null = null;
+  const archive: PublicAnnualGingerbread[] = [];
+
+  const sorted = [...records].sort((a, b) => b.year - a.year);
+  for (const item of sorted) {
+    if (!item.enabled) continue;
+    if (item.year > clock.year) continue;
+    if (item.year === clock.year) {
+      if (!clock.isHolidayWindow) continue;
+      const pub = toPublicAnnualGingerbread(item, true);
+      current = pub;
+      archive.push(pub);
+      continue;
+    }
+    archive.push(toPublicAnnualGingerbread(item, true));
+  }
+
+  return { current, archive };
 }
 
 export function computeOrnamentsEtag(
