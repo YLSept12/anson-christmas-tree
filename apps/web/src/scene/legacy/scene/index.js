@@ -107,8 +107,8 @@ export class ChristmasScene {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x0a1836);
-    this.scene.fog = new THREE.FogExp2(0x0a1836, 0.0115);
+    this.scene.background = new THREE.Color(0x0b2244);
+    this.scene.fog = new THREE.FogExp2(0x0b2244, 0.014);
 
     this.camera = new THREE.PerspectiveCamera(46, 1, 0.1, 120);
     this.orbit = { azimuth: 0.5, polar: 1.34, dist: 11.5, tAz: 0.5, tPol: 1.34, tDist: 11.5 };
@@ -144,9 +144,9 @@ export class ChristmasScene {
     this.snowFall = 0;
     this.snowLevel = 2; this.snowMul = 1;
     this.entryMode = false; this.entryProgress = 1; this.entryStar = 1; this.entryT0 = 0;
-    this.themeId = 'emerald'; this._themeT = 1; this._themeTo = null;
-    this._themeExposure = 1.0; this._themePost = this.q.bloom ? 0.24 : 0; this._auroraMul = 1.05;
-    this.timeMode = 'auto';
+    this.themeId = 'aurora'; this._themeT = 1; this._themeTo = null;
+    this._themeExposure = 1.02; this._themePost = this.q.bloom ? 0.17 : 0; this._auroraMul = 1.45;
+    this.timeMode = 'night';
     this._targetHour = 21.0;
     this._dayNightState = getDayNightState(21.0);
     this._dayNightFrom = null;

@@ -14,6 +14,7 @@ dedications.
   bundled via Three.js `meshopt_decoder.module.js` and offline compression via
   `tools/optimize-glb.mjs`).
 - **Preact** and **@preact/signals**, © Jason Miller and Preact Authors, MIT License.
+- **motion** (`motiondivision/motion`), © Motion Division, MIT License (framework-agnostic physics spring & stagger animations).
 - **Hono** and **@hono/node-server**, © Yusuke Wada and Hono Contributors, MIT License.
 - **better-sqlite3**, © Joshua Wise, MIT License.
 - **Drizzle ORM**, © Drizzle Team, Apache License 2.0.
@@ -34,15 +35,14 @@ dedications.
 
 ## Self-hosted Fonts
 
-- **Noto Serif SC** © Google Inc., SIL Open Font License 1.1.
-  Local `unicode-range` subsets under `apps/web/public/fonts/noto-serif-sc/`;
-  see `OFL.txt` there.
-- **Great Vibes** © 2010 The Great Vibes Pro Project Authors,
-  SIL Open Font License 1.1. Local files under `apps/web/public/fonts/great-vibes/`;
-  see `OFL.txt` there.
-- **Cormorant Garamond** © 2015 The Cormorant Project Authors,
-  SIL Open Font License 1.1. Local files under
-  `apps/web/public/fonts/cormorant-garamond/`; see `OFL.txt` there.
+- **Fraunces** © The Fraunces Project Authors, SIL Open Font License 1.1.
+  Local files under `apps/web/public/fonts/fraunces/`; see `OFL.txt` there.
+- **ZCOOL XiaoWei** © The ZCOOL XiaoWei Project Authors, SIL Open Font License 1.1.
+  Curated title subset under `apps/web/public/fonts/zcool-xiaowei/`; see `OFL.txt` there.
+- **Plus Jakarta Sans** © Tokotype Studio, SIL Open Font License 1.1.
+  Local files under `apps/web/public/fonts/plus-jakarta-sans/`; see `OFL.txt` there.
+- **Bodoni Moda** © Owen Earl (indestructible type*), SIL Open Font License 1.1.
+  Local files under `apps/web/public/fonts/bodoni-moda/`; see `OFL.txt` there.
 
 ## CC0 1.0 Public-Domain 3D Model Pipeline
 

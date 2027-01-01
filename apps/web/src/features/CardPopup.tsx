@@ -1,10 +1,20 @@
+import { useEffect, useRef } from 'preact/hooks';
 import { PHOTO_URL_RE } from '../core/constants.js';
 import { activeSheet, cardData, closeSheet } from '../core/store.js';
 import { Icon } from '../ui/Icons.js';
+import { animateSpringIn } from '../ui/motion.js';
 
 export function CardPopup() {
   const data = cardData.value;
-  if (activeSheet.value !== 'card' || !data) return null;
+  const open = activeSheet.value === 'card' && Boolean(data);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    return animateSpringIn(cardRef.current, { y: 14, scale: 0.95 });
+  }, [open]);
+
+  if (!open || !data) return null;
 
   const safePhoto = data.photoUrl && PHOTO_URL_RE.test(data.photoUrl) ? data.photoUrl : null;
 
@@ -22,7 +32,7 @@ export function CardPopup() {
         if (e.key === 'Escape') closeSheet();
       }}
     >
-      <div class={safePhoto ? 'card card-photo-mode' : 'card'}>
+      <div ref={cardRef} class={safePhoto ? 'card card-photo-mode' : 'card'}>
         {safePhoto ? (
           <div class="card-photo-wrap" id="cardPhotoWrap">
             <img id="cardPhoto" src={safePhoto} alt="圣诞树相片" />

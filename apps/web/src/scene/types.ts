@@ -18,7 +18,7 @@ export type OwlState = 'idle' | 'dozing' | 'active' | 'hoot';
 export type RobinPerch = 'default' | 'alt';
 export type GingerbreadAnnualState = 'hidden' | 'riding' | 'arrived';
 
-export type ThemeId = 'emerald' | 'aurora' | 'champagne' | 'rose';
+export type ThemeId = 'aurora';
 export type QualityTier = 'high' | 'balanced' | 'saver';
 export type SnowLevel = 0 | 1 | 2;
 export type TreeLightMode = 0 | 1 | 2;

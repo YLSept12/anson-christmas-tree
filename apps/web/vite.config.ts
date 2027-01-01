@@ -28,6 +28,12 @@ export default defineConfig({
           ) {
             return 'preact';
           }
+          if (
+            normalized.includes('/node_modules/motion') ||
+            normalized.includes('/node_modules/framer-motion')
+          ) {
+            return 'motion';
+          }
           return undefined;
         },
       },

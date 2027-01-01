@@ -1,0 +1,110 @@
+/* HEYTEA-style monochrome hand-drawn ink icons rendered via CSS mask-image
+   so every icon inherits currentColor cleanly on both dark HUD and light cards. */
+
+.ic {
+  width: 1.15em;
+  height: 1.15em;
+  flex: 0 0 auto;
+  display: inline-block;
+  vertical-align: -0.18em;
+}
+
+svg.ic {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ic-ink {
+  width: 1.25em;
+  height: 1.25em;
+  background-color: currentColor;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+}
+
+.ic-ink-music {
+  -webkit-mask-image: url("/assets/icons/music.webp");
+  mask-image: url("/assets/icons/music.webp");
+}
+
+.ic-ink-music-off {
+  -webkit-mask-image: url("/assets/icons/music-off.webp");
+  mask-image: url("/assets/icons/music-off.webp");
+}
+
+.ic-ink-camera {
+  -webkit-mask-image: url("/assets/icons/camera.webp");
+  mask-image: url("/assets/icons/camera.webp");
+}
+
+.ic-ink-shutter {
+  -webkit-mask-image: url("/assets/icons/shutter.webp");
+  mask-image: url("/assets/icons/shutter.webp");
+}
+
+.ic-ink-mail {
+  -webkit-mask-image: url("/assets/icons/mail.webp");
+  mask-image: url("/assets/icons/mail.webp");
+}
+
+.ic-ink-ornament {
+  -webkit-mask-image: url("/assets/icons/ornament.webp");
+  mask-image: url("/assets/icons/ornament.webp");
+}
+
+.ic-ink-egg {
+  -webkit-mask-image: url("/assets/icons/egg.webp");
+  mask-image: url("/assets/icons/egg.webp");
+}
+
+.ic-ink-close {
+  -webkit-mask-image: url("/assets/icons/close.webp");
+  mask-image: url("/assets/icons/close.webp");
+}
+
+.ic-ink-cabin {
+  -webkit-mask-image: url("/assets/icons/cabin.webp");
+  mask-image: url("/assets/icons/cabin.webp");
+}
+
+.ic-ink-gift {
+  -webkit-mask-image: url("/assets/icons/gift.webp");
+  mask-image: url("/assets/icons/gift.webp");
+}
+
+.ic-ink-voice {
+  -webkit-mask-image: url("/assets/icons/voice.webp");
+  mask-image: url("/assets/icons/voice.webp");
+}
+
+.ic-ink-play {
+  -webkit-mask-image: url("/assets/icons/play.webp");
+  mask-image: url("/assets/icons/play.webp");
+}
+
+.ic-ink-pause {
+  -webkit-mask-image: url("/assets/icons/pause.webp");
+  mask-image: url("/assets/icons/pause.webp");
+}
+
+.ic-ink-ball {
+  -webkit-mask-image: url("/assets/icons/ball.webp");
+  mask-image: url("/assets/icons/ball.webp");
+}
+
+.ic-ink-snowflake {
+  -webkit-mask-image: url("/assets/icons/snowflake.webp");
+  mask-image: url("/assets/icons/snowflake.webp");
+}
+
+.ic-ink-lock {
+  -webkit-mask-image: url("/assets/icons/lock.webp");
+  mask-image: url("/assets/icons/lock.webp");
+}
