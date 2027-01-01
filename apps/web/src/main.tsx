@@ -1,9 +1,7 @@
-import { resolveEffectiveHour } from '@anson-tree/shared';
 import { render } from 'preact';
 import { MusicEngine } from './audio/music.js';
 import {
   type ClockSnapshot,
-  getAutoTimeHour,
   getClockSnapshot,
   getEffectiveWeather,
   getFestivalClock,
@@ -13,16 +11,16 @@ import {
 import { HINT_BROWSE } from './core/constants.js';
 import { attachSceneInteractions } from './core/interactions.js';
 import { startRealtimeSync } from './core/sse.js';
-import { consumeAutoEnterFlag, loadSnowLevel, loadThemeId, loadTimeMode } from './core/storage.js';
+import { consumeAutoEnterFlag } from './core/storage.js';
 import {
   activeSheet,
-  applyTimeOfDay,
   bindRuntime,
   cleanMode,
   entered,
   handleSseOrnamentCreated,
   handleSseOrnamentDeleted,
   letterCount,
+  loadProgress,
   maybeShowAnnualChristmasCard,
   photoMode,
   refreshOrnaments,
@@ -35,13 +33,12 @@ import {
   syncRoastProgress,
   syncSceneClockState,
   themeId,
-  timeMode,
   webglFailed,
 } from './core/store.js';
 import { App } from './features/App.js';
 import { mountScene } from './scene/facade.js';
 import type { QualityTier, SceneFacade, ThemeId } from './scene/types.js';
-import { THEME_IDS, applyThemeCss, themeById } from './theme/themes.js';
+import { AURORA_THEME, THEME_IDS, applyThemeCss } from './theme/themes.js';
 import './styles/app.css';
 
 declare global {
@@ -57,12 +54,8 @@ declare global {
 }
 
 const lifecycleAbort = new AbortController();
-const initialTheme = loadThemeId();
-const initialSnow = loadSnowLevel();
-const initialTimeMode = loadTimeMode();
-const initialHour = resolveEffectiveHour(initialTimeMode, getAutoTimeHour());
 const initialWeather = getEffectiveWeather();
-applyThemeCss(themeById(initialTheme));
+applyThemeCss(AURORA_THEME);
 
 const music = new MusicEngine();
 const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement | null;
@@ -87,12 +80,13 @@ const handleLowFps = (cur: QualityTier): void => {
 };
 
 if (canvas) {
+  loadProgress.value = 26;
   try {
     scene = mountScene(canvas, {
-      theme: initialTheme,
-      snowLevel: initialSnow,
-      timeMode: initialTimeMode,
-      hour: initialHour,
+      theme: 'aurora',
+      snowLevel: 2,
+      timeMode: 'night',
+      hour: 21,
       weatherMode: initialWeather.mode,
       weatherKind: initialWeather.kind,
       moonDateMs: getNowMs(),
@@ -110,6 +104,7 @@ if (canvas) {
         }
       },
     });
+    loadProgress.value = 54;
   } catch (err) {
     console.error('WebGL init failed', err);
     webglFailed.value = true;
@@ -119,9 +114,6 @@ if (canvas) {
 bindRuntime(scene, music);
 startClockSync(lifecycleAbort.signal, () => {
   syncSceneClockState(false);
-  if (timeMode.value === 'auto') {
-    applyTimeOfDay({ instant: false });
-  }
 });
 
 let triggerShakeEgg: (msg: string) => void = () => {};
@@ -131,14 +123,25 @@ if (canvas && scene) {
   triggerShakeEgg = hooks.triggerShakeEgg;
 }
 
-// Poll scene.ready once shaders compile & first frame paints
+// Poll scene.ready once shaders compile & first frame paints, advancing loadProgress smoothly
 if (scene) {
   const activeScene = scene;
-  const waitReady = (): void => {
+  let smoothPct = loadProgress.value;
+  let lastTick = performance.now();
+  const waitReady = (now: number): void => {
     if (lifecycleAbort.signal.aborted || activeScene.disposed) return;
+    const dt = Math.min(0.1, Math.max(0.016, (now - lastTick) / 1000));
+    lastTick = now;
     if (activeScene.ready) {
+      loadProgress.value = 100;
       sceneReady.value = true;
       return;
+    }
+    const target = activeScene.getDebugSnapshot().starReady ? 92 : 84;
+    smoothPct = Math.min(target, smoothPct + (target - smoothPct) * Math.min(1, dt * 2.6));
+    const rounded = Math.round(smoothPct);
+    if (rounded > loadProgress.value) {
+      loadProgress.value = rounded;
     }
     requestAnimationFrame(waitReady);
   };

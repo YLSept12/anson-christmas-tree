@@ -1,9 +1,12 @@
 export type IconName =
   | 'tree'
+  | 'ornament'
   | 'star'
   | 'sparkle'
+  | 'egg'
   | 'mail'
   | 'home'
+  | 'cabin'
   | 'door'
   | 'fire'
   | 'music'
@@ -26,8 +29,8 @@ export type IconName =
   | 'back'
   | 'eye'
   | 'eye-off'
-  | 'sliders'
   | 'camera'
+  | 'shutter'
   | 'photo'
   | 'volume'
   | 'monitor'
@@ -44,7 +47,32 @@ export type IconName =
   | 'pause'
   | 'stop'
   | 'upload'
+  | 'voice'
   | 'cassette';
+
+// Hand-drawn ink icons served from /assets/icons/<asset>.webp via CSS mask-image
+const INK_ICON_MAP: Readonly<Record<string, string>> = {
+  music: 'music',
+  'music-off': 'music-off',
+  camera: 'camera',
+  shutter: 'shutter',
+  mail: 'mail',
+  ornament: 'ornament',
+  tree: 'ornament',
+  egg: 'egg',
+  sparkle: 'egg',
+  close: 'close',
+  cabin: 'cabin',
+  home: 'cabin',
+  gift: 'gift',
+  voice: 'voice',
+  cassette: 'voice',
+  play: 'play',
+  pause: 'pause',
+  ball: 'ball',
+  snowflake: 'snowflake',
+  lock: 'lock',
+};
 
 interface IconProps {
   readonly name: IconName | string;
@@ -52,42 +80,26 @@ interface IconProps {
 }
 
 export function Icon({ name, className = '' }: IconProps) {
+  const inkKey = INK_ICON_MAP[name];
+  if (inkKey) {
+    const cls = className
+      ? `ic ic-ink ic-ink-${inkKey} ${className}`
+      : `ic ic-ink ic-ink-${inkKey}`;
+    return <span class={cls} aria-hidden="true" />;
+  }
+
   const cls = className ? `ic ${className}` : 'ic';
   return (
     <svg class={cls} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      {renderGlyph(name)}
+      {renderFallbackGlyph(name)}
     </svg>
   );
 }
 
-function renderGlyph(name: string) {
+function renderFallbackGlyph(name: string) {
   switch (name) {
-    case 'tree':
-      return <path d="M12 3 16.2 9h-2.9l4.2 5.6h-4.4V19h-2.2v-4.4H6.5L10.7 9H7.8z" />;
     case 'star':
       return <path d="m12 3.6 2.5 5.2 5.7.8-4.1 4 1 5.6-5.1-2.7-5.1 2.7 1-5.6-4.1-4 5.7-.8z" />;
-    case 'sparkle':
-      return (
-        <>
-          <path d="m11 3.5 1.7 5.3 5.3 1.7-5.3 1.7L11 17.5 9.3 12.2 4 10.5l5.3-1.7z" />
-          <path d="m18 15.5.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" />
-        </>
-      );
-    case 'mail':
-      return (
-        <>
-          <rect x="3" y="5.5" width="18" height="13" rx="2.5" />
-          <path d="m3.6 7.6 8.4 5.9 8.4-5.9" />
-        </>
-      );
-    case 'home':
-      return (
-        <>
-          <path d="M4 11.2 12 4l8 7.2" />
-          <path d="M6.2 9.8v9.7h11.6V9.8" />
-          <path d="M10 19.5v-5.2h4v5.2" />
-        </>
-      );
     case 'door':
       return (
         <>
@@ -100,23 +112,6 @@ function renderGlyph(name: string) {
       return (
         <path d="M12 3.5c.9 2.8 3.9 4.2 3.9 8a3.9 3.9 0 0 1-7.8 0c0-1.8.9-2.8 1.4-3.7.4 1.3.9 1.8 1.4 2.2.4-2.3.2-4.4 1.1-6.5z" />
       );
-    case 'music':
-      return (
-        <>
-          <path d="M9 17.5V6l10-2v11.5" />
-          <circle cx="6.5" cy="17.5" r="2.5" />
-          <circle cx="16.5" cy="15.5" r="2.5" />
-        </>
-      );
-    case 'music-off':
-      return (
-        <>
-          <path d="M9 17.5V6l10-2v11.5" />
-          <circle cx="6.5" cy="17.5" r="2.5" />
-          <circle cx="16.5" cy="15.5" r="2.5" />
-          <path d="m4 4 16 16" />
-        </>
-      );
     case 'bell':
       return (
         <>
@@ -124,34 +119,11 @@ function renderGlyph(name: string) {
           <path d="M10 20.6a2.1 2.1 0 0 0 4 0" />
         </>
       );
-    case 'snowflake':
-      return (
-        <>
-          <path d="M12 3v18M4.5 7.5l15 9M19.5 7.5l-15 9" />
-          <path d="m12 5.5-1.8-1.6M12 5.5l1.8-1.6M12 18.5l-1.8 1.6M12 18.5l1.8 1.6" />
-        </>
-      );
-    case 'gift':
-      return (
-        <>
-          <path d="M4.5 11h15v8.5h-15z" />
-          <path d="M3.5 7.5h17V11h-17z" />
-          <path d="M12 7.5v12" />
-          <path d="M12 7.5c-1.2-2.6-4.6-2.6-4.6-.4 0 1.6 2.6 1.4 4.6.4zM12 7.5c1.2-2.6 4.6-2.6 4.6-.4 0 1.6-2.6 1.4-4.6.4z" />
-        </>
-      );
     case 'candy':
       return (
         <>
           <path d="M8.5 20.5V9a3.7 3.7 0 0 1 7.4 0v1.2" />
           <path d="m8.5 14.5 2.8-1.4M8.5 18l2.8-1.4M13.4 9.6l2.5 1.3" />
-        </>
-      );
-    case 'ball':
-      return (
-        <>
-          <circle cx="12" cy="14" r="6.3" />
-          <path d="M12 7.7V5.2M9.6 5.2h4.8M6 12.6h12" />
         </>
       );
     case 'medal':
@@ -202,15 +174,6 @@ function renderGlyph(name: string) {
           <path d="M4.2 20.2a2.4 2.4 0 0 1 2.4-2.4h13.2V21H6.6a2.4 2.4 0 0 1-2.4-2.4z" />
         </>
       );
-    case 'close':
-      return <path d="m6.5 6.5 11 11M17.5 6.5l-11 11" />;
-    case 'lock':
-      return (
-        <>
-          <rect x="5" y="10.8" width="14" height="9.4" rx="2.2" />
-          <path d="M8.2 10.8V8a3.8 3.8 0 0 1 7.6 0v2.8" />
-        </>
-      );
     case 'back':
       return (
         <>
@@ -231,22 +194,6 @@ function renderGlyph(name: string) {
           <path d="M3.4 3.4l17.2 17.2" />
           <path d="M10.6 6.1c.5-.1 1-.1 1.4-.1 5.6 0 9.2 6.2 9.2 6.2s-1 1.8-2.7 3.4M6.3 7.7C4 9.5 2.8 12.2 2.8 12.2S6.4 18.4 12 18.4c1.5 0 2.9-.4 4.1-1" />
           <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
-        </>
-      );
-    case 'sliders':
-      return (
-        <>
-          <path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1" />
-          <circle cx="15" cy="7" r="2" />
-          <circle cx="9" cy="12" r="2" />
-          <circle cx="17" cy="17" r="2" />
-        </>
-      );
-    case 'camera':
-      return (
-        <>
-          <path d="M4 8.4h3.2l1.4-2.2h6.8l1.4 2.2H20v10.4H4z" />
-          <circle cx="12" cy="13.4" r="3.4" />
         </>
       );
     case 'photo':
@@ -314,30 +261,12 @@ function renderGlyph(name: string) {
           <path d="M6 11a6 6 0 0 0 12 0M12 17v3.5M8.8 20.5h6.4" />
         </>
       );
-    case 'play':
-      return <path d="M7.5 5.4 18.5 12 7.5 18.6z" fill="currentColor" stroke="none" />;
-    case 'pause':
-      return (
-        <>
-          <rect x="6.8" y="5.5" width="3.6" height="13" rx="1" fill="currentColor" stroke="none" />
-          <rect x="13.6" y="5.5" width="3.6" height="13" rx="1" fill="currentColor" stroke="none" />
-        </>
-      );
     case 'stop':
       return (
         <rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" stroke="none" />
       );
     case 'upload':
       return <path d="M12 15.2V4.6M7.8 8.8 12 4.6l4.2 4.2M5 19.6h14" />;
-    case 'cassette':
-      return (
-        <>
-          <rect x="3" y="6" width="18" height="12" rx="2.2" />
-          <circle cx="8.5" cy="12" r="2" />
-          <circle cx="15.5" cy="12" r="2" />
-          <path d="M8.5 14h7M7 18l1.2-2.2h7.6L17 18" />
-        </>
-      );
     default:
       return (
         <>

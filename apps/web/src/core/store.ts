@@ -1,6 +1,5 @@
 import {
   type CabinLetter,
-  type DayNightState,
   EGG_TOTAL,
   ERROR_CODES,
   type FestivalPhase,
@@ -12,33 +11,22 @@ import {
   type OrnamentColor,
   type PublicOrnament,
   type StandardOrnamentType,
-  type TimeOfDayMode,
   type TrainCooldownState,
   type VisitorMeResponse,
   type WeatherKind,
   type WeatherMode,
   createTrainCooldownState,
-  getDayNightState,
-  isValidTimeOfDayMode,
   pickMarshmallowEatLine,
   pickNextCookieFortune,
-  resolveEffectiveHour,
   tryConsumeTrainSseNotify,
 } from '@anson-tree/shared';
 import { signal } from '@preact/signals';
 import type { MusicEngine, TrackId } from '../audio/music.js';
-import type {
-  QualityTier,
-  SceneFacade,
-  SnowLevel,
-  ThemeId,
-  TreeLightMode,
-} from '../scene/types.js';
-import { applyThemeCss, themeById } from '../theme/themes.js';
+import type { QualityTier, SceneFacade, ThemeId, TreeLightMode } from '../scene/types.js';
+import { AURORA_THEME } from '../theme/themes.js';
 import { ApiError, claimAnnualGift, fetchMe, fetchOrnaments } from './api.js';
 import {
   clockSimActive,
-  getAutoTimeHour,
   getEffectiveWeather,
   getFestivalClock,
   getNowMs,
@@ -52,9 +40,6 @@ import {
   loadHolidayStamps,
   loadMetAnnualResidents,
   loadMilestoneCelebrated,
-  loadSnowLevel,
-  loadThemeId,
-  loadTimeMode,
   loadXmasCardYear,
   saveBoxUnlocked,
   saveFoundEggs,
@@ -62,15 +47,11 @@ import {
   saveMetAnnualResidents,
   saveMilestoneCelebrated,
   saveQualityPref,
-  saveSnowLevel,
-  saveThemeId,
-  saveTimeMode,
   saveXmasCardYear,
   setAutoEnterFlag,
 } from './storage.js';
 
 export type SheetName =
-  | 'arrange'
   | 'quiz'
   | 'decorate'
   | 'sign'
@@ -207,7 +188,8 @@ export function bindRuntime(scene: SceneFacade | null, music: MusicEngine): void
     quality.value = scene.quality;
     treeLightMode.value = scene.treeLightMode;
   }
-  applyTimeOfDay({ instant: true });
+  activeScene?.setTimeOfDay({ mode: 'night', hour: 21, instant: true });
+  activeMusic?.setAmbientMultiplier(1);
   applyWeather({ instant: true });
   syncSceneClockState(true);
   syncSceneVoiceCapsule();
@@ -229,6 +211,7 @@ export function getMusic(): MusicEngine | null {
 // ---------- signals ----------
 export const entered = signal<boolean>(false);
 export const sceneReady = signal<boolean>(false);
+export const loadProgress = signal<number>(14);
 export const webglFailed = signal<boolean>(false);
 
 export const ornamentsMap = signal<Map<string, PublicOrnament>>(new Map());
@@ -240,20 +223,15 @@ export const holidayStamps = signal<HolidayStampMap>(loadHolidayStamps());
 export const metAnnualResidents = signal<Set<number>>(loadMetAnnualResidents());
 export const previewGiftClaimed = signal<boolean>(false);
 
-const initialTimeModePref = loadTimeMode();
 const initialWeatherState = getEffectiveWeather();
-export const themeId = signal<ThemeId>(loadThemeId());
-export const timeMode = signal<TimeOfDayMode>(initialTimeModePref);
+export const themeId = signal<ThemeId>('aurora');
 export const weatherMode = signal<WeatherMode>(initialWeatherState.mode);
 export const weatherKind = signal<WeatherKind>(initialWeatherState.kind);
-export const effectiveDayNight = signal<DayNightState>(
-  getDayNightState(resolveEffectiveHour(initialTimeModePref, getAutoTimeHour())),
-);
-export const snowLevel = signal<SnowLevel>(loadSnowLevel());
 export const quality = signal<QualityTier>('balanced');
 export const treeLightMode = signal<TreeLightMode>(0);
 
 export const activeSheet = signal<SheetName | null>(null);
+export const eggPreviewKey = signal<string | null>(null);
 export const cleanMode = signal<boolean>(false);
 export const photoMode = signal<boolean>(false);
 export const roastStage = signal<MarshmallowStage>('idle');
@@ -314,10 +292,6 @@ export function playHangSound(): void {
     const t = music.ctx.currentTime;
     [84, 88, 91].forEach((n, i) => music.bell(n, t + i * 0.07, 0.14, 1.1));
   }
-}
-
-export function playBookPageTurn(direction: 'next' | 'prev' = 'next'): void {
-  activeMusic?.playPageTurn(direction);
 }
 
 export function syncMusicState(): void {
@@ -399,7 +373,7 @@ export function openAnnualGingerbreadCard(): boolean {
     badge: `${item.name} · ${scarfLabel}围巾`,
     text: item.blessing,
     author: `— ${item.year} 年的树脚小住客`,
-    meta: '已收录进《雪夜异闻录》年度姜饼人附页',
+    meta: '已收录进彩蛋图鉴 · 年度姜饼人',
   });
   return true;
 }
@@ -694,41 +668,7 @@ function checkMilestone(count: number, initial: boolean): void {
   }
 }
 
-// ---------- theme / snow / quality / clean ----------
-export function applyTheme(
-  id: ThemeId,
-  options: { instant?: boolean; silent?: boolean } = {},
-): ThemeId {
-  const theme = themeById(id);
-  themeId.value = theme.id;
-  saveThemeId(theme.id);
-  applyThemeCss(theme);
-  activeScene?.setTheme(theme.id, options.instant ? { instant: true } : undefined);
-  if (!options.silent) uiTick(83, 0.12);
-  return theme.id;
-}
-
-const TIME_MODE_LABELS: Readonly<Record<TimeOfDayMode, string>> = {
-  auto: '自动',
-  day: '白天',
-  dusk: '傍晚',
-  night: '夜晚',
-};
-
-export function applyTimeOfDay(options: { instant?: boolean } = {}): DayNightState {
-  const mode = timeMode.value;
-  const hour = resolveEffectiveHour(mode, getAutoTimeHour());
-  const state = getDayNightState(hour);
-  effectiveDayNight.value = state;
-  activeScene?.setTimeOfDay({
-    mode,
-    hour,
-    ...(options.instant !== undefined ? { instant: options.instant } : {}),
-  });
-  activeMusic?.setAmbientMultiplier(1 - state.calmFactor * 0.22);
-  return state;
-}
-
+// ---------- weather / quality / clean ----------
 export function applyWeather(options: { instant?: boolean } = {}): WeatherKind {
   const next = getEffectiveWeather();
   weatherMode.value = next.mode;
@@ -739,23 +679,6 @@ export function applyWeather(options: { instant?: boolean } = {}): WeatherKind {
     ...(options.instant !== undefined ? { instant: options.instant } : {}),
   });
   return next.kind;
-}
-
-export function setTimeMode(next: TimeOfDayMode): TimeOfDayMode {
-  const safeMode: TimeOfDayMode = isValidTimeOfDayMode(next) ? next : 'auto';
-  timeMode.value = safeMode;
-  saveTimeMode(safeMode);
-  applyTimeOfDay({ instant: false });
-  uiTick(82, 0.08);
-  showToast(`时段：${TIME_MODE_LABELS[safeMode]}`);
-  return safeMode;
-}
-
-export function setSnowLevel(level: SnowLevel): SnowLevel {
-  snowLevel.value = level;
-  saveSnowLevel(level);
-  activeScene?.setSnowLevel(level);
-  return level;
 }
 
 export function switchQuality(next: QualityTier, options: { force?: boolean } = {}): void {
@@ -1008,9 +931,6 @@ export function openSheet(name: SheetName): void {
     activeMusic?.setDucked(true);
   } else if (name === 'eggs') {
     uiTick(79, 0.1);
-  } else if (name === 'arrange') {
-    syncMusicState();
-    uiTick(81, 0.1);
   }
 
   activeSheet.value = name;
@@ -1052,6 +972,9 @@ export function closeSheet(): void {
   }
   if (prev === 'card') {
     cardData.value = null;
+  }
+  if (prev === 'eggs') {
+    eggPreviewKey.value = null;
   }
   if (prev === 'photoSave') {
     photoSaveUrl.value = null;
@@ -1199,9 +1122,6 @@ export async function refreshVisitorMe(signal?: AbortSignal): Promise<VisitorMeR
     const me = await fetchMe(signal);
     visitorMe.value = me;
     const sync = syncClockFromServer(me.serverNowMs, me.allowSimTime);
-    if (sync.simChanged || timeMode.value === 'auto') {
-      applyTimeOfDay({ instant: sync.simActivated || sync.simChanged });
-    }
     if (sync.weatherChanged || sync.simChanged) {
       applyWeather({ instant: sync.simActivated || sync.weatherChanged });
     }
@@ -1301,7 +1221,6 @@ export function needsPhotoSavePopup(): boolean {
 export function savePhoto(): string | null {
   const scene = activeScene;
   if (!scene) return null;
-  const theme = themeById(themeId.value);
   const url = scene.capturePhoto({ title: 'Anson的圣诞树', subtitle: photoSubtitle() });
   if (!url) return null;
 
@@ -1315,7 +1234,7 @@ export function savePhoto(): string | null {
 
   const anchor = document.createElement('a');
   anchor.href = url;
-  anchor.download = `Anson的圣诞树-${theme.name}.png`;
+  anchor.download = `Anson的圣诞树-${AURORA_THEME.name}.png`;
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();

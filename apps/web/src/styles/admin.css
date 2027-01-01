@@ -1,40 +1,37 @@
 @import "./fonts-en.css";
+@import "./icons.css";
 
 :root {
-  --night-900: #060a1c;
-  --night-800: #0b1026;
-  --gold-200: #ffe9b8;
-  --gold-300: #ffd98a;
-  --gold-400: #f3d48b;
-  --gold-500: #e3b34e;
-  --gold-600: #b8862f;
-  --cream-100: #fdf6e7;
-  --cream-200: #f7ead2;
-  --cream-300: #e6ddc8;
-  --mist: #c9d1ec;
-  --slate: #9aa3c0;
-  --berry: #c42b37;
-  --berry-soft: #ff9aa5;
-  --ok: #9de8b8;
-  --ok-bg: rgba(72, 175, 112, 0.18);
-  --ok-border: rgba(157, 232, 184, 0.36);
-  --ink: #3a2a08;
-  --glass: linear-gradient(180deg, rgba(24, 32, 66, 0.86), rgba(12, 17, 40, 0.92));
-  --glass-border: rgba(243, 212, 139, 0.3);
-  --font-cn: "Songti SC", "STSong", "Noto Serif CJK SC", "PingFang SC", "Microsoft YaHei", serif;
-  --font-en-display: "Great Vibes", "Cormorant Garamond", cursive;
+  --bg-900: #0d0f14;
+  --bg-800: #14171f;
+  --bg-700: #1b1f29;
+  --line-1: rgba(255, 255, 255, 0.1);
+  --line-2: rgba(255, 255, 255, 0.18);
+  --ink-1: #f5f4f0;
+  --ink-2: #b9bcc6;
+  --ink-3: #838896;
+  --accent: #f5f4f0;
+  --accent-ink: #121317;
+  --ok: #7ee0a8;
+  --ok-bg: rgba(72, 175, 112, 0.16);
+  --ok-border: rgba(126, 224, 168, 0.34);
+  --warn: #f0c97a;
+  --warn-bg: rgba(240, 201, 122, 0.14);
+  --warn-border: rgba(240, 201, 122, 0.3);
+  --danger-soft: #ff98a2;
+  --danger-bg: rgba(196, 43, 55, 0.18);
+  --danger-border: rgba(255, 152, 162, 0.34);
   --font-mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
   --fs-xs: 11.5px;
   --fs-sm: 13px;
   --fs-md: 15px;
-  --fs-lg: 17.5px;
-  --fs-xl: 21px;
-  --fs-2xl: 26px;
+  --fs-lg: 17px;
+  --fs-xl: 20px;
+  --fs-2xl: 24px;
   --r-sm: 10px;
-  --r-md: 14px;
-  --r-lg: 20px;
+  --r-md: 12px;
+  --r-lg: 16px;
   --r-pill: 999px;
-  --sh-2: 0 14px 40px rgba(0, 0, 0, 0.5);
 }
 
 * {
@@ -46,7 +43,7 @@ html {
   margin: 0;
   padding: 0;
   min-height: 100%;
-  background-color: var(--night-900);
+  background-color: var(--bg-900);
 }
 
 body {
@@ -55,14 +52,8 @@ body {
   min-height: 100svh;
   overflow-x: hidden;
   font-family: var(--font-cn);
-  color: var(--cream-200);
-  background: radial-gradient(
-      ellipse at 50% -10%,
-      #18224c 0%,
-      var(--night-800) 55%,
-      var(--night-900) 100%
-    )
-    no-repeat var(--night-900);
+  color: var(--ink-1);
+  background-color: var(--bg-900);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -73,28 +64,17 @@ body {
     calc(68px + env(safe-area-inset-bottom, 0px));
 }
 
-.ic {
-  width: 1.15em;
-  height: 1.15em;
-  flex: 0 0 auto;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  vertical-align: -0.18em;
-}
-
 .ic-title {
-  width: 1.05em;
-  height: 1.05em;
-  margin-right: 0.4em;
-  color: var(--gold-300);
+  width: 1.1em;
+  height: 1.1em;
+  margin-right: 0.42em;
+  color: var(--ink-1);
 }
 
 .font-en-display {
   font-family: var(--font-en-display);
-  font-weight: 400;
+  font-style: italic;
+  font-weight: 600;
 }
 
 /* ---------- header ---------- */
@@ -103,18 +83,19 @@ body {
 }
 
 .admin-kicker {
-  margin: 0 0 2px;
-  font-size: 28px;
-  line-height: 1.1;
-  color: var(--gold-300);
+  margin: 0 0 4px;
+  font-size: 22px;
+  line-height: 1.15;
+  color: var(--ink-2);
 }
 
 .admin-head h1 {
   margin: 0;
-  color: var(--cream-100);
+  color: var(--ink-1);
+  font-family: var(--font-cn-title);
   font-size: var(--fs-2xl);
   letter-spacing: 0.08em;
-  font-weight: 600;
+  font-weight: 400;
   display: flex;
   align-items: center;
 }
@@ -131,14 +112,13 @@ body {
   gap: 0.45em;
   min-height: 44px;
   min-width: 44px;
-  padding: 10px 20px;
+  padding: 10px 18px;
   font-family: inherit;
   font-size: var(--fs-md);
   font-weight: 500;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
   text-decoration: none;
-  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease, background-color
-    0.15s ease;
+  transition: transform 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
 }
 
 .btn:active {
@@ -146,7 +126,7 @@ body {
 }
 
 .btn:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: not-allowed;
   transform: none;
 }
@@ -157,34 +137,38 @@ body {
 .quiz-json summary:focus-visible,
 input:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid var(--gold-300);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
 .btn-primary {
-  background: linear-gradient(180deg, #f6d893, #dfae4e);
-  color: var(--ink);
-  box-shadow: 0 6px 24px rgba(227, 179, 78, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  background-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: #ffffff;
 }
 
 .btn-ghost {
-  background: rgba(16, 22, 48, 0.66);
-  border-color: var(--glass-border);
-  color: var(--gold-200);
+  background-color: var(--bg-700);
+  border-color: var(--line-2);
+  color: var(--ink-1);
 }
 
 .btn-ghost:hover:not(:disabled) {
-  border-color: rgba(243, 212, 139, 0.58);
+  border-color: rgba(255, 255, 255, 0.34);
 }
 
 .btn-danger {
-  border-color: rgba(255, 154, 165, 0.35);
-  background: rgba(196, 43, 55, 0.18);
-  color: var(--berry-soft);
+  border-color: var(--danger-border);
+  background-color: var(--danger-bg);
+  color: var(--danger-soft);
 }
 
 .btn-danger:hover:not(:disabled) {
-  background: rgba(196, 43, 55, 0.32);
+  background-color: rgba(196, 43, 55, 0.3);
 }
 
 .btn-sm {
@@ -209,17 +193,16 @@ textarea {
   font-size: 16px;
   font-family: inherit;
   font-weight: 400;
-  border: 1.5px solid rgba(247, 234, 210, 0.22);
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--cream-100);
+  border: 1px solid var(--line-2);
+  background-color: var(--bg-900);
+  color: var(--ink-1);
   outline: none;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition: border-color 0.14s ease;
 }
 
 input:focus,
 textarea:focus {
-  border-color: var(--gold-400);
-  background: rgba(255, 255, 255, 0.09);
+  border-color: var(--accent);
 }
 
 .field {
@@ -231,18 +214,17 @@ textarea:focus {
 
 .field-label {
   font-size: var(--fs-sm);
-  color: var(--mist);
+  color: var(--ink-2);
   font-weight: 500;
 }
 
 /* ---------- cards & auth panels ---------- */
 .panel {
-  background: var(--glass);
-  border: 1px solid var(--glass-border);
+  background-color: var(--bg-800);
+  border: 1px solid var(--line-1);
   border-radius: var(--r-lg);
   padding: 18px 16px;
-  box-shadow: var(--sh-2);
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 
 .panel-head {
@@ -258,20 +240,20 @@ textarea:focus {
   margin: 0;
   font-size: var(--fs-lg);
   font-weight: 600;
-  color: var(--cream-100);
+  color: var(--ink-1);
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
 .panel-title .ic {
-  color: var(--gold-300);
+  color: var(--ink-2);
 }
 
 .status-badge {
   display: inline-flex;
   align-items: center;
-  padding: 4px 12px;
+  padding: 4px 11px;
   border-radius: var(--r-pill);
   font-size: var(--fs-xs);
   font-weight: 500;
@@ -285,15 +267,15 @@ textarea:focus {
 }
 
 .status-badge.is-warn {
-  background: rgba(227, 179, 78, 0.16);
-  color: var(--gold-300);
-  border: 1px solid rgba(227, 179, 78, 0.32);
+  background: var(--warn-bg);
+  color: var(--warn);
+  border: 1px solid var(--warn-border);
 }
 
 .status-badge.is-muted {
-  background: rgba(255, 255, 255, 0.07);
-  color: var(--mist);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink-2);
+  border: 1px solid var(--line-1);
 }
 
 .msg {
@@ -303,7 +285,7 @@ textarea:focus {
 }
 
 .msg-err {
-  color: var(--berry-soft);
+  color: var(--danger-soft);
 }
 
 .msg-ok {
@@ -311,7 +293,7 @@ textarea:focus {
 }
 
 .msg-muted {
-  color: var(--slate);
+  color: var(--ink-3);
 }
 
 /* ---------- login ---------- */
@@ -320,7 +302,7 @@ textarea:focus {
   align-items: center;
   gap: 10px;
   margin: 14px 0;
-  color: var(--slate);
+  color: var(--ink-3);
   font-size: var(--fs-xs);
 }
 
@@ -329,7 +311,7 @@ textarea:focus {
   content: "";
   flex: 1;
   height: 1px;
-  background: rgba(247, 234, 210, 0.16);
+  background: var(--line-1);
 }
 
 /* ---------- dashboard toolbar & tabs ---------- */
@@ -358,9 +340,9 @@ textarea:focus {
 .tab {
   appearance: none;
   cursor: pointer;
-  border: 1px solid rgba(247, 234, 210, 0.16);
-  background: rgba(255, 255, 255, 0.05);
-  color: #b9c1de;
+  border: 1px solid var(--line-1);
+  background-color: var(--bg-800);
+  color: var(--ink-2);
   font-weight: 500;
   border-radius: var(--r-pill);
   min-height: 44px;
@@ -374,33 +356,33 @@ textarea:focus {
   font-size: 13px;
   white-space: nowrap;
   overflow: hidden;
-  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
 
 .tab.active {
-  background: linear-gradient(180deg, #f6d893, #dfae4e);
-  color: var(--ink);
-  border-color: transparent;
+  background-color: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+  font-weight: 600;
 }
 
 /* ---------- lists ---------- */
 .list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .item-card {
-  background: var(--glass);
-  border: 1px solid var(--glass-border);
+  background-color: var(--bg-800);
+  border: 1px solid var(--line-1);
   border-radius: var(--r-lg);
   padding: 14px 16px;
-  box-shadow: var(--sh-2);
 }
 
 .item-meta {
   font-size: var(--fs-xs);
-  color: var(--slate);
+  color: var(--ink-3);
   margin-bottom: 6px;
   display: flex;
   align-items: center;
@@ -410,15 +392,15 @@ textarea:focus {
 .item-meta .ic {
   width: 14px;
   height: 14px;
-  color: var(--gold-300);
+  color: var(--ink-2);
 }
 
 .item-text {
-  font-size: 16px;
-  line-height: 1.75;
+  font-size: 15.5px;
+  line-height: 1.7;
   word-break: break-word;
   white-space: pre-wrap;
-  color: var(--cream-100);
+  color: var(--ink-1);
 }
 
 .item-foot {
@@ -436,9 +418,9 @@ textarea:focus {
   height: 96px;
   object-fit: cover;
   border-radius: 10px;
-  border: 2px solid rgba(243, 212, 139, 0.48);
+  border: 1px solid var(--line-2);
   margin: 8px 0 4px;
-  background: rgba(0, 0, 0, 0.28);
+  background: var(--bg-900);
 }
 
 .tags {
@@ -457,19 +439,19 @@ textarea:focus {
 }
 
 .tag-gold {
-  background: rgba(227, 179, 78, 0.22);
-  color: var(--gold-300);
-  border: 1px solid rgba(227, 179, 78, 0.3);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--ink-1);
+  border: 1px solid var(--line-2);
 }
 
 .tag-anon {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--mist);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--ink-2);
 }
 
 .empty-state {
   text-align: center;
-  color: var(--slate);
+  color: var(--ink-3);
   font-size: var(--fs-md);
   padding: 34px 12px;
 }
@@ -490,7 +472,7 @@ textarea:focus {
 .preview-sub {
   margin-top: 14px;
   padding-top: 14px;
-  border-top: 1px solid rgba(247, 234, 210, 0.14);
+  border-top: 1px solid var(--line-1);
 }
 
 .preview-sub-head {
@@ -500,11 +482,11 @@ textarea:focus {
   margin-bottom: 10px;
   font-size: var(--fs-sm);
   font-weight: 500;
-  color: var(--mist);
+  color: var(--ink-2);
 }
 
 .preview-sub-head .ic {
-  color: var(--gold-300);
+  color: var(--ink-1);
 }
 
 .preview-weather-grid {
@@ -540,8 +522,8 @@ textarea:focus {
   gap: 10px;
   padding: 10px 12px;
   border-radius: var(--r-md);
-  background: rgba(8, 12, 30, 0.5);
-  border: 1px solid rgba(243, 212, 139, 0.2);
+  background-color: var(--bg-900);
+  border: 1px solid var(--line-1);
 }
 
 .passkey-info {
@@ -551,7 +533,7 @@ textarea:focus {
 
 .passkey-name {
   font-size: var(--fs-md);
-  color: var(--cream-100);
+  color: var(--ink-1);
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -560,7 +542,7 @@ textarea:focus {
 
 .passkey-date {
   font-size: var(--fs-xs);
-  color: var(--slate);
+  color: var(--ink-3);
 }
 
 .inline-form {
@@ -587,7 +569,7 @@ textarea:focus {
   align-items: center;
   gap: 8px;
   font-size: var(--fs-sm);
-  color: var(--mist);
+  color: var(--ink-2);
   white-space: nowrap;
 }
 
@@ -612,8 +594,8 @@ textarea:focus {
 }
 
 .quiz-card {
-  background: rgba(8, 12, 30, 0.52);
-  border: 1px solid rgba(243, 212, 139, 0.22);
+  background-color: var(--bg-900);
+  border: 1px solid var(--line-1);
   border-radius: var(--r-md);
   padding: 12px;
   display: flex;
@@ -631,7 +613,7 @@ textarea:focus {
 .quiz-num {
   font-size: var(--fs-sm);
   font-weight: 600;
-  color: var(--gold-300);
+  color: var(--ink-2);
 }
 
 .quiz-opts {
@@ -653,9 +635,9 @@ textarea:focus {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  border: 1.5px solid rgba(247, 234, 210, 0.28);
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--mist);
+  border: 1px solid var(--line-2);
+  background-color: var(--bg-700);
+  color: var(--ink-2);
   font-family: inherit;
   font-size: var(--fs-md);
   font-weight: 600;
@@ -665,16 +647,16 @@ textarea:focus {
 }
 
 .opt-pick.is-answer {
-  background: linear-gradient(180deg, #f6d893, #dfae4e);
-  color: var(--ink);
-  border-color: transparent;
+  background-color: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
 }
 
 .quiz-json {
   margin-top: 14px;
-  border: 1px solid rgba(247, 234, 210, 0.16);
+  border: 1px solid var(--line-1);
   border-radius: var(--r-md);
-  background: rgba(8, 12, 30, 0.42);
+  background-color: var(--bg-900);
   overflow: hidden;
 }
 
@@ -686,7 +668,7 @@ textarea:focus {
   align-items: center;
   justify-content: space-between;
   font-size: var(--fs-sm);
-  color: var(--gold-200);
+  color: var(--ink-2);
   font-weight: 500;
 }
 
@@ -729,8 +711,8 @@ textarea:focus {
   padding: 12px;
   margin-bottom: 12px;
   border-radius: var(--r-md);
-  background: rgba(8, 12, 30, 0.5);
-  border: 1px solid rgba(243, 212, 139, 0.2);
+  background-color: var(--bg-900);
+  border: 1px solid var(--line-1);
 }
 
 .voice-record-row {
@@ -744,7 +726,7 @@ textarea:focus {
 .voice-timer {
   font-family: var(--font-mono);
   font-size: var(--fs-sm);
-  color: var(--gold-300);
+  color: var(--ink-1);
   white-space: nowrap;
 }
 
@@ -813,25 +795,26 @@ textarea:focus {
   min-width: 44px;
   padding: 8px 6px;
   border-radius: var(--r-pill);
-  border: 1px solid rgba(247, 234, 210, 0.2);
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--mist);
+  border: 1px solid var(--line-2);
+  background-color: var(--bg-700);
+  color: var(--ink-2);
   font-family: inherit;
   font-size: var(--fs-sm);
   font-weight: 500;
   text-align: center;
   white-space: nowrap;
-  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
 
 .voice-seg-btn.active {
-  background: linear-gradient(180deg, #f6d893, #dfae4e);
-  color: var(--ink);
-  border-color: transparent;
+  background-color: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+  font-weight: 600;
 }
 
 .voice-seg-btn:focus-visible {
-  outline: 2px solid var(--gold-300);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -840,7 +823,7 @@ textarea:focus {
   gap: 8px;
   flex-wrap: wrap;
   padding-top: 10px;
-  border-top: 1px solid rgba(247, 234, 210, 0.14);
+  border-top: 1px solid var(--line-1);
 }
 
 /* ---------- annual gingerbread settings card ---------- */
@@ -873,9 +856,9 @@ textarea:focus {
   min-width: 44px;
   padding: 6px 4px;
   border-radius: var(--r-pill);
-  border: 1px solid rgba(247, 234, 210, 0.2);
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--mist);
+  border: 1px solid var(--line-2);
+  background-color: var(--bg-700);
+  color: var(--ink-2);
   font-family: inherit;
   font-size: var(--fs-xs);
   font-weight: 500;
@@ -884,17 +867,18 @@ textarea:focus {
   justify-content: center;
   gap: 5px;
   white-space: nowrap;
-  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
 
 .gb-scarf-btn.active {
-  background: linear-gradient(180deg, #f6d893, #dfae4e);
-  color: var(--ink);
-  border-color: transparent;
+  background-color: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+  font-weight: 600;
 }
 
 .gb-scarf-btn:focus-visible {
-  outline: 2px solid var(--gold-300);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -931,7 +915,7 @@ textarea:focus {
 .gb-list {
   margin-top: 14px;
   padding-top: 12px;
-  border-top: 1px solid rgba(247, 234, 210, 0.14);
+  border-top: 1px solid var(--line-1);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -945,8 +929,8 @@ textarea:focus {
   flex-wrap: wrap;
   padding: 10px 12px;
   border-radius: var(--r-md);
-  background: rgba(8, 12, 30, 0.5);
-  border: 1px solid rgba(243, 212, 139, 0.2);
+  background-color: var(--bg-900);
+  border: 1px solid var(--line-1);
 }
 
 .gb-item-main {
@@ -964,20 +948,20 @@ textarea:focus {
 .gb-item-year {
   font-family: var(--font-mono);
   font-size: var(--fs-sm);
-  color: var(--gold-300);
+  color: var(--ink-1);
   font-weight: 600;
 }
 
 .gb-item-name {
   font-size: var(--fs-md);
-  color: var(--cream-100);
+  color: var(--ink-1);
   font-weight: 600;
 }
 
 .gb-item-blessing {
   margin: 5px 0 0;
   font-size: var(--fs-sm);
-  color: var(--mist);
+  color: var(--ink-2);
   line-height: 1.45;
   word-break: break-word;
 }
@@ -994,8 +978,8 @@ textarea:focus {
       calc(60px + env(safe-area-inset-bottom, 0px));
   }
   .admin-head h1 {
-    font-size: 22px;
-    letter-spacing: 0.05em;
+    font-size: 21px;
+    letter-spacing: 0.03em;
   }
   .toolbar-group .btn {
     flex: 1 1 0;

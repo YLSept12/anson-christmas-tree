@@ -4,8 +4,8 @@ import { festivalClock } from '../core/clock.js';
 import {
   activeSheet,
   cleanMode,
-  closeSheet,
   eggPillPop,
+  enterPhotoMode,
   entered,
   findEgg,
   foundEggs,
@@ -29,6 +29,8 @@ import {
   voicePlayerOpen,
 } from '../core/store.js';
 import { Icon } from '../ui/Icons.js';
+import { NumberFlow } from '../ui/NumberFlow.js';
+import { animateSpringTap } from '../ui/motion.js';
 
 interface HudOverlayProps {
   readonly onShakeEgg: (msg: string) => void;
@@ -68,7 +70,10 @@ export function HudOverlay({ onShakeEgg }: HudOverlayProps) {
         id="cleanExit"
         type="button"
         aria-label="显示界面"
-        onClick={() => setCleanMode(false)}
+        onClick={(e) => {
+          animateSpringTap(e.currentTarget);
+          setCleanMode(false);
+        }}
       >
         <Icon name="eye" />
         <span>显示界面</span>
@@ -123,7 +128,8 @@ export function HudOverlay({ onShakeEgg }: HudOverlayProps) {
     }
   };
 
-  const handleMusicTap = () => {
+  const handleMusicTap = (btn: HTMLButtonElement) => {
+    animateSpringTap(btn);
     const music = getMusic();
     if (!music) return;
 
@@ -159,14 +165,6 @@ export function HudOverlay({ onShakeEgg }: HudOverlayProps) {
     syncMusicState();
   };
 
-  const handleArrangeTap = () => {
-    if (activeSheet.value === 'arrange') {
-      closeSheet();
-      return;
-    }
-    openSheet('arrange');
-  };
-
   return (
     <>
       <header id="topbar" class={photoHiddenCls || undefined}>
@@ -177,31 +175,34 @@ export function HudOverlay({ onShakeEgg }: HudOverlayProps) {
               if (e.key === 'Enter' || e.key === ' ') handleTitleTap();
             }}
           >
-            Anson的圣诞树
+            <span class="title-en font-en-display">Anson’s Christmas Tree</span>
+            <span class="title-cn">Anson的圣诞树</span>
           </h1>
         </div>
         <div class="top-actions">
           <button
             id="musicBtn"
-            class={isMuted ? 'icon-btn muted' : 'icon-btn'}
+            class={isMuted ? 'icon-btn glass-orb muted' : 'icon-btn glass-orb'}
             type="button"
             aria-label={isMuted ? '打开音乐' : '静音'}
             aria-pressed={!isMuted}
-            title={isMuted ? '点一下打开音乐' : '音乐开着，点一下静音'}
-            onClick={handleMusicTap}
+            title={isMuted ? '打开音乐' : '静音'}
+            onClick={(e) => handleMusicTap(e.currentTarget)}
           >
             <Icon name={isMuted ? 'music-off' : 'music'} />
           </button>
           <button
-            id="arrangeBtn"
-            class="icon-btn wide"
+            id="photoBtn"
+            class="icon-btn glass-orb"
             type="button"
-            aria-label="布置"
-            title="布置"
-            onClick={handleArrangeTap}
+            aria-label="拍照"
+            title="拍照"
+            onClick={(e) => {
+              animateSpringTap(e.currentTarget);
+              enterPhotoMode();
+            }}
           >
-            <Icon name="sliders" />
-            <span class="btn-txt">布置</span>
+            <Icon name="camera" />
           </button>
         </div>
         <div
@@ -232,24 +233,68 @@ export function HudOverlay({ onShakeEgg }: HudOverlayProps) {
             <b>圣诞快乐</b>
           ) : clock.phase === 'christmas_eve' ? (
             <>
-              平安夜 · 距零点还有 <b>{clock.remaining.hours}</b> 时 <b>{clock.remaining.minutes}</b>{' '}
-              分 <b>{clock.remaining.seconds}</b> 秒
+              平安夜 · 距零点还有{' '}
+              <b>
+                <NumberFlow value={clock.remaining.hours} />
+              </b>{' '}
+              时{' '}
+              <b>
+                <NumberFlow value={clock.remaining.minutes} />
+              </b>{' '}
+              分{' '}
+              <b>
+                <NumberFlow value={clock.remaining.seconds} />
+              </b>{' '}
+              秒
             </>
           ) : clock.phase === 'december_countdown' ? (
             <>
-              距圣诞还有 <b>{clock.remaining.days}</b> 天 <b>{clock.remaining.hours}</b> 时{' '}
-              <b>{clock.remaining.minutes}</b> 分 <b>{clock.remaining.seconds}</b> 秒
+              距圣诞还有{' '}
+              <b>
+                <NumberFlow value={clock.remaining.days} />
+              </b>{' '}
+              天{' '}
+              <b>
+                <NumberFlow value={clock.remaining.hours} />
+              </b>{' '}
+              时{' '}
+              <b>
+                <NumberFlow value={clock.remaining.minutes} />
+              </b>{' '}
+              分{' '}
+              <b>
+                <NumberFlow value={clock.remaining.seconds} />
+              </b>{' '}
+              秒
             </>
           ) : offSeasonExpanded ? (
             <>
-              距 <b>{clock.targetYear}</b> 圣诞还有 <b>{clock.remaining.days}</b> 天{' '}
-              <b>{clock.remaining.hours}</b> 时 <b>{clock.remaining.minutes}</b> 分{' '}
-              <b>{clock.remaining.seconds}</b> 秒
+              距 <b>{clock.targetYear}</b> 圣诞还有{' '}
+              <b>
+                <NumberFlow value={clock.remaining.days} />
+              </b>{' '}
+              天{' '}
+              <b>
+                <NumberFlow value={clock.remaining.hours} />
+              </b>{' '}
+              时{' '}
+              <b>
+                <NumberFlow value={clock.remaining.minutes} />
+              </b>{' '}
+              分{' '}
+              <b>
+                <NumberFlow value={clock.remaining.seconds} />
+              </b>{' '}
+              秒
               <span class="countdown-caret" aria-hidden="true" />
             </>
           ) : (
             <>
-              距下一次亮灯还有 <b>{clock.remaining.days}</b> 天
+              距下一次亮灯还有{' '}
+              <b>
+                <NumberFlow value={clock.remaining.days} />
+              </b>{' '}
+              天
               <span class="countdown-caret" aria-hidden="true" />
             </>
           )}
@@ -271,28 +316,35 @@ export function HudOverlay({ onShakeEgg }: HudOverlayProps) {
           </div>
 
           <div id="statusbar" class={photoHiddenCls || undefined}>
-            <span class="stat" title="树上的装饰">
+            <span class="stat glass-pill" title="树上的装饰">
               <Icon name="ball" />
-              <b id="ornamentCount">{ornamentCount.value}</b>
+              <b id="ornamentCount">
+                <NumberFlow value={ornamentCount.value} />
+              </b>
               <span class="stat-label">装饰</span>
             </span>
-            <span class="stat" title="信箱里的信">
+            <span class="stat glass-pill" title="信箱里的信">
               <Icon name="mail" />
-              <b id="letterCount">{letterCount.value}</b>
+              <b id="letterCount">
+                <NumberFlow value={letterCount.value} />
+              </b>
               <span class="stat-label">信件</span>
             </span>
             <button
               key={popKey}
               id="eggPill"
-              class={popKey > 0 ? 'stat stat-btn pop' : 'stat stat-btn'}
+              class={popKey > 0 ? 'stat glass-pill stat-btn pop' : 'stat glass-pill stat-btn'}
               type="button"
               title="彩蛋图鉴"
               aria-label="彩蛋图鉴"
-              onClick={() => openSheet('eggs')}
+              onClick={(e) => {
+                animateSpringTap(e.currentTarget);
+                openSheet('eggs');
+              }}
             >
-              <Icon name="sparkle" />
+              <Icon name="egg" />
               <b id="eggCounter">
-                {foundEggs.value.size}/{EGG_TOTAL}
+                <NumberFlow value={foundEggs.value.size} />/{EGG_TOTAL}
               </b>
               <span class="stat-label">彩蛋</span>
             </button>
@@ -309,18 +361,25 @@ export function HudOverlay({ onShakeEgg }: HudOverlayProps) {
               id="letterBtn"
               class="btn btn-ghost floating-btn"
               type="button"
-              onClick={() => openSheet('letter')}
+              onClick={(e) => {
+                animateSpringTap(e.currentTarget);
+                openSheet('letter');
+              }}
             >
               <Icon name="mail" />
               <span>写信</span>
             </button>
             <button
               id="decorateBtn"
-              class="btn btn-primary floating-btn"
+              class="btn btn-primary btn-beam floating-btn"
               type="button"
-              onClick={openDecorateOrQuiz}
+              onClick={(e) => {
+                animateSpringTap(e.currentTarget);
+                openDecorateOrQuiz();
+              }}
             >
-              <Icon name="sparkle" />
+              <span class="btn-beam-ring" aria-hidden="true" />
+              <Icon name="ornament" />
               <span>挂装饰</span>
             </button>
           </div>

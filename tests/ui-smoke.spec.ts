@@ -157,11 +157,11 @@ async function lockHeroAngle(page: import('@playwright/test').Page): Promise<voi
 
 let server: StartedServer | null = null;
 let shotHandle: ReturnType<typeof createShotDir> | null = null;
-let t10ShotHandle: ReturnType<typeof createShotDir> | null = null;
+let v23ShotHandle: ReturnType<typeof createShotDir> | null = null;
 
 test.beforeAll(async () => {
   shotHandle = createShotDir('v2-p3b');
-  t10ShotHandle = KEEP_TEST_SHOTS ? createShotDir('v2-t10') : null;
+  v23ShotHandle = KEEP_TEST_SHOTS ? createShotDir('v23-01') : null;
   server = await startV2Server();
 });
 
@@ -174,9 +174,9 @@ test.afterAll(async () => {
     shotHandle.cleanup();
     shotHandle = null;
   }
-  if (t10ShotHandle) {
-    t10ShotHandle.cleanup();
-    t10ShotHandle = null;
+  if (v23ShotHandle) {
+    v23ShotHandle.cleanup();
+    v23ShotHandle = null;
   }
 });
 
@@ -232,6 +232,13 @@ for (const vp of VIEWPORTS) {
         expect(Math.abs(btnAfter.x - btnBefore.x)).toBeLessThanOrEqual(1);
       }
 
+      if (KEEP_TEST_SHOTS && v23ShotHandle && vp.width === 1280 && vp.height === 800) {
+        await page.screenshot({
+          path: path.join(v23ShotHandle.dir, 'entry-loading-1280x800.png'),
+          fullPage: false,
+        });
+      }
+
       await page.locator('#enterBtn').click();
       await expect(page.locator('#topbar')).toBeVisible();
       await expect(page.locator('#actionBar')).toBeVisible();
@@ -240,12 +247,44 @@ for (const vp of VIEWPORTS) {
         /^(off_season|december_countdown|christmas_eve|christmas_day)$/,
       );
 
-      // T1 HUD cleanup: no 2D mascot, no #cabinBtn, exactly 2 bottom action buttons
+      // v2.3 minimal aurora HUD: locked aurora night, no arrange drawer, 2 pure-icon top buttons, 2 bottom action buttons
       await expect(page.locator('#mascot')).toHaveCount(0);
       await expect(page.locator('#cabinBtn')).toHaveCount(0);
+      await expect(page.locator('#arrangeBtn')).toHaveCount(0);
+      await expect(page.locator('#arrangePanel')).toHaveCount(0);
+      await expect(page.locator('#topbar .top-actions button')).toHaveCount(2);
+      await expect(page.locator('#musicBtn')).toBeVisible();
+      await expect(page.locator('#photoBtn')).toBeVisible();
+      await expect(page.locator('#musicBtn')).toHaveText('');
+      await expect(page.locator('#photoBtn')).toHaveText('');
       await expect(page.locator('#actionBar button')).toHaveCount(2);
       await expect(page.locator('#letterBtn')).toBeVisible();
       await expect(page.locator('#decorateBtn')).toBeVisible();
+
+      const atmosphere = await page.evaluate(() => {
+        const w = window as unknown as {
+          __xtree?: {
+            theme?: string;
+            THEMES?: readonly string[];
+            scene?: { getDebugSnapshot?: () => { themeId: string; dayPeriod: string } } | null;
+          };
+        };
+        const snap = w.__xtree?.scene?.getDebugSnapshot?.();
+        return {
+          bodyTheme: document.body.dataset.theme,
+          xtreeTheme: w.__xtree?.theme,
+          themes: w.__xtree?.THEMES ?? [],
+          sceneTheme: snap?.themeId,
+          dayPeriod: snap?.dayPeriod,
+        };
+      });
+      expect(atmosphere).toEqual({
+        bodyTheme: 'aurora',
+        xtreeTheme: 'aurora',
+        themes: ['aurora'],
+        sceneTheme: 'aurora',
+        dayPeriod: 'night',
+      });
 
       // No horizontal overflow
       const overflow = await page.evaluate(
@@ -273,6 +312,19 @@ for (const vp of VIEWPORTS) {
       await lockHeroAngle(page);
       if (vp.shot && shotHandle) {
         await page.screenshot({ path: path.join(shotHandle.dir, vp.shot), fullPage: false });
+      }
+      if (KEEP_TEST_SHOTS && v23ShotHandle) {
+        if (vp.width === 1280 && vp.height === 800) {
+          await page.screenshot({
+            path: path.join(v23ShotHandle.dir, 'hud-aurora-desktop-1280x800.png'),
+            fullPage: false,
+          });
+        } else if (vp.width === 360 && vp.height === 640) {
+          await page.screenshot({
+            path: path.join(v23ShotHandle.dir, 'hud-aurora-mobile-360x640.png'),
+            fullPage: false,
+          });
+        }
       }
 
       expect(externalRequests).toEqual([]);
@@ -340,7 +392,7 @@ async function openSseCollector(baseUrl: string): Promise<{
   };
 }
 
-test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo->SSE flow', async ({
+test('360x640 minimal HUD, direct photo mode, cabin PinPad, letter input, quiz->decorate->photo->SSE flow', async ({
   browser,
 }) => {
   test.setTimeout(process.env.CI ? 240_000 : 120_000);
@@ -374,78 +426,40 @@ test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo-
     await page.locator('#enterBtn').click();
     await expect(page.locator('#ornamentCount')).toHaveText('1');
 
-    // 1. Arrange drawer: T1 cleanup (track selector + photo only, no duplicate controls)
-    await page.locator('#arrangeBtn').click();
-    await expect(page.locator('#arrangePanel')).toBeVisible();
-    await page.waitForFunction(() => {
-      const el = document.getElementById('arrangePanel');
-      return el !== null && Number.parseFloat(getComputedStyle(el).opacity) >= 0.99;
-    });
-    await expect(page.locator('#musicToggle')).toHaveCount(0);
-    await expect(page.locator('#cleanBtn')).toHaveCount(0);
-    await expect(page.locator('#arrangeEggsBtn')).toHaveCount(0);
-    await expect(page.locator('#timeModeSeg')).toBeVisible();
-    const timeLabels = await page
-      .locator('#timeModeSeg button')
-      .evaluateAll((els) => els.map((el) => el.textContent?.trim()));
-    expect(timeLabels).toEqual(['自动', '白天', '傍晚', '夜晚']);
-    const timeRoles = await page
-      .locator('#timeModeSeg button')
-      .evaluateAll((els) => els.map((el) => el.getAttribute('role')));
-    expect(timeRoles).toEqual(['radio', 'radio', 'radio', 'radio']);
-
-    await expect(page.locator('#trackSeg')).toBeVisible();
-    await expect(page.locator('#trackSeg button[data-track="snow"]')).toHaveText('雪夜柔光');
-    await expect(page.locator('#trackSeg button[data-track="cocoa"]')).toHaveText('热可可摇摆');
-    const lockedTrackBtn = page.locator('#trackSeg button[data-track="box"]');
-    await expect(lockedTrackBtn).toHaveText('尚未发现');
-    await expect(lockedTrackBtn).toBeDisabled();
-    const lockedTrackText = (await lockedTrackBtn.getAttribute('aria-label')) ?? '';
-    expect(lockedTrackText).not.toMatch(/八音盒|连点|5/);
-    const trackRoles = await page
-      .locator('#trackSeg button')
-      .evaluateAll((els) => els.map((el) => el.getAttribute('role')));
-    expect(trackRoles).toEqual(['radio', 'radio', 'radio']);
-
-    const arrangeCheck = await page.evaluate(() => {
-      const panel = document.getElementById('arrangePanel');
-      if (!panel) {
-        return {
-          noHorizOverflow: false,
-          bgNoScroll: false,
-          overscrollContain: false,
-          bad: ['missing panel'],
-          opacity: 0,
-        };
-      }
+    // 1. Minimal HUD: no arrange drawer; #photoBtn directly enters pure-icon photo mode
+    await expect(page.locator('#arrangeBtn')).toHaveCount(0);
+    await expect(page.locator('#arrangePanel')).toHaveCount(0);
+    await page.locator('#photoBtn').click();
+    await expect(page.locator('#photoModeBar')).toBeVisible();
+    await expect(page.locator('#photoExitBtn')).toBeVisible();
+    await expect(page.locator('#photoShutterBtn')).toBeVisible();
+    await expect(page.locator('#photoExitBtn')).toHaveText('');
+    await expect(page.locator('#photoShutterBtn')).toHaveText('');
+    await expect(page.locator('#topbar')).toBeHidden();
+    await expect(page.locator('#actionBar')).toBeHidden();
+    const photoCheck = await page.evaluate(() => {
       const bad: string[] = [];
-      for (const btn of panel.querySelectorAll('button')) {
-        const r = btn.getBoundingClientRect();
-        if (r.width === 0 || r.height === 0) continue;
+      for (const id of ['photoExitBtn', 'photoShutterBtn']) {
+        const el = document.getElementById(id);
+        if (!el) {
+          bad.push(`missing ${id}`);
+          continue;
+        }
+        const r = el.getBoundingClientRect();
         if (r.width < 43.9 || r.height < 43.9) {
-          bad.push(
-            `${btn.id || btn.textContent?.trim()}: ${r.width.toFixed(1)}x${r.height.toFixed(1)}`,
-          );
+          bad.push(`${id}: ${r.width.toFixed(1)}x${r.height.toFixed(1)}`);
         }
       }
       return {
-        noHorizOverflow: panel.scrollWidth <= panel.clientWidth + 1,
-        bgNoScroll: document.documentElement.scrollHeight <= window.innerHeight + 1,
-        overscrollContain: getComputedStyle(panel).overscrollBehaviorY === 'contain',
+        noHorizOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
         bad,
-        opacity: Number.parseFloat(getComputedStyle(panel).opacity),
       };
     });
-    expect(arrangeCheck.noHorizOverflow).toBe(true);
-    expect(arrangeCheck.bgNoScroll).toBe(true);
-    expect(arrangeCheck.overscrollContain).toBe(true);
-    expect(arrangeCheck.bad).toEqual([]);
-    expect(arrangeCheck.opacity).toBeGreaterThanOrEqual(0.99);
-    await page.screenshot({
-      path: path.join(shotHandle.dir, 'arrange-360x640.png'),
-      fullPage: false,
-    });
-    await page.locator('#arrangePanel .close-btn').click();
+    expect(photoCheck.noHorizOverflow).toBe(true);
+    expect(photoCheck.bad).toEqual([]);
+    await page.locator('#photoExitBtn').click();
+    await expect(page.locator('#photoModeBar')).toBeHidden();
+    await expect(page.locator('#topbar')).toBeVisible();
 
     // 2. Cabin entry via 3D cabin door/window hit zone (no #cabinBtn)
     await expect(page.locator('#cabinBtn')).toHaveCount(0);
@@ -869,7 +883,7 @@ test('360x640 arrange drawer, cabin PinPad, letter input, quiz->decorate->photo-
   }
 });
 
-test('T10 antique egg book: mobile single-page navigation, swipe/keyboard, keyword copy & desktop spread', async ({
+test('v2.3 modern hand-drawn egg gallery: mobile 2-col & desktop multi-col cards, lightbox, keyword copy, stamps & annual residents', async ({
   browser,
 }) => {
   test.setTimeout(process.env.CI ? 240_000 : 120_000);
@@ -878,11 +892,11 @@ test('T10 antique egg book: mobile single-page navigation, swipe/keyboard, keywo
 
   const qualityQuery = KEEP_TEST_SHOTS ? '' : '?quality=saver';
   const seedScript = () => {
-    localStorage.setItem('xtree-eggs', JSON.stringify(['star5', 'moon', 'keyword']));
+    localStorage.setItem('xtree-eggs', JSON.stringify(['star5', 'moon', 'keyword', 'aurora']));
     localStorage.setItem('xtree-holiday-stamps', JSON.stringify({ xmas_card: 2026 }));
   };
 
-  // 1. Mobile 360x640 single-page walkthrough
+  // 1. Mobile 360x640 2-column hand-drawn card gallery walkthrough
   const mobileCtx = await browser.newContext({
     viewport: { width: 360, height: 640 },
     deviceScaleFactor: 1,
@@ -896,12 +910,14 @@ test('T10 antique egg book: mobile single-page navigation, swipe/keyboard, keywo
   const pageErrors: string[] = [];
   const externalRequests: string[] = [];
   const blobRequests: string[] = [];
+  const legacyBookRequests: string[] = [];
   page.on('console', (msg) => {
     if (msg.type() === 'error') consoleErrors.push(msg.text());
   });
   page.on('pageerror', (err) => pageErrors.push(err.message));
   page.on('request', (req) => {
     const url = req.url();
+    if (url.includes('/assets/book/')) legacyBookRequests.push(url);
     if (url.startsWith('blob:')) blobRequests.push(url);
     else if (!url.startsWith(active.baseUrl) && !url.startsWith('data:')) {
       externalRequests.push(url);
@@ -915,31 +931,32 @@ test('T10 antique egg book: mobile single-page navigation, swipe/keyboard, keywo
     });
     await waitSceneReady(page);
     await page.locator('#enterBtn').click();
-    await expect(page.locator('#eggCounter')).toHaveText('3/13');
+    await expect(page.locator('#eggCounter')).toHaveText('4/13');
 
     await page.locator('#eggPill').click();
     const panel = page.locator('#eggPanel');
     await expect(panel).toBeVisible();
-    await expect(panel).toHaveAttribute('data-layout', 'single');
-    await expect(panel).toHaveAttribute('data-page', '0');
+    await expect(page.locator('#eggPanelSub')).toHaveText('4 / 13');
 
-    // Index page preserves all 13 egg rows + 3 holiday stamps + updated keyword hint
+    // Preserves all 13 egg cards + 3 holiday stamps + annual residents slot + updated keyword hint
     await expect(page.locator('#eggList .egg-row')).toHaveCount(13);
-    await expect(page.locator('#eggList .egg-row.got')).toHaveCount(3);
+    await expect(page.locator('#eggList .egg-row.got')).toHaveCount(4);
     await expect(page.locator('#holidayStampList .stamp-row')).toHaveCount(3);
     await expect(page.locator('#holidayStampList [data-stamp-key="xmas_card"].got')).toBeVisible();
+    await expect(page.locator('[data-appendix-slot="annual-residents"]')).toBeVisible();
 
     const keywordRow = page.locator('#eggList .egg-row[data-egg-key="keyword"]');
     await expect(keywordRow).toContainText('信里有些词，树主人看到会特别开心');
     await expect(keywordRow).not.toContainText('和圣诞有关的词');
 
-    // Wait for open animation to settle, audit >=44x44 controls & zero horizontal overflow
+    // Audit 2-column grid, zero horizontal overflow, >=44x44 controls
     await page.waitForFunction(() => {
       const el = document.getElementById('eggPanel');
       return el !== null && Number.parseFloat(getComputedStyle(el).opacity) > 0.98;
     });
     const mobileAudit = await page.evaluate(() => {
       const el = document.getElementById('eggPanel');
+      const grid = document.getElementById('eggList');
       const bad: string[] = [];
       if (el) {
         for (const btn of el.querySelectorAll('button')) {
@@ -952,85 +969,54 @@ test('T10 antique egg book: mobile single-page navigation, swipe/keyboard, keywo
           }
         }
       }
+      const colCount = grid
+        ? getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length
+        : 0;
       return {
+        colCount,
         docOverflow: document.documentElement.scrollWidth - window.innerWidth,
         panelOverflow: el ? el.scrollWidth - el.clientWidth : 0,
         bad,
       };
     });
+    expect(mobileAudit.colCount).toBe(2);
     expect(mobileAudit.docOverflow).toBeLessThanOrEqual(0);
     expect(mobileAudit.panelOverflow).toBeLessThanOrEqual(0);
     expect(mobileAudit.bad).toEqual([]);
 
-    if (KEEP_TEST_SHOTS && t10ShotHandle) {
-      await page.screenshot({
-        path: path.join(t10ShotHandle.dir, 'egg-book-mobile-index-360x640.png'),
-        fullPage: false,
-      });
-    }
-
-    // Click 1st directory item -> jumps to Chapter 1 (star5, discovered)
+    // Click discovered card -> opens lightweight preview lightbox; Escape closes preview only
     await page.locator('#eggList .egg-row[data-egg-key="star5"] button').click();
-    await expect(panel).toHaveAttribute('data-page', '1');
-    await expect(page.locator('#eggPanel .book-entry-title')).toHaveText('点亮树顶星');
-    await expect(page.locator('#eggPanel .book-illo.is-got')).toBeVisible();
+    await expect(page.locator('#eggPreviewLightbox')).toBeVisible();
+    await expect(page.locator('#eggPreviewLightbox .gallery-lightbox-title')).toHaveText(
+      '点亮树顶星',
+    );
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#eggPreviewLightbox')).toBeHidden();
+    await expect(panel).toBeVisible();
 
-    if (KEEP_TEST_SHOTS && t10ShotHandle) {
-      await page.waitForFunction(() => {
-        const el = document.querySelector('#eggPanel .book-stage');
-        const imgs = Array.from(document.querySelectorAll<HTMLImageElement>('#eggPanel img'));
-        return (
-          el !== null &&
-          Number.parseFloat(getComputedStyle(el).opacity) >= 0.99 &&
-          imgs.every((img) => img.complete && img.naturalWidth > 0)
-        );
+    if (KEEP_TEST_SHOTS && v23ShotHandle) {
+      // Scroll to show the bottom hand-drawn egg cards together with 岁时限定 & 年度姜饼人
+      await page.evaluate(() => {
+        const scroller = document.querySelector('#eggPanel .gallery-scroll');
+        if (scroller) scroller.scrollTop = scroller.scrollHeight;
       });
+      await page.waitForFunction(() => {
+        const imgs = Array.from(document.querySelectorAll<HTMLImageElement>('#eggPanel img'));
+        return imgs.length > 0 && imgs.every((img) => img.complete && img.naturalWidth > 0);
+      });
+      await page.waitForTimeout(150);
       await page.screenshot({
-        path: path.join(t10ShotHandle.dir, 'egg-book-mobile-page-360x640.png'),
+        path: path.join(v23ShotHandle.dir, 'gallery-mobile-360x640.png'),
         fullPage: false,
       });
     }
 
-    // Next button -> Chapter 2 (shake, undiscovered)
-    await page.locator('#eggBookNextBtn').click();
-    await expect(panel).toHaveAttribute('data-page', '2');
-    await expect(page.locator('#eggPanel .book-entry-title')).toHaveText('未见其详');
-    await expect(page.locator('#eggPanel .book-illo.is-locked')).toBeVisible();
-
-    // Keyboard ArrowRight -> Chapter 3
-    await page.keyboard.press('ArrowRight');
-    await expect(panel).toHaveAttribute('data-page', '3');
-
-    // Horizontal swipe left -> Chapter 4 (moon, discovered)
-    const vpBox = await page.locator('#eggPanel .book-viewport').boundingBox();
-    expect(vpBox).not.toBeNull();
-    if (vpBox) {
-      const y = vpBox.y + vpBox.height * 0.5;
-      await page.mouse.move(vpBox.x + vpBox.width * 0.8, y);
-      await page.mouse.down();
-      await page.mouse.move(vpBox.x + vpBox.width * 0.2, y, { steps: 6 });
-      await page.mouse.up();
-    }
-    await expect(panel).toHaveAttribute('data-page', '4');
-    await expect(page.locator('#eggPanel .book-entry-title')).toHaveText('流星与愿望');
-
-    // Flip to final mystery page (page 14: XIV / ？) and verify 3/13 unchanged
-    for (let i = 0; i < 10; i++) {
-      await page.locator('#eggBookNextBtn').click();
-    }
-    await expect(panel).toHaveAttribute('data-page', '14');
-    await expect(page.locator('#eggPanel [data-mystery-page="true"]')).toBeVisible();
-    await expect(page.locator('#eggPanel .book-roman-num')).toHaveText('XIV');
-    await expect(page.locator('#eggPanel .book-entry-title')).toHaveText('？');
-    await page.locator('#eggBookMysteryStar').click();
-
-    // Back to index -> Escape closes book -> counter still 3/13
-    await page.locator('#eggBookIndexBtn').click();
-    await expect(panel).toHaveAttribute('data-page', '0');
+    // Second Escape closes gallery panel cleanly, counter unchanged
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
-    await expect(page.locator('#eggCounter')).toHaveText('3/13');
+    await expect(page.locator('#eggCounter')).toHaveText('4/13');
 
+    expect(legacyBookRequests).toEqual([]);
     expect(blobRequests).toEqual([]);
     expect(externalRequests).toEqual([]);
     expect(consoleErrors).toEqual([]);
@@ -1039,7 +1025,7 @@ test('T10 antique egg book: mobile single-page navigation, swipe/keyboard, keywo
     await mobileCtx.close();
   }
 
-  // 2. Desktop dual-page spread walkthrough (1280x800 when capturing shots, 820x640 in CI for faster software WebGL)
+  // 2. Desktop multi-column hand-drawn card gallery (1280x800 when capturing shots, 820x640 in CI)
   const deskCtx = await browser.newContext({
     viewport: KEEP_TEST_SHOTS ? { width: 1280, height: 800 } : { width: 820, height: 640 },
     deviceScaleFactor: 1,
@@ -1074,51 +1060,42 @@ test('T10 antique egg book: mobile single-page navigation, swipe/keyboard, keywo
 
     const deskPanel = deskPage.locator('#eggPanel');
     await expect(deskPanel).toBeVisible();
-    await expect(deskPanel).toHaveAttribute('data-layout', 'spread');
-
-    // Spread 0: left index & right holiday stamps appendix visible simultaneously
     await expect(deskPage.locator('#eggList .egg-row')).toHaveCount(13);
     await expect(deskPage.locator('#holidayStampList .stamp-row')).toHaveCount(3);
-    await expect(deskPage.locator('#eggPanel .book-leaf.is-left')).toBeVisible();
-    await expect(deskPage.locator('#eggPanel .book-leaf.is-right')).toBeVisible();
+    await expect(deskPage.locator('[data-appendix-slot="annual-residents"]')).toBeVisible();
 
-    // Flip to Spread 1 (Chapter 1 discovered on left | Chapter 2 undiscovered on right)
-    await deskPage.locator('#eggBookStartBtn').click();
-    await expect(deskPage.locator('#eggPanel [data-book-page="1"]')).toBeVisible();
-    await expect(deskPage.locator('#eggPanel [data-book-page="2"]')).toBeVisible();
-    await expect(
-      deskPage.locator('#eggPanel [data-book-page="1"] .book-illo.is-got'),
-    ).toBeVisible();
-    await expect(
-      deskPage.locator('#eggPanel [data-book-page="2"] .book-illo.is-locked'),
-    ).toBeVisible();
+    const deskCols = await deskPage.evaluate(() => {
+      const grid = document.getElementById('eggList');
+      return grid ? getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length : 0;
+    });
+    expect(deskCols).toBeGreaterThanOrEqual(3);
 
-    if (KEEP_TEST_SHOTS && t10ShotHandle) {
+    if (KEEP_TEST_SHOTS && v23ShotHandle) {
       await deskPage.waitForFunction(() => {
         const el = document.getElementById('eggPanel');
-        const st = document.querySelector('#eggPanel .book-stage');
         const imgs = Array.from(document.querySelectorAll<HTMLImageElement>('#eggPanel img'));
         return (
           el !== null &&
-          st !== null &&
           Number.parseFloat(getComputedStyle(el).opacity) >= 0.99 &&
-          Number.parseFloat(getComputedStyle(st).opacity) >= 0.99 &&
+          imgs.length > 0 &&
           imgs.every((img) => img.complete && img.naturalWidth > 0)
         );
       });
       await deskPage.screenshot({
-        path: path.join(t10ShotHandle.dir, 'egg-book-desktop-spread-1280x800.png'),
+        path: path.join(v23ShotHandle.dir, 'gallery-desktop-1280x800.png'),
         fullPage: false,
       });
     }
 
-    // Step to final spread 7: Chapter 13 (left) | Mystery Chapter 14 (right)
-    for (let i = 0; i < 6; i++) {
-      await deskPage.locator('#eggBookNextBtn').click();
-    }
-    await expect(deskPage.locator('#eggPanel [data-book-page="13"]')).toBeVisible();
-    await expect(deskPage.locator('#eggPanel [data-book-page="14"]')).toBeVisible();
-    await expect(deskPage.locator('#eggBookNextBtn')).toBeDisabled();
+    await deskPage.locator('#eggList .egg-row[data-egg-key="moon"] button').click();
+    await expect(deskPage.locator('#eggPreviewLightbox')).toBeVisible();
+    await expect(deskPage.locator('#eggPreviewLightbox .gallery-lightbox-title')).toHaveText(
+      '流星与愿望',
+    );
+    await deskPage.locator('#eggPreviewClose').click();
+    await expect(deskPage.locator('#eggPreviewLightbox')).toBeHidden();
+    await deskPage.locator('#eggPanelClose').click();
+    await expect(deskPanel).toBeHidden();
 
     expect(deskBlobs).toEqual([]);
     expect(deskExternal).toEqual([]);

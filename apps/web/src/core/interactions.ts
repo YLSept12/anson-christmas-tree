@@ -16,6 +16,7 @@ import {
   clearAutoRotateTimer,
   closeSheet,
   closeVoicePlayer,
+  eggPreviewKey,
   entered,
   exitPhotoMode,
   findEgg,
@@ -500,6 +501,11 @@ export function attachSceneInteractions(
       if (k === 'escape' && voicePlayerOpen.value) {
         e.preventDefault();
         closeVoicePlayer();
+        return;
+      }
+      if (k === 'escape' && eggPreviewKey.value !== null) {
+        e.preventDefault();
+        eggPreviewKey.value = null;
         return;
       }
       if (k === 'escape' && (activeSheet.value !== null || isCabinFocusing())) {

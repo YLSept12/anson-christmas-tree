@@ -2,19 +2,13 @@ import {
   type HolidayStampKey,
   MAX_GINGERBREAD_YEAR,
   MIN_GINGERBREAD_YEAR,
-  type TimeOfDayMode,
   isHolidayStampKey,
-  isValidTimeOfDayMode,
 } from '@anson-tree/shared';
-import type { QualityTier, SnowLevel, ThemeId } from '../scene/types.js';
-import { THEMES, THEME_IDS } from '../theme/themes.js';
+import type { QualityTier } from '../scene/types.js';
 import { EGG_KEYS } from './constants.js';
 
-// Only device-local visual preferences live in Web Storage.
+// Only device-local progress & quality preferences live in Web Storage.
 // Never store visitor deviceId, quiz tokens, or credentials here.
-const KEY_THEME = 'xtree-theme';
-const KEY_TIME_MODE = 'xtree-time-mode';
-const KEY_SNOW = 'xtree-snow';
 const KEY_QUALITY = 'xtree-quality';
 const KEY_EGGS = 'xtree-eggs';
 const KEY_BOX = 'xtree-box';
@@ -25,66 +19,6 @@ const KEY_HOLIDAY_STAMPS = 'xtree-holiday-stamps';
 const KEY_ANNUAL_RESIDENTS = 'xtree-annual-residents';
 
 export type HolidayStampMap = Partial<Record<HolidayStampKey, number>>;
-
-export function loadThemeId(): ThemeId {
-  try {
-    const raw = localStorage.getItem(KEY_THEME);
-    if (raw && THEME_IDS.includes(raw as ThemeId)) {
-      return raw as ThemeId;
-    }
-  } catch {
-    // Ignore storage errors in private browsing
-  }
-  return THEMES[0].id;
-}
-
-export function saveThemeId(id: ThemeId): void {
-  try {
-    localStorage.setItem(KEY_THEME, id);
-  } catch {
-    // Ignore storage errors
-  }
-}
-
-export function loadTimeMode(): TimeOfDayMode {
-  try {
-    const raw = localStorage.getItem(KEY_TIME_MODE);
-    if (isValidTimeOfDayMode(raw)) {
-      return raw;
-    }
-  } catch {
-    // Ignore storage errors
-  }
-  return 'auto';
-}
-
-export function saveTimeMode(mode: TimeOfDayMode): void {
-  try {
-    localStorage.setItem(KEY_TIME_MODE, mode);
-  } catch {
-    // Ignore storage errors
-  }
-}
-
-export function loadSnowLevel(): SnowLevel {
-  try {
-    const raw = Number.parseInt(localStorage.getItem(KEY_SNOW) ?? '', 10);
-    if (raw === 0 || raw === 1 || raw === 2) {
-      return raw;
-    }
-  } catch {
-    // Ignore storage errors
-  }
-  return 2;
-}
-
-export function saveSnowLevel(level: SnowLevel): void {
-  try {
-    localStorage.setItem(KEY_SNOW, String(level));
-  } catch {
-    // Ignore storage errors
-  }
-}
 
 export function loadQualityPref(): QualityTier | null {
   try {

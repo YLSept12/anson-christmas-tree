@@ -1,5 +1,6 @@
 import { activeSheet, exitPhotoMode, photoMode, savePhoto } from '../core/store.js';
 import { Icon } from '../ui/Icons.js';
+import { animateSpringTap } from '../ui/motion.js';
 
 export function PhotoModeOverlay() {
   if (!photoMode.value || activeSheet.value === 'photoSave') return null;
@@ -8,23 +9,29 @@ export function PhotoModeOverlay() {
     <div id="photoModeBar" aria-label="拍照模式">
       <button
         id="photoExitBtn"
-        class="btn btn-ghost photo-mode-btn"
+        class="photo-icon-btn photo-exit-btn glass-orb"
         type="button"
         aria-label="退出拍照模式"
-        onClick={() => exitPhotoMode()}
+        title="退出拍照模式"
+        onClick={(e) => {
+          animateSpringTap(e.currentTarget);
+          exitPhotoMode();
+        }}
       >
         <Icon name="close" />
-        <span>退出</span>
       </button>
       <button
         id="photoShutterBtn"
-        class="btn btn-primary photo-mode-btn"
+        class="photo-icon-btn photo-shutter-btn glass-orb"
         type="button"
         aria-label="快门拍照"
-        onClick={() => savePhoto()}
+        title="拍照"
+        onClick={(e) => {
+          animateSpringTap(e.currentTarget);
+          savePhoto();
+        }}
       >
-        <Icon name="camera" />
-        <span>快门</span>
+        <Icon name="shutter" />
       </button>
     </div>
   );

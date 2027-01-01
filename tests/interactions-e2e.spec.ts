@@ -406,6 +406,7 @@ async function rapidTap(page: Page, locator: Locator, times: number): Promise<vo
 
 let server: StartedServer | null = null;
 let p03Shots: ReturnType<typeof createShotDir> | null = null;
+let v23Shots: ReturnType<typeof createShotDir> | null = null;
 let t2Shots: ReturnType<typeof createShotDir> | null = null;
 let t5Shots: ReturnType<typeof createShotDir> | null = null;
 let t8Shots: ReturnType<typeof createShotDir> | null = null;
@@ -414,6 +415,7 @@ let t11Shots: ReturnType<typeof createShotDir> | null = null;
 
 test.beforeAll(async () => {
   p03Shots = createShotDir('v2-p03');
+  v23Shots = KEEP_TEST_SHOTS ? createShotDir('v23-01') : null;
   t2Shots = createShotDir('v2-t2');
   t5Shots = KEEP_TEST_SHOTS ? createShotDir('v2-t5') : null;
   t8Shots = KEEP_TEST_SHOTS ? createShotDir('v2-t8') : null;
@@ -430,6 +432,10 @@ test.afterAll(async () => {
   if (p03Shots) {
     p03Shots.cleanup();
     p03Shots = null;
+  }
+  if (v23Shots) {
+    v23Shots.cleanup();
+    v23Shots = null;
   }
   if (t2Shots) {
     t2Shots.cleanup();
@@ -453,7 +459,7 @@ test.afterAll(async () => {
   }
 });
 
-test('themes, snow, photo mode, clean shortcut, audio sync, WeChat popup, and easter eggs', async ({
+test('aurora night lock, direct photo mode, clean shortcut, audio sync, WeChat popup, and easter eggs', async ({
   browser,
 }) => {
   const active = server;
@@ -484,7 +490,7 @@ test('themes, snow, photo mode, clean shortcut, audio sync, WeChat popup, and ea
   });
 
   try {
-    await page.goto(`${active.baseUrl}/?quality=saver`, {
+    await page.goto(`${active.baseUrl}/${KEEP_TEST_SHOTS ? '' : '?quality=saver'}`, {
       waitUntil: 'domcontentloaded',
       timeout: 30_000,
     });
@@ -492,58 +498,45 @@ test('themes, snow, photo mode, clean shortcut, audio sync, WeChat popup, and ea
     await page.locator('#enterBtn').click();
     await expect(page.locator('#topbar')).toBeVisible();
 
-    // 1. Themes switch & persist
-    await page.locator('#arrangeBtn').click();
-    await expect(page.locator('#arrangePanel')).toBeVisible();
-    for (const [label, expectedId] of [
-      ['极光冰蓝', 'aurora'],
-      ['香槟鎏金', 'champagne'],
-      ['玫瑰星河', 'rose'],
-      ['雪夜翡翠', 'emerald'],
-    ] as const) {
-      await page.locator('#themeGrid button', { hasText: label }).click();
-      const state = await page.evaluate(() => ({
+    // 1. Aurora night lock & no arrange drawer
+    await expect(page.locator('#arrangeBtn')).toHaveCount(0);
+    await expect(page.locator('#arrangePanel')).toHaveCount(0);
+    const lockedState = await page.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: {
+          theme?: string;
+          THEMES?: readonly string[];
+          scene?: { getDebugSnapshot?: () => { themeId: string; dayPeriod: string } } | null;
+        };
+      };
+      const snap = w.__xtree?.scene?.getDebugSnapshot?.();
+      return {
         attr: document.body.dataset.theme,
-        saved: localStorage.getItem('xtree-theme'),
-        theme: (window as unknown as { __xtree?: { theme?: string } }).__xtree?.theme,
-      }));
-      expect(state.attr).toBe(expectedId);
-      expect(state.saved).toBe(expectedId);
-      expect(state.theme).toBe(expectedId);
-    }
+        theme: w.__xtree?.theme,
+        themes: w.__xtree?.THEMES ?? [],
+        sceneTheme: snap?.themeId,
+        dayPeriod: snap?.dayPeriod,
+      };
+    });
+    expect(lockedState).toEqual({
+      attr: 'aurora',
+      theme: 'aurora',
+      themes: ['aurora'],
+      sceneTheme: 'aurora',
+      dayPeriod: 'night',
+    });
 
-    // 2. Snow level (0 / 1 / 2)
-    for (const [label, lv] of [
-      ['无', '0'],
-      ['小雪', '1'],
-      ['大雪', '2'],
-    ] as const) {
-      await page.locator('#snowSeg button', { hasText: label }).click();
-      const savedSnow = await page.evaluate(() => localStorage.getItem('xtree-snow'));
-      expect(savedSnow).toBe(lv);
-    }
-
-    // 3. Photo mode flow (merge clean view + photo) with WeChat UA long-press popup
+    // 2. Direct minimal icon-only photo mode with WeChat UA long-press popup
     let downloadFired = false;
     page.on('download', () => {
       downloadFired = true;
     });
-    for (const segSel of ['#qualitySeg', '#snowSeg', '#trackSeg'] as const) {
-      const roles = await page
-        .locator(`${segSel} button`)
-        .evaluateAll((els) => els.map((el) => el.getAttribute('role')));
-      expect(roles.length).toBeGreaterThan(0);
-      expect(roles.every((r) => r === 'radio')).toBe(true);
-    }
-    // Verify #musicToggle / #cleanBtn / #arrangeEggsBtn were removed in T1
-    await expect(page.locator('#musicToggle')).toHaveCount(0);
-    await expect(page.locator('#cleanBtn')).toHaveCount(0);
-    await expect(page.locator('#arrangeEggsBtn')).toHaveCount(0);
 
-    await page.locator('#savePhotoBtn').click();
-    await expect(page.locator('#arrangePanel')).toBeHidden();
+    await page.locator('#photoBtn').click();
     await expect(page.locator('#photoShutterBtn')).toBeVisible();
     await expect(page.locator('#photoExitBtn')).toBeVisible();
+    await expect(page.locator('#photoShutterBtn')).toHaveText('');
+    await expect(page.locator('#photoExitBtn')).toHaveText('');
     await expect(page.locator('#topbar')).toBeHidden();
     await expect(page.locator('#actionBar')).toBeHidden();
     const photoBarSizes = await page.evaluate(() => {
@@ -562,10 +555,12 @@ test('themes, snow, photo mode, clean shortcut, audio sync, WeChat popup, and ea
       return bad;
     });
     expect(photoBarSizes).toEqual([]);
-    await page.screenshot({
-      path: path.join(p03Shots.dir, 'photo-mode-360x640.png'),
-      fullPage: false,
-    });
+    if (KEEP_TEST_SHOTS && v23Shots) {
+      await page.screenshot({
+        path: path.join(v23Shots.dir, 'photo-mode-360x640.png'),
+        fullPage: false,
+      });
+    }
 
     // Canvas taps in photo mode must not open business dialogs or quiz
     await page.mouse.click(180, 320);
@@ -600,10 +595,12 @@ test('themes, snow, photo mode, clean shortcut, audio sync, WeChat popup, and ea
     expect(
       photoSaveChecks.computedCallout === 'default' || photoSaveChecks.hasTouchCalloutRule,
     ).toBe(true);
-    await page.screenshot({
-      path: path.join(p03Shots.dir, 'photo-save-360x640.png'),
-      fullPage: false,
-    });
+    if (KEEP_TEST_SHOTS) {
+      await page.screenshot({
+        path: path.join(p03Shots.dir, 'photo-save-360x640.png'),
+        fullPage: false,
+      });
+    }
 
     // Closing #photoSavePopup returns cleanly to photo mode, then #photoExitBtn restores HUD
     await page.locator('#photoSaveClose').click();
@@ -616,15 +613,13 @@ test('themes, snow, photo mode, clean shortcut, audio sync, WeChat popup, and ea
     await expect(page.locator('#actionBar')).toBeVisible();
 
     // Verify Escape exits photo mode cleanly and popstate closes popup + photo mode
-    await page.locator('#arrangeBtn').click();
-    await page.locator('#savePhotoBtn').click();
+    await page.locator('#photoBtn').click();
     await expect(page.locator('#photoModeBar')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.locator('#photoModeBar')).toBeHidden();
     await expect(page.locator('#topbar')).toBeVisible();
 
-    await page.locator('#arrangeBtn').click();
-    await page.locator('#savePhotoBtn').click();
+    await page.locator('#photoBtn').click();
     await page.locator('#photoShutterBtn').click();
     await expect(page.locator('#photoSavePopup')).toBeVisible();
     await page.evaluate(() => history.back());
@@ -632,20 +627,14 @@ test('themes, snow, photo mode, clean shortcut, audio sync, WeChat popup, and ea
     await expect(page.locator('#photoModeBar')).toBeHidden();
     await expect(page.locator('#topbar')).toBeVisible();
 
-    // 4. Arrange second click closes drawer cleanly + H key quick clean toggle
-    await page.locator('#arrangeBtn').click();
-    await expect(page.locator('#arrangePanel')).toBeVisible();
-    // Invoke #arrangeBtn handler directly because .scrim intentionally sits above #topbar (z-index 39 > 20)
-    await page.locator('#arrangeBtn').evaluate((el) => (el as HTMLButtonElement).click());
-    await expect(page.locator('#arrangePanel')).toBeHidden();
-
+    // 3. H key quick clean toggle
     await page.keyboard.press('h');
     await expect(page.locator('#cleanExit')).toBeVisible();
     await expect(page.locator('#topbar')).toBeHidden();
     await page.keyboard.press('h');
     await expect(page.locator('#topbar')).toBeVisible();
 
-    // 5. Audio state single source of truth: switching track while muted preserves mute intent
+    // 4. Audio state single source of truth on #musicBtn
     await page.evaluate(() => {
       const w = window as unknown as {
         __xtree?: { music?: { setMuted: (m: boolean) => void } };
@@ -653,27 +642,8 @@ test('themes, snow, photo mode, clean shortcut, audio sync, WeChat popup, and ea
       w.__xtree?.music?.setMuted(true);
     });
     await expect(page.locator('#musicBtn')).toHaveClass(/\bmuted\b/);
-    await page.locator('#arrangeBtn').click();
-    await page.locator('#trackSeg button[data-track="cocoa"]').click();
-    const mutedTrackState = await page.evaluate(() => {
-      const w = window as unknown as {
-        __xtree?: { music?: { muted: boolean; current: string } };
-      };
-      return {
-        muted: w.__xtree?.music?.muted,
-        current: w.__xtree?.music?.current,
-      };
-    });
-    expect(mutedTrackState.muted).toBe(true);
-    expect(mutedTrackState.current).toBe('cocoa');
-    await expect(page.locator('#trackSeg button[data-track="cocoa"]')).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-    await expect(page.locator('#musicBtn')).toHaveClass(/\bmuted\b/);
-    await page.locator('#arrangePanel .close-btn').click();
 
-    // 6. Easter eggs via real UI interactions
+    // 5. Easter eggs via real UI interactions
     // Title 5x -> merry
     const title = page.locator('#topbar h1');
     await rapidTap(page, title, 5);
@@ -688,21 +658,19 @@ test('themes, snow, photo mode, clean shortcut, audio sync, WeChat popup, and ea
     const musicBtn = page.locator('#musicBtn');
     await rapidTap(page, musicBtn, 5);
     await expect(page.locator('#eggCounter')).toHaveText('3/13');
-
-    // Verify musicbox track unlocked in arrange drawer and freely switchable
-    await page.locator('#arrangeBtn').click();
-    const boxBtn = page.locator('#trackSeg button[data-track="box"]');
-    await expect(boxBtn).toHaveText('八音盒');
-    await expect(boxBtn).toBeEnabled();
-    await expect(boxBtn).toHaveAttribute('aria-checked', 'true');
-    await page.locator('#trackSeg button[data-track="snow"]').click();
-    await expect(page.locator('#trackSeg button[data-track="snow"]')).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-    await boxBtn.click();
-    await expect(boxBtn).toHaveAttribute('aria-checked', 'true');
-    await page.locator('#arrangePanel .close-btn').click();
+    const boxState = await page.evaluate(() => {
+      const w = window as unknown as {
+        __xtree?: { music?: { current: string; muted: boolean } };
+      };
+      return {
+        track: w.__xtree?.music?.current,
+        muted: w.__xtree?.music?.muted,
+        boxSaved: localStorage.getItem('xtree-box'),
+      };
+    });
+    expect(boxState.track).toBe('box');
+    expect(boxState.muted).toBe(false);
+    expect(boxState.boxSaved).toBe('1');
 
     // Keyword letter egg -> keyword (+ radio role check on letter identity group)
     await page.locator('#letterBtn').click();
@@ -2822,9 +2790,7 @@ test('T8 marshmallow roast drag flow, off-fire stop, eat feedback & photo mode g
     expect(writeApiRequests).toEqual([]);
 
     // 6. Photo mode guard: campfire stays burning, no roasting overlay, tapping marshmallow ignored
-    await page.locator('#arrangeBtn').click();
-    await expect(page.locator('#savePhotoBtn')).toBeVisible({ timeout: 10_000 });
-    await page.locator('#savePhotoBtn').click();
+    await page.locator('#photoBtn').click();
     await expect(page.locator('#photoModeBar')).toBeVisible({ timeout: 10_000 });
     await expect(page.locator('#roastOverlay')).toBeHidden();
     await lockOrbitView(page, mallowPt.view);
@@ -3099,9 +3065,7 @@ test('T9 voice capsule 3D tape deck gating, letter unlock, mini player, mute/pho
     await page.locator('#musicBtn').click();
 
     // 5. Photo mode automatically collapses #voicePlayer
-    await page.locator('#arrangeBtn').click();
-    await expect(page.locator('#savePhotoBtn')).toBeVisible({ timeout: 10_000 });
-    await page.locator('#savePhotoBtn').click();
+    await page.locator('#photoBtn').click();
     await expect(page.locator('#photoModeBar')).toBeVisible({ timeout: 10_000 });
     await expect(page.locator('#voicePlayer')).toHaveCount(0);
     await page.locator('#photoExitBtn').click();
@@ -3488,7 +3452,7 @@ test('T11 gingerbread residents, bakery cookie fortune, SSE annual delivery & bo
     await expect(annex).toContainText('年度姜饼人');
     await expect(annex).toContainText('小肉桂');
     await expect(annex).toContainText('2026 年');
-    await expect(annex.locator('[data-resident-year="2026"].got .stamp-wax-img')).toBeVisible();
+    await expect(annex.locator('[data-resident-year="2026"].got .gallery-mini-img')).toBeVisible();
 
     const bookOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,

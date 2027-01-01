@@ -120,17 +120,6 @@ export function createEnvironment(renderer) {
       try {
         const tex = build(theme);
         cache.set(key, tex);
-        if (tex) {
-          // warm the remaining themes in the background so switches have no hitch
-          const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 80));
-          idle(() => {
-            if (disposed || !pmrem) return;
-            for (const t of ['emerald', 'aurora', 'champagne', 'rose']) {
-              if (disposed || !pmrem || cache.has(t) || failed) continue;
-              try { cache.set(t, build(themeById(t))); } catch { failed = true; break; }
-            }
-          });
-        }
         return tex;
       } catch (e) {
         failed = true;

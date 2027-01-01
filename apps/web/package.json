@@ -13,6 +13,7 @@
     "@anson-tree/shared": "*",
     "@preact/signals": "^2.0.1",
     "@simplewebauthn/browser": "^14.2.0",
+    "motion": "^15.1.0",
     "preact": "^10.26.2",
     "three": "0.170.0"
   },
